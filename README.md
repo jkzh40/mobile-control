@@ -17,8 +17,8 @@ re-signing. A signed XCUITest runner does the work on the device, and the
 ## Install
 
 ```sh
-git clone <this repository> ~/Developer/mobile-control
-~/Developer/mobile-control/bin/install          # links ~/.local/bin/mobile-control
+git clone https://github.com/jkzh40/mobile-control.git ~/Developer/tools/mobile-control
+~/Developer/tools/mobile-control/bin/install    # links ~/.local/bin/mobile-control
 mobile-control configure --device "Jack's iPad" --team ABCDE12345
 ```
 
