@@ -12,6 +12,20 @@ public struct Automation: Sendable {
         self.device = device
     }
 
+    /// The device and team given, or else the configured ones, and the
+    /// checkout at projectRoot, or else the one ProjectLayout finds.
+    public static func configured(projectRoot: String?, device: String?, team: String?) throws -> Automation {
+        let config = try MobileControlConfigStore().load()
+        return Automation(
+            launcher: SessionLauncher(
+                layout: try ProjectLayout.discover(explicit: projectRoot), team: team ?? config.team),
+            device: try DeviceDiscovery.destination(device, config: config))
+    }
+
+    public func installedApps(matching query: String?) throws -> [InstalledApp] {
+        InstalledApps.matching(query, in: try InstalledApps.list(on: device.identifier))
+    }
+
     /// Plays steps and reports them. artifacts defaults to a new timestamped
     /// directory under the XDG state directory.
     public func run(_ steps: [Step], options: SessionOptions, artifacts: URL? = nil) throws -> Report {

@@ -13,12 +13,12 @@ enum ProcessRunner {
     /// standard output for results. check throws on a nonzero status.
     @discardableResult
     static func run(
-        _ command: [String], currentDirectory: URL, capture: Bool = false, check: Bool = true
+        _ command: [String], currentDirectory: URL? = nil, capture: Bool = false, check: Bool = true
     ) throws -> ProcessResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = command
-        process.currentDirectoryURL = currentDirectory
+        if let currentDirectory { process.currentDirectoryURL = currentDirectory }
         process.standardInput = FileHandle.nullDevice
 
         // Files, not pipes: a pipe's buffer fills on long output and stalls

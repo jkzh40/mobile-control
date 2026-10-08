@@ -37,11 +37,11 @@ struct VisionOptions: ParsableArguments {
 /// Takes a screenshot and returns its file.
 private func capture(_ target: TargetOptions, _ execution: ExecutionOptions) throws -> URL {
     let report = try execution.execute(target.steps(.screenshot))
-    guard report.succeeded, case .artifact(let artifact) = report.results.last?.output, let path = artifact.path else {
+    guard let screen = report.lastFile else {
         try printJSON(report)
         throw ExitCode.failure
     }
-    return URL(fileURLWithPath: path)
+    return screen
 }
 
 struct SeeCommand: ParsableCommand {

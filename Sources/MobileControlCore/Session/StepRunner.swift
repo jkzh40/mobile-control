@@ -71,4 +71,12 @@ public struct Report: Codable, Sendable {
         self.videos = videos.map(\.path)
         succeeded = results.allSatisfy { $0.status == .ok }
     }
+
+    /// The file of the last step, when it succeeded and wrote one.
+    public var lastFile: URL? {
+        guard succeeded, case .artifact(let artifact)? = results.last?.output, let path = artifact.path else {
+            return nil
+        }
+        return URL(fileURLWithPath: path)
+    }
 }

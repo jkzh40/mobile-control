@@ -23,10 +23,7 @@ struct DestinationOptions: ParsableArguments {
     var team: String?
 
     func automation() throws -> Automation {
-        let config = try MobileControlConfigStore().load()
-        let launcher = SessionLauncher(
-            layout: try ProjectLayout.discover(explicit: projectRoot), team: team ?? config.team)
-        return Automation(launcher: launcher, device: try DeviceDiscovery.destination(device, config: config))
+        try Automation.configured(projectRoot: projectRoot, device: device, team: team)
     }
 }
 
@@ -84,9 +81,8 @@ struct TargetOptions: ParsableArguments {
     }
 
     func steps(_ commands: Command...) -> [Step] {
-        let initial: InitialState = freshLaunch ? .launch : currentState ? .none : .activate
-        return Plan(bundleIdentifier: bundleIdentifier, initialState: initial, commands: commands.map { Step($0) })
-            .steps
+        Plan.steps(
+            commands, on: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate)
     }
 }
 

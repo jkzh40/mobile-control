@@ -8,7 +8,7 @@ import MobileVision
 /// stop when its input closes.
 final class MCPTools {
     private let projectRoot: String?
-    private var started: [SessionRecord] = []
+    private var started: [(launcher: SessionLauncher, record: SessionRecord)] = []
     /// Devices this server has built the runner for. Later sessions reuse that build.
     private var built: Set<String> = []
 
@@ -86,17 +86,9 @@ final class MCPTools {
         do {
             switch name {
             case "list_devices":
-                let current = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                return .json(
-                    DeviceDiscovery.matching(
-                        arguments["query"]?.string, in: try DeviceDiscovery.list(currentDirectory: current)))
+                return .json(DeviceDiscovery.matching(arguments["query"]?.string, in: try DeviceDiscovery.list()))
             case "list_apps":
-                let device = try automation(arguments).device
-                let current = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                return .json(
-                    InstalledApps.matching(
-                        arguments["query"]?.string,
-                        in: try InstalledApps.list(on: device.identifier, currentDirectory: current)))
+                return .json(try automation(arguments).installedApps(matching: arguments["query"]?.string))
             case "start_session":
                 let automation = try automation(arguments)
                 let record = try start(automation, recordsVideo: arguments["video"] == .bool(true))
@@ -106,7 +98,7 @@ final class MCPTools {
                 guard let record = try automation.launcher.store.session(for: automation.device.identifier) else {
                     return .text("\(automation.device.name) has no session", isError: true)
                 }
-                started.removeAll { $0.device == record.device }
+                started.removeAll { $0.record.device == record.device }
                 return .json(
                     try automation.launcher.stop(record, videosInto: Automation.newArtifactsDirectory()).map(\.path))
             case "run_steps":
@@ -128,10 +120,8 @@ final class MCPTools {
                 return try run(steps(arguments, .elementAt(point, space: space)), arguments)
             case "see":
                 let report = try reportOf(steps(arguments, .screenshot), arguments)
-                guard case .artifact(let artifact) = report.results.last?.output, let path = artifact.path else {
-                    return .json(report, isError: true)
-                }
-                return .json(try MobileVisionAnalyzer().analyze(imageAt: URL(fileURLWithPath: path)))
+                guard let screen = report.lastFile else { return .json(report, isError: true) }
+                return .json(try MobileVisionAnalyzer().analyze(imageAt: screen))
             default:
                 return .text("no tool \(name)", isError: true)
             }
@@ -141,23 +131,19 @@ final class MCPTools {
     }
 
     func shutdown() {
-        for record in started {
-            let launcher = try? SessionLauncher(layout: ProjectLayout.discover(explicit: projectRoot), team: nil)
-            _ = try? launcher?.stop(record, videosInto: Automation.newArtifactsDirectory())
+        for (launcher, record) in started {
+            _ = try? launcher.stop(record, videosInto: Automation.newArtifactsDirectory())
         }
     }
 
     // MARK: - Running
 
     private func automation(_ arguments: JSONValue) throws -> Automation {
-        let config = try MobileControlConfigStore().load()
-        return Automation(
-            launcher: SessionLauncher(layout: try ProjectLayout.discover(explicit: projectRoot), team: config.team),
-            device: try DeviceDiscovery.destination(arguments["device"]?.string, config: config))
+        try Automation.configured(projectRoot: projectRoot, device: arguments["device"]?.string, team: nil)
     }
 
     private func steps(_ arguments: JSONValue, _ command: Command) throws -> [Step] {
-        Plan(bundleIdentifier: try required(arguments, "bundleIdentifier"), commands: [Step(command)]).steps
+        Plan.steps([command], on: try required(arguments, "bundleIdentifier"))
     }
 
     /// Runs steps in the device's session, starting one that lasts until shutdown.
@@ -176,7 +162,7 @@ final class MCPTools {
             on: automation.device,
             options: SessionOptions(reuseBuild: built.contains(device), recordsVideo: recordsVideo))
         built.insert(device)
-        started.append(record)
+        started.append((automation.launcher, record))
         return record
     }
 

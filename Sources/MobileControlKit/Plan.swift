@@ -89,6 +89,13 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(commands, forKey: .commands)
     }
 
+    /// The steps that start the app as initialState says, then run commands.
+    public static func steps(
+        _ commands: [Command], on bundleIdentifier: String, initialState: InitialState = .activate
+    ) -> [Step] {
+        Plan(bundleIdentifier: bundleIdentifier, initialState: initialState, commands: commands.map { Step($0) }).steps
+    }
+
     /// The steps the runner plays: the initial state, idle waits turned off
     /// after it when asked, then the commands. Steps without an id get their
     /// position in the list.

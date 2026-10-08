@@ -2,8 +2,6 @@ import ArgumentParser
 import Foundation
 import MobileControlCore
 
-private var currentDirectory: URL { URL(fileURLWithPath: FileManager.default.currentDirectoryPath) }
-
 struct DevicesCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "devices", abstract: "List the iOS destinations Xcode knows.")
@@ -18,7 +16,7 @@ struct DevicesCommand: ParsableCommand {
     var json = false
 
     func run() throws {
-        var devices = DeviceDiscovery.matching(query, in: try DeviceDiscovery.list(currentDirectory: currentDirectory))
+        var devices = DeviceDiscovery.matching(query, in: try DeviceDiscovery.list())
         if availableOnly { devices = devices.filter(\.available) }
         if json { return try printJSON(devices) }
         for device in devices {
@@ -39,7 +37,7 @@ struct ActivateDeviceCommand: ParsableCommand {
 
     func run() throws {
         let match = try DeviceDiscovery.destination(device, config: try MobileControlConfigStore().load())
-        print(try DeviceActivation.activate(match, currentDirectory: currentDirectory))
+        print(try DeviceActivation.activate(match))
     }
 }
 
@@ -57,9 +55,7 @@ struct AppsCommand: ParsableCommand {
     var json = false
 
     func run() throws {
-        let target = try DeviceDiscovery.destination(device, config: try MobileControlConfigStore().load())
-        let apps = InstalledApps.matching(
-            query, in: try InstalledApps.list(on: target.identifier, currentDirectory: currentDirectory))
+        let apps = try Automation.configured(projectRoot: nil, device: device, team: nil).installedApps(matching: query)
         if json { return try printJSON(apps) }
         for app in apps { print("\(app.name)\n  \(app.bundleIdentifier)") }
     }
@@ -79,7 +75,7 @@ struct ConfigureCommand: ParsableCommand {
         let store = MobileControlConfigStore()
         var config = try store.load()
         if let device {
-            config.device = try DeviceDiscovery.resolveIdentifier(device, currentDirectory: currentDirectory)
+            config.device = try DeviceDiscovery.resolveIdentifier(device)
         }
         if let team { config.team = team }
         try store.save(config)

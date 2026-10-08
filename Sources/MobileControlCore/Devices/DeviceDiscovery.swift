@@ -16,15 +16,14 @@ public struct DiscoveredDevice: Codable, Equatable, Sendable {
 public enum DeviceDiscovery {
     /// Physical devices from devicectl and simulators from simctl. Both answer
     /// in a fraction of a second, where `xcdevice list` takes about five.
-    public static func list(currentDirectory: URL) throws -> [DiscoveredDevice] {
+    public static func list() throws -> [DiscoveredDevice] {
         let file = FileManager.default.temporaryDirectory.appending(
             path: "mobile-control-devices-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
         try ProcessRunner.run(
-            ["xcrun", "devicectl", "list", "devices", "--json-output", file.path, "--quiet"],
-            currentDirectory: currentDirectory, capture: true)
+            ["xcrun", "devicectl", "list", "devices", "--json-output", file.path, "--quiet"], capture: true)
         let simulators = try ProcessRunner.run(
-            ["xcrun", "simctl", "list", "devices", "--json"], currentDirectory: currentDirectory, capture: true)
+            ["xcrun", "simctl", "list", "devices", "--json"], capture: true)
         do {
             return sorted(
                 try decodePhysical(Data(contentsOf: file)) + decodeSimulators(Data(simulators.standardOutput.utf8)))
@@ -147,12 +146,11 @@ public enum DeviceDiscovery {
     }
 
     public static func resolveIdentifier(
-        _ query: String,
-        currentDirectory: URL
+        _ query: String
     ) throws -> String {
         try resolve(
             query,
-            in: list(currentDirectory: currentDirectory)
+            in: list()
         ).identifier
     }
 }
@@ -168,12 +166,10 @@ public enum SimulatorControl {
     }
 
     static func state(
-        of identifier: String,
-        currentDirectory: URL
+        of identifier: String
     ) throws -> String? {
         let result = try ProcessRunner.run(
             ["xcrun", "simctl", "list", "devices", "--json"],
-            currentDirectory: currentDirectory,
             capture: true
         )
         do {
@@ -193,21 +189,18 @@ public enum SimulatorControl {
     @discardableResult
     static func boot(
         _ identifier: String,
-        currentState: String,
-        currentDirectory: URL
+        currentState: String
     ) throws -> Bool {
         let started = currentState == "Shutdown"
         if started {
             try ProcessRunner.run(
                 ["xcrun", "simctl", "boot", identifier],
-                currentDirectory: currentDirectory,
                 capture: true
             )
         }
         if currentState != "Booted" {
             try ProcessRunner.run(
                 ["xcrun", "simctl", "bootstatus", identifier, "-b"],
-                currentDirectory: currentDirectory,
                 capture: true
             )
         }
@@ -215,12 +208,10 @@ public enum SimulatorControl {
     }
 
     static func shutdown(
-        _ identifier: String,
-        currentDirectory: URL
+        _ identifier: String
     ) throws {
         try ProcessRunner.run(
             ["xcrun", "simctl", "shutdown", identifier],
-            currentDirectory: currentDirectory,
             capture: true
         )
     }
@@ -236,8 +227,7 @@ public enum DeviceActivation {
     }
 
     public static func activate(
-        _ device: DiscoveredDevice,
-        currentDirectory: URL
+        _ device: DiscoveredDevice
     ) throws -> String {
         guard device.available else {
             throw MobileControlError.message(
@@ -249,8 +239,7 @@ public enum DeviceActivation {
         case .simulator:
             guard
                 let state = try SimulatorControl.state(
-                    of: device.identifier,
-                    currentDirectory: currentDirectory
+                    of: device.identifier
                 )
             else {
                 throw MobileControlError.message(
@@ -259,8 +248,7 @@ public enum DeviceActivation {
             }
             let started = try SimulatorControl.boot(
                 device.identifier,
-                currentState: state,
-                currentDirectory: currentDirectory
+                currentState: state
             )
             return started
                 ? "booted \(device.name) (\(device.identifier))"
@@ -268,8 +256,7 @@ public enum DeviceActivation {
 
         case .physical:
             let lockState = try physicalLockState(
-                device.identifier,
-                currentDirectory: currentDirectory
+                device.identifier
             )
             guard !lockState.passcodeRequired else {
                 throw MobileControlError.message(
@@ -282,8 +269,7 @@ public enum DeviceActivation {
     }
 
     private static func physicalLockState(
-        _ identifier: String,
-        currentDirectory: URL
+        _ identifier: String
     ) throws -> LockStateResponse.Result {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "mobile-control-lock-state-\(UUID().uuidString)")
@@ -300,8 +286,7 @@ public enum DeviceActivation {
                 "--device", identifier,
                 "--json-output", output.path,
                 "--quiet",
-            ],
-            currentDirectory: currentDirectory
+            ]
         )
         do {
             return try JSONDecoder().decode(
@@ -323,7 +308,6 @@ extension DeviceDiscovery {
             throw MobileControlError.message(
                 "no device: pass --device, or run `mobile-control configure --device <name or UDID>`")
         }
-        let current = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        return try resolve(query, in: list(currentDirectory: current))
+        return try resolve(query, in: list())
     }
 }

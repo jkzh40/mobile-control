@@ -19,23 +19,20 @@ public enum InstalledApps {
         let result: Result
     }
 
-    public static func list(on device: String, currentDirectory: URL) throws -> [InstalledApp] {
+    public static func list(on device: String) throws -> [InstalledApp] {
         if let simulatorState = try SimulatorControl.state(
-            of: device,
-            currentDirectory: currentDirectory
+            of: device
         ) {
             return try listSimulatorApps(
                 on: device,
-                initialState: simulatorState,
-                currentDirectory: currentDirectory
+                initialState: simulatorState
             )
         }
-        return try listDeviceApps(on: device, currentDirectory: currentDirectory)
+        return try listDeviceApps(on: device)
     }
 
     private static func listDeviceApps(
-        on device: String,
-        currentDirectory: URL
+        on device: String
     ) throws -> [InstalledApp] {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "mobile-control-apps-\(UUID().uuidString)")
@@ -53,8 +50,7 @@ public enum InstalledApps {
                 "--include-all-apps",
                 "--json-output", output.path,
                 "--quiet",
-            ],
-            currentDirectory: currentDirectory
+            ]
         )
 
         do {
@@ -68,26 +64,22 @@ public enum InstalledApps {
 
     private static func listSimulatorApps(
         on device: String,
-        initialState: String,
-        currentDirectory: URL
+        initialState: String
     ) throws -> [InstalledApp] {
         let shouldShutdown = try SimulatorControl.boot(
             device,
-            currentState: initialState,
-            currentDirectory: currentDirectory
+            currentState: initialState
         )
         defer {
             if shouldShutdown {
                 try? SimulatorControl.shutdown(
-                    device,
-                    currentDirectory: currentDirectory
+                    device
                 )
             }
         }
 
         let result = try ProcessRunner.run(
             ["xcrun", "simctl", "listapps", device],
-            currentDirectory: currentDirectory,
             capture: true
         )
         do {
