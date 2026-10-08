@@ -37,6 +37,26 @@ final class TouchSynthesizer {
         }
     }
 
+    /// point in the app's points, as the tree's frames are.
+    func appPoint(_ point: MobileControlKit.Point, space: CoordinateSpace) throws -> MobileControlKit.Point {
+        let frame = app.frame
+        let scale: (x: Double, y: Double)
+        switch space {
+        case .points: scale = (1, 1)
+        case .normalized: scale = (frame.width, frame.height)
+        case .pixels:
+            guard let image = XCUIScreen.main.screenshot().image.cgImage else {
+                throw RunnerError("cannot read the screenshot's size")
+            }
+            scale = (frame.width / Double(image.width), frame.height / Double(image.height))
+        }
+        let mapped = MobileControlKit.Point(x: frame.minX + point.x * scale.x, y: frame.minY + point.y * scale.y)
+        guard frame.contains(CGPoint(x: mapped.x, y: mapped.y)) else {
+            throw RunnerError("(\(point.x), \(point.y)) in \(space.rawValue) is outside the app")
+        }
+        return mapped
+    }
+
     func drag(_ drag: Drag) throws {
         try coordinate(drag.start, space: drag.space).press(
             forDuration: drag.pressSeconds, thenDragTo: try coordinate(drag.end, space: drag.space),

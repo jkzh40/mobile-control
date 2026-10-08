@@ -62,6 +62,28 @@ struct TapAtCommand: ParsableCommand {
     func run() throws { try execution.run(target.steps(.tapAt(Point(x: x, y: y), space: space))) }
 }
 
+struct ElementAtCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "element-at",
+        abstract: "The elements at a coordinate, outermost first, from the accessibility tree.",
+        discussion: """
+            Among overlapping siblings the later one wins, as it draws on top. hittable is the deepest \
+            element's, when it has an identifier or label to find it by.
+            """)
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument var x: Double
+    @Argument var y: Double
+
+    @Option(help: "points, pixels or normalized.")
+    var space: CoordinateSpace = .points
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.elementAt(Point(x: x, y: y), space: space))) }
+}
+
 struct TypeCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "type", abstract: "Tap an element and type into it, or type into the focused element.")

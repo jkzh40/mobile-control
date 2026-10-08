@@ -97,6 +97,8 @@ public enum Command: Sendable, Equatable {
     case key(KeyName)
     case swipe(SwipeDirection, on: ElementSelector?)
     case tapAt(Point, space: CoordinateSpace)
+    /// Reports the elements at a point, from the accessibility tree.
+    case elementAt(Point, space: CoordinateSpace)
     case drag(Drag)
     case gesture(Gesture)
     case pause(seconds: Double)
@@ -124,6 +126,7 @@ public enum Command: Sendable, Equatable {
         case .key: "key"
         case .swipe: "swipe"
         case .tapAt: "tapAt"
+        case .elementAt: "elementAt"
         case .drag: "drag"
         case .gesture: "gesture"
         case .pause: "pause"
@@ -197,6 +200,7 @@ extension Command: Codable {
                 try c.decode(SwipeDirection.self, forKey: .direction),
                 on: try c.decodeIfPresent(ElementSelector.self, forKey: .selector))
         case "tapAt": self = .tapAt(try point(.x, .y), space: space)
+        case "elementAt": self = .elementAt(try point(.x, .y), space: space)
         case "drag":
             self = .drag(
                 Drag(
@@ -250,7 +254,7 @@ extension Command: Codable {
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)
-        case .tapAt(let point, let space):
+        case .tapAt(let point, let space), .elementAt(let point, let space):
             try c.encode(point.x, forKey: .x)
             try c.encode(point.y, forKey: .y)
             try c.encode(space, forKey: .space)

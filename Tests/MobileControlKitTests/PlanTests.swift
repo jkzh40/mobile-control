@@ -45,6 +45,7 @@ final class PlanTests: XCTestCase {
             .doubleTap(query), .press(query, seconds: 2), .type(query, text: "hi"),
             .type(nil, text: "focused"), .key(.return),
             .swipe(.left, on: query.selector), .tapAt(Point(x: 0.5, y: 0.5), space: .normalized),
+            .elementAt(Point(x: 10, y: 20), space: .pixels),
             .drag(Drag(from: Point(x: 1, y: 1), to: Point(x: 9, y: 9), velocity: .slow, holdSeconds: 0.3)),
             .gesture(
                 try Gesture(

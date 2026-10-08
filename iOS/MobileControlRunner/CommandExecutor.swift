@@ -96,6 +96,11 @@ final class CommandExecutor {
         case .tapAt(let point, let space):
             try synthesizer().coordinate(point, space: space).tap()
             return nil
+        case .elementAt(let point, let space):
+            let app = try current()
+            let target = try synthesizer().appPoint(point, space: space)
+            let path = ElementFinder.node(of: try app.snapshot(), depth: 0, maxDepth: nil).path(to: target)
+            return .elementsAt(path, hittable: ElementFinder(app: app).hittable(path.last))
         case .drag(let drag):
             try synthesizer().drag(drag)
             return nil

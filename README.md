@@ -58,6 +58,7 @@ mobile-control apps [query] [--json]
 mobile-control tree <bundle-id> [--max-depth 8]
 mobile-control tap <bundle-id> --type button --id login.submit
 mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized
+mobile-control element-at <bundle-id> 64 108 --space pixels   # what is at a point
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
 mobile-control type <bundle-id> "more text"          # into the focused element
 mobile-control key <bundle-id> return               # return, delete, tab or space
@@ -81,7 +82,13 @@ mobile-control run plan.json
 - `--screenshot` adds a screenshot after the last step.
 - `key` leaves out escape and the arrow keys: XCTest types them only from a
   hardware keyboard, and without one they report success and do nothing.
-- Nothing finds the element at a point. Read the frames in `tree`.
+- `element-at` reports the elements at a point, outermost first: the path
+  from the app down to the smallest element whose frame contains it, the
+  last listed among equal sizes. It reads frames, not the accessibility
+  system's hit test, so an element under an overlay with no smaller child of
+  its own can win. `hittable` is the deepest element's, when it has an
+  identifier or label to find it by. A screenshot's pixels convert with
+  `--space pixels`.
 - `--output DIR` chooses the artifacts directory. The default is a new
   timestamped directory under `$XDG_STATE_HOME/mobile-control/artifacts`.
   Each step's file is named `NN-<step id>.<extension>`, in step order.
@@ -125,6 +132,7 @@ fails. The report lists every step played, the failed one with its error.
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
+| `elementAt` | `x`, `y`, `space` | The elements at a coordinate, outermost first |
 | `drag` | `x`, `y`, `endX`, `endY`, `space`, `pressSeconds` (0.05), `velocity` (fast), `holdSeconds` (0) | One-finger drag. `velocity` is slow, default, fast or points per second |
 | `gesture` | `touches`, `space` | Timed finger paths. See [Timed gestures](#timed-gestures) |
 | `pause` | `seconds` | Sleep in the runner |
@@ -170,7 +178,7 @@ What XCTest does with the timeline:
 
 `mobile-control mcp` serves the tools over the Model Context Protocol on
 standard input and output: `list_devices`, `list_apps`, `start_session`,
-`stop_session`, `run_steps`, `screenshot`, `tree` and `see`. Screenshots come
+`stop_session`, `run_steps`, `screenshot`, `tree`, `element_at` and `see`. Screenshots come
 back as images. A tool that drives a device starts a session when the device
 has none, and the sessions the server started stop when its input closes.
 

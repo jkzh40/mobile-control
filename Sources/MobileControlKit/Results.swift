@@ -58,6 +58,39 @@ public struct ElementNode: Codable, Sendable, Equatable {
     }
 }
 
+extension ElementNode {
+    /// The path from this element down to the smallest element whose frame
+    /// contains point. Of equal sizes the one listed last wins, since it
+    /// draws on top. Empty when no frame contains point. Each element comes
+    /// without its children.
+    ///
+    /// The smallest frame, not the last sibling: SwiftUI lists transparent
+    /// containers the size of the window, such as a toolbar's, after the
+    /// content they cover. An element under an overlay that has no smaller
+    /// child of its own can still win.
+    public func path(to point: Point) -> [ElementNode] {
+        var best: (area: Double, path: [ElementNode])?
+        func visit(_ node: ElementNode, _ ancestors: [ElementNode]) {
+            guard node.frame.contains(point) else { return }
+            var bare = node
+            bare.children = nil
+            let path = ancestors + [bare]
+            let area = node.frame.width * node.frame.height
+            if area <= best?.area ?? .infinity { best = (area, path) }
+            for child in node.children ?? [] { visit(child, path) }
+        }
+        visit(self, [])
+        return best?.path ?? []
+    }
+}
+
+extension Frame {
+    /// Whether point lies inside. An empty frame contains nothing.
+    public func contains(_ point: Point) -> Bool {
+        width > 0 && height > 0 && point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+    }
+}
+
 /// A file a command produced. The runner sends its bytes. The CLI writes them
 /// to path and drops the bytes from what it reports.
 public struct Artifact: Codable, Sendable, Equatable {
@@ -80,8 +113,11 @@ public enum Output: Codable, Sendable, Equatable {
     /// The app's XCUIApplication.State raw value.
     case appState(Int)
     case gesture(fingers: Int, seconds: Double)
+    /// The elements at a point, outermost first. hittable is the deepest
+    /// one's, when the runner could find it again by identifier or label.
+    case elementsAt([ElementNode], hittable: Bool?)
 
-    enum Key: String, CodingKey { case kind, element, tree, artifact, appState, fingers, seconds }
+    enum Key: String, CodingKey { case kind, element, tree, artifact, appState, fingers, seconds, elements, hittable }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -93,6 +129,10 @@ public enum Output: Codable, Sendable, Equatable {
         case "gesture":
             self = .gesture(
                 fingers: try c.decode(Int.self, forKey: .fingers), seconds: try c.decode(Double.self, forKey: .seconds))
+        case "elementsAt":
+            self = .elementsAt(
+                try c.decode([ElementNode].self, forKey: .elements),
+                hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown output \(kind)")
         }
@@ -117,6 +157,10 @@ public enum Output: Codable, Sendable, Equatable {
             try c.encode("gesture", forKey: .kind)
             try c.encode(fingers, forKey: .fingers)
             try c.encode(seconds, forKey: .seconds)
+        case .elementsAt(let elements, let hittable):
+            try c.encode("elementsAt", forKey: .kind)
+            try c.encode(elements, forKey: .elements)
+            try c.encodeIfPresent(hittable, forKey: .hittable)
         }
     }
 }

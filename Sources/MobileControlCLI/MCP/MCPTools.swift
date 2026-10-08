@@ -34,7 +34,7 @@ final class MCPTools {
             Run steps on an app, in order, stopping at the first that fails. Each step is an object whose action \
             names a command: tap, doubleTap, press, wait, waitGone, exists (selector, timeout); type (text, \
             and a selector, or none for the focused element); key (key: return, delete, tab or space); tapAt (x, y, space); drag (x, y, endX, endY, space, velocity); gesture (space, touches: fingers as lists of {x, y, t}); \
-            swipe (direction); pause (seconds); screenshot; tree (maxDepth); describe; audit; home; launch; \
+            swipe (direction); elementAt (x, y, space); pause (seconds); screenshot; tree (maxDepth); describe; audit; home; launch; \
             terminate; idleWaits (enabled). A selector is {type, identifier, label, value, index}. Screenshots \
             come back as images.
             """,
@@ -63,6 +63,20 @@ final class MCPTools {
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "maxDepth": .object(["type": .string("integer")]),
             ], required: ["bundleIdentifier"]),
+        tool(
+            "element_at",
+            """
+            The elements at a coordinate, outermost first, with identifiers, labels and frames: find what a \
+            screenshot shows at a point, then target it by identifier or label. hittable is the deepest element's.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "x": .object(["type": .string("number")]), "y": .object(["type": .string("number")]),
+                "space": .object([
+                    "type": .string("string"), "enum": .array(["points", "pixels", "normalized"].map { .string($0) }),
+                    "description": .string("pixels are a screenshot's. Defaults to points."),
+                ]),
+            ], required: ["bundleIdentifier", "x", "y"]),
         tool(
             "see", "Read the screen with Apple Vision: text, controls and icons, with pixel frames.",
             ["device": deviceProperty, "bundleIdentifier": bundleProperty], required: ["bundleIdentifier"]),
@@ -108,6 +122,10 @@ final class MCPTools {
             case "tree":
                 let depth = try arguments["maxDepth"]?.decode(Int.self)
                 return try run(steps(arguments, .tree(maxDepth: depth)), arguments)
+            case "element_at":
+                let point = Point(x: try number(arguments, "x"), y: try number(arguments, "y"))
+                let space = try arguments["space"]?.decode(CoordinateSpace.self) ?? .points
+                return try run(steps(arguments, .elementAt(point, space: space)), arguments)
             case "see":
                 let report = try reportOf(steps(arguments, .screenshot), arguments)
                 guard case .artifact(let artifact) = report.results.last?.output, let path = artifact.path else {
@@ -170,6 +188,13 @@ final class MCPTools {
             if let path = artifact.path, let png = FileManager.default.contents(atPath: path) { result.addImage(png) }
         }
         return result
+    }
+
+    private func number(_ arguments: JSONValue, _ key: String) throws -> Double {
+        guard case .number(let value)? = arguments[key] else {
+            throw MobileControlError.message("the tool needs \(key)")
+        }
+        return value
     }
 
     private func required(_ arguments: JSONValue, _ key: String) throws -> String {
