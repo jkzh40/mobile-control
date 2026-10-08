@@ -1,21 +1,20 @@
 #!/bin/sh
 # Builds the mobile-control CLI in release mode when its sources are newer
-# than the binary, then runs it with the given arguments. The CLI drives an
-# installed iOS app on a device or simulator through its XCUITest runner.
+# than the binary, then runs it with the given arguments. A symlink to this
+# script, as bin/install makes, finds the checkout through the link.
 #
-# Usage: .agents/skills/ui-automation/mobile-control/bin/mobile-control <command> [options]
-#        .agents/skills/ui-automation/mobile-control/bin/mobile-control --help
-# Exits: the CLI's status: 0 on success, nonzero when a command fails. A failed
-# build exits with swift build's status.
+# Usage: bin/mobile-control <command> [options]
+#        bin/mobile-control --help
+# Exits: the CLI's status: 0 on success, 1 when a step or command fails. A
+# failed build exits with swift build's status.
 set -eu
 
-ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)
 BINARY="$ROOT/.build/release/mobile-control"
 
 if [ ! -x "$BINARY" ] ||
-    find "$ROOT/Sources" "$ROOT/Package.swift" \
-        -type f -newer "$BINARY" -print -quit | grep -q .; then
-    echo "mobile-control: building the Swift CLI..." >&2
+    find "$ROOT/Sources" "$ROOT/Package.swift" -type f -newer "$BINARY" -print -quit | grep -q .; then
+    echo "mobile-control: building the CLI" >&2
     swift build --package-path "$ROOT" -c release >&2
 fi
 

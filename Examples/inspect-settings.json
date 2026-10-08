@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "bundleIdentifier": "com.apple.Preferences",
   "initialState": "activate",
   "commands": [
@@ -19,8 +19,7 @@
     },
     {
       "id": "capture-screen",
-      "action": "screenshot",
-      "name": "settings.png"
+      "action": "screenshot"
     }
   ]
 }

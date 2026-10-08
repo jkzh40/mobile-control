@@ -1,0 +1,150 @@
+import ArgumentParser
+import Foundation
+import MobileControlCore
+import MobileControlKit
+
+struct RunCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "run", abstract: "Run a JSON plan.")
+
+    @Argument(help: "The plan file.")
+    var plan: String
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws {
+        let url = absolute(plan)
+        let decoded: Plan
+        do {
+            decoded = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: url))
+        } catch {
+            throw MobileControlError.message("cannot read the plan \(url.path): \(error)")
+        }
+        try execution.run(decoded.steps)
+    }
+}
+
+struct TreeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "tree", abstract: "Print the app's accessibility tree.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    @Option(help: "The deepest level to include.")
+    var maxDepth: Int?
+
+    func run() throws { try execution.run(target.steps(.tree(maxDepth: maxDepth))) }
+}
+
+struct TapCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "tap", abstract: "Tap an element.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var selection: SelectorOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.tap(selection.query))) }
+}
+
+struct TapAtCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "tap-at", abstract: "Tap a coordinate.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument var x: Double
+    @Argument var y: Double
+
+    @Option(help: "points, pixels or normalized.")
+    var space: CoordinateSpace = .points
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.tapAt(Point(x: x, y: y), space: space))) }
+}
+
+struct TypeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "type", abstract: "Tap an element and type into it.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument(help: "The text to type.")
+    var text: String
+
+    @OptionGroup var selection: SelectorOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.type(selection.query, text: text))) }
+}
+
+struct SwipeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "swipe", abstract: "Swipe the app.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument(help: "up, down, left or right.")
+    var direction: SwipeDirection
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.swipe(direction, on: nil))) }
+}
+
+struct DragCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "drag", abstract: "Drag between two coordinates.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument var startX: Double
+    @Argument var startY: Double
+    @Argument var endX: Double
+    @Argument var endY: Double
+
+    @Option(help: "points, pixels or normalized.")
+    var space: CoordinateSpace = .points
+
+    @Option(help: "Seconds to press before moving.")
+    var pressSeconds = 0.05
+
+    @Option(help: "slow, default, fast, or points per second.")
+    var velocity: GestureVelocity = .fast
+
+    @Option(help: "Seconds to hold at the end before lifting.")
+    var holdSeconds = 0.0
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws {
+        let drag = Drag(
+            from: Point(x: startX, y: startY), to: Point(x: endX, y: endY), space: space, pressSeconds: pressSeconds,
+            velocity: velocity, holdSeconds: holdSeconds)
+        try execution.run(target.steps(.drag(drag)))
+    }
+}
+
+struct ScreenshotCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "screenshot", abstract: "Capture the screen.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.screenshot)) }
+}
+
+struct DescribeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "describe", abstract: "Save XCUITest's debug description of the app.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.describe)) }
+}
+
+struct AuditCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "audit", abstract: "Run Apple's accessibility audit.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.audit)) }
+}

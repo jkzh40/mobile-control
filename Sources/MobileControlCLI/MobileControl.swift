@@ -1,0 +1,16 @@
+import ArgumentParser
+
+@main
+struct MobileControl: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "mobile-control",
+        abstract: "Drive an installed iOS app on a device or simulator through a signed XCUITest runner.",
+        version: "1.0.0",
+        subcommands: [
+            DevicesCommand.self, ActivateDeviceCommand.self, AppsCommand.self, ConfigureCommand.self,
+            BuildCommand.self, SessionCommand.self, RunCommand.self, TreeCommand.self, TapCommand.self,
+            TapAtCommand.self, TypeCommand.self, SwipeCommand.self, DragCommand.self, ScreenshotCommand.self,
+            DescribeCommand.self, AuditCommand.self, SeeCommand.self, FindCommand.self, MCPCommand.self,
+        ]
+    )
+}

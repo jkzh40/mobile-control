@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "bundleIdentifier": "com.apple.Maps",
+  "initialState": "activate",
+  "waitsForIdle": false,
+  "commands": [
+    {
+      "id": "zoom-in",
+      "action": "gesture",
+      "space": "normalized",
+      "touches": [
+        [
+          {
+            "x": 0.45,
+            "y": 0.5,
+            "t": 0
+          },
+          {
+            "x": 0.3,
+            "y": 0.5,
+            "t": 0.8
+          }
+        ],
+        [
+          {
+            "x": 0.55,
+            "y": 0.5,
+            "t": 0
+          },
+          {
+            "x": 0.7,
+            "y": 0.5,
+            "t": 0.8
+          }
+        ]
+      ]
+    },
+    {
+      "id": "settle",
+      "action": "pause",
+      "seconds": 1
+    },
+    {
+      "id": "after",
+      "action": "screenshot"
+    }
+  ]
+}

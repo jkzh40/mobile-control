@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "commands": [
@@ -39,8 +39,7 @@
     },
     {
       "id": "final-screen",
-      "action": "screenshot",
-      "name": "dashboard.png"
+      "action": "screenshot"
     }
   ]
 }

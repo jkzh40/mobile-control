@@ -29,9 +29,9 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "9C1B878B8819A5D98F3C5833"
-               BuildableName = "MobileControlUITests.xctest"
-               BlueprintName = "MobileControlUITests"
+               BlueprintIdentifier = "63D326304D4773A02ABCEB82"
+               BuildableName = "MobileControlRunner.xctest"
+               BlueprintName = "MobileControlRunner"
                ReferencedContainer = "container:MobileControl.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -58,9 +58,9 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "9C1B878B8819A5D98F3C5833"
-               BuildableName = "MobileControlUITests.xctest"
-               BlueprintName = "MobileControlUITests"
+               BlueprintIdentifier = "63D326304D4773A02ABCEB82"
+               BuildableName = "MobileControlRunner.xctest"
+               BlueprintName = "MobileControlRunner"
                ReferencedContainer = "container:MobileControl.xcodeproj">
             </BuildableReference>
          </TestableReference>

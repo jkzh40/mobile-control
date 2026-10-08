@@ -1,0 +1,89 @@
+import Darwin
+import Foundation
+
+struct ProcessResult: Sendable {
+    let status: Int32
+    let standardOutput: String
+    let standardError: String
+}
+
+enum ProcessRunner {
+    /// Runs command through env and waits for it. With capture, returns its
+    /// output. Without, its output goes to standard error, which keeps
+    /// standard output for results. check throws on a nonzero status.
+    @discardableResult
+    static func run(
+        _ command: [String], currentDirectory: URL, capture: Bool = false, check: Bool = true
+    ) throws -> ProcessResult {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = command
+        process.currentDirectoryURL = currentDirectory
+        process.standardInput = FileHandle.nullDevice
+
+        // Files, not pipes: a pipe's buffer fills on long output and stalls
+        // the child until someone reads it.
+        let directory = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        let outputFile = directory.appending(path: "stdout")
+        let errorFile = directory.appending(path: "stderr")
+        if capture {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: outputFile.path, contents: nil)
+            FileManager.default.createFile(atPath: errorFile.path, contents: nil)
+            process.standardOutput = try FileHandle(forWritingTo: outputFile)
+            process.standardError = try FileHandle(forWritingTo: errorFile)
+        } else {
+            process.standardOutput = FileHandle.standardError
+            process.standardError = FileHandle.standardError
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        try process.run()
+        process.waitUntilExit()
+        let output = capture ? try String(contentsOf: outputFile, encoding: .utf8) : ""
+        let error = capture ? try String(contentsOf: errorFile, encoding: .utf8) : ""
+        let result = ProcessResult(status: process.terminationStatus, standardOutput: output, standardError: error)
+        if check, result.status != 0 {
+            throw MobileControlError.commandFailed(
+                command: command, status: result.status,
+                output: [output, error].filter { !$0.isEmpty }.joined(separator: "\n"))
+        }
+        return result
+    }
+
+    /// Starts command in a session of its own, so it outlives this process
+    /// and the terminal's hangup. Its output goes to log. Returns its pid.
+    static func spawnDetached(_ command: [String], currentDirectory: URL, log: URL) throws -> pid_t {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        posix_spawn_file_actions_adddup2(&actions, 1, 2)
+        posix_spawn_file_actions_addchdir_np(&actions, currentDirectory.path)
+
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+
+        let arguments = ["/usr/bin/env"] + command
+        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+        defer { for argument in argv { free(argument) } }
+        var pid: pid_t = 0
+        let status = posix_spawn(&pid, "/usr/bin/env", &actions, &attributes, &argv, environ)
+        guard status == 0 else {
+            throw MobileControlError.message(
+                "cannot start \(command.first ?? "process"): \(String(cString: strerror(status)))")
+        }
+        return pid
+    }
+
+    /// Whether pid names a running process. A finished child of this process
+    /// is reaped here.
+    static func isRunning(_ pid: pid_t) -> Bool {
+        var status: Int32 = 0
+        if waitpid(pid, &status, WNOHANG) == pid { return false }
+        return kill(pid, 0) == 0
+    }
+}

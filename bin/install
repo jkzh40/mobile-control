@@ -1,0 +1,25 @@
+#!/bin/sh
+# Builds the CLI and links it into a directory on PATH, by default
+# ~/.local/bin. The link points at bin/mobile-control in this checkout, so a
+# later pull rebuilds on the next run.
+#
+# Usage: bin/install [directory]
+# Exits: 0 when linked, 1 when the build fails, 2 when the directory is
+# missing or a different file already has the name.
+set -eu
+
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+DIRECTORY=${1:-"$HOME/.local/bin"}
+LINK="$DIRECTORY/mobile-control"
+
+if [ ! -d "$DIRECTORY" ]; then
+    echo "install: $DIRECTORY does not exist" >&2
+    exit 2
+fi
+if [ -e "$LINK" ] && [ "$(readlink -f -- "$LINK")" != "$ROOT/bin/mobile-control" ]; then
+    echo "install: $LINK exists and is not this checkout's mobile-control" >&2
+    exit 2
+fi
+swift build --package-path "$ROOT" -c release >&2 || exit 1
+ln -sfn "$ROOT/bin/mobile-control" "$LINK"
+echo "$LINK -> $ROOT/bin/mobile-control"

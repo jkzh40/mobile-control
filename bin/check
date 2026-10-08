@@ -1,0 +1,30 @@
+#!/bin/sh
+# Runs the repository's checks: swift-format, the Swift tests, that the
+# committed Xcode project matches project.yml, and an unsigned build of the
+# runner for iOS.
+#
+# Usage: bin/check
+# Exits: 0 when every check passes, 1 when one fails, 2 when a tool is missing.
+set -eu
+
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
+if ! command -v xcodegen >/dev/null 2>&1; then
+    echo "check: xcodegen not found (brew install xcodegen)" >&2
+    exit 2
+fi
+
+echo "== format" >&2
+xcrun swift-format lint --strict -r Sources Tests iOS Package.swift
+echo "== tests" >&2
+swift test --quiet
+echo "== project" >&2
+xcodegen generate --quiet
+if ! git diff --quiet -- MobileControl.xcodeproj; then
+    echo "check: MobileControl.xcodeproj differs from project.yml; commit the generated project" >&2
+    exit 1
+fi
+echo "== runner" >&2
+xcodebuild -project MobileControl.xcodeproj -scheme MobileControl -destination 'generic/platform=iOS' \
+    -derivedDataPath .build/check -quiet CODE_SIGNING_ALLOWED=NO build-for-testing
+echo "check: ok" >&2

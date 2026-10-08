@@ -4,51 +4,30 @@ import PackageDescription
 
 let package = Package(
     name: "MobileControl",
-    platforms: [
-        .macOS(.v14)
-    ],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .executable(name: "mobile-control", targets: ["MobileControlCLI"]),
-        .library(
-            name: "MobileVision",
-            targets: ["MobileVision"]
-        ),
-        .library(
-            name: "MobileControlProtocol",
-            targets: ["MobileControlProtocol"]
-        ),
+        .library(name: "MobileControlKit", targets: ["MobileControlKit"]),
+        .library(name: "MobileVision", targets: ["MobileVision"]),
     ],
     dependencies: [
-        .package(
-            url: "https://github.com/apple/swift-argument-parser",
-            from: "1.8.2"
-        )
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2")
     ],
     targets: [
-        .target(
-            name: "MobileVision"
-        ),
-        .target(
-            name: "MobileControlProtocol"
-        ),
+        // The plan, command, result and wire types the CLI and the runner share.
+        .target(name: "MobileControlKit"),
+        // Screenshot OCR and element candidates with Apple Vision.
+        .target(name: "MobileVision"),
+        // The session, its runner process and the commands it sends.
+        .target(name: "MobileControlCore", dependencies: ["MobileControlKit"]),
         .executableTarget(
             name: "MobileControlCLI",
             dependencies: [
-                "MobileVision",
-                "MobileControlProtocol",
-                .product(
-                    name: "ArgumentParser",
-                    package: "swift-argument-parser"
-                ),
-            ]
-        ),
-        .testTarget(
-            name: "MobileControlCLITests",
-            dependencies: ["MobileControlCLI", "MobileControlProtocol"]
-        ),
-        .testTarget(
-            name: "MobileVisionTests",
-            dependencies: ["MobileVision"]
-        ),
+                "MobileControlCore", "MobileControlKit", "MobileVision",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ]),
+        .testTarget(name: "MobileControlKitTests", dependencies: ["MobileControlKit"]),
+        .testTarget(name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit"]),
+        .testTarget(name: "MobileVisionTests", dependencies: ["MobileVision"]),
     ]
 )

@@ -1,0 +1,30 @@
+# AGENTS
+
+## Context
+
+- A tool for agents and people: it drives iOS apps on devices and simulators
+  from the Mac. Exposure is local: it signs with the user's team and controls
+  their devices.
+- Greenfield. The plan format, the CLI and the MCP tools have no outside
+  consumers to keep compatible. Change the plan format with its `version`, the
+  README and `Examples/` together.
+
+## Layout and ownership
+
+- `README.md` § Layout lists the targets. Shared types live in
+  `MobileControlKit`, which imports only Foundation, so the runner can use it.
+  Behaviour on the Mac lives in `MobileControlCore`. `MobileControlCLI` parses
+  arguments and MCP messages and calls Core.
+- The runner (`iOS/MobileControlRunner`) owns everything that calls XCTest.
+  Private XCTest calls stay in `EventSynthesis.m`, and the README lists them.
+- `project.yml` is the source of `MobileControl.xcodeproj`. Regenerate and
+  commit the project together.
+
+## Checks
+
+- `bin/check` runs the tool rules: swift-format (`.swift-format`), the Swift
+  tests, the project against `project.yml`, an unsigned runner build.
+- Review rules: a change to the runner or the session path is checked with a
+  plan on a device, and the summary says which device and Xcode.
+- Scripts: `#!/bin/sh` with `set -eu`, a header with what the script does,
+  `Usage:` and `Exits:`.
