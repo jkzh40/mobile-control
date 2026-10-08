@@ -39,8 +39,9 @@ public struct StepRunner: Sendable {
     static func timeout(for command: Command) -> TimeInterval {
         let waits: TimeInterval =
             switch command {
-            case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .type(let query, _):
+            case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query):
                 query.timeout
+            case .type(let query, _): query?.timeout ?? 0
             case .press(let query, let seconds): query.timeout + seconds
             case .pause(let seconds): seconds
             case .gesture(let gesture): gesture.seconds

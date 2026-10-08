@@ -91,7 +91,10 @@ public enum Command: Sendable, Equatable {
     case tap(ElementQuery)
     case doubleTap(ElementQuery)
     case press(ElementQuery, seconds: Double)
-    case type(ElementQuery, text: String)
+    /// Types into the element after tapping it, or into the focused element
+    /// when there is no query.
+    case type(ElementQuery?, text: String)
+    case key(KeyName)
     case swipe(SwipeDirection, on: ElementSelector?)
     case tapAt(Point, space: CoordinateSpace)
     case drag(Drag)
@@ -118,6 +121,7 @@ public enum Command: Sendable, Equatable {
         case .doubleTap: "doubleTap"
         case .press: "press"
         case .type: "type"
+        case .key: "key"
         case .swipe: "swipe"
         case .tapAt: "tapAt"
         case .drag: "drag"
@@ -141,7 +145,7 @@ public struct CommandError: LocalizedError, Equatable {
 extension Command: Codable {
     enum Key: String, CodingKey {
         case action, bundleIdentifier, arguments, environment, enabled, selector, timeout, seconds, text
-        case direction, x, y, endX, endY, space, pressSeconds, velocity, holdSeconds, touches, maxDepth
+        case key, direction, x, y, endX, endY, space, pressSeconds, velocity, holdSeconds, touches, maxDepth
     }
 
     // swiftlint:disable:next cyclomatic_complexity - one case per action
@@ -184,7 +188,10 @@ extension Command: Codable {
         case "tap": self = .tap(try query())
         case "doubleTap": self = .doubleTap(try query())
         case "press": self = .press(try query(), seconds: try seconds(.seconds, default: 1))
-        case "type": self = .type(try query(), text: try c.decode(String.self, forKey: .text))
+        case "type":
+            self = .type(
+                c.contains(.selector) ? try query() : nil, text: try c.decode(String.self, forKey: .text))
+        case "key": self = .key(try c.decode(KeyName.self, forKey: .key))
         case "swipe":
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
@@ -237,8 +244,9 @@ extension Command: Codable {
             try query(q)
             try c.encode(seconds, forKey: .seconds)
         case .type(let q, let text):
-            try query(q)
+            if let q { try query(q) }
             try c.encode(text, forKey: .text)
+        case .key(let key): try c.encode(key, forKey: .key)
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)

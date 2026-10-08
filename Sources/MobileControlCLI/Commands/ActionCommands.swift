@@ -63,7 +63,8 @@ struct TapAtCommand: ParsableCommand {
 }
 
 struct TypeCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "type", abstract: "Tap an element and type into it.")
+    static let configuration = CommandConfiguration(
+        commandName: "type", abstract: "Tap an element and type into it, or type into the focused element.")
 
     @OptionGroup var target: TargetOptions
 
@@ -73,7 +74,7 @@ struct TypeCommand: ParsableCommand {
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.type(selection.query, text: text))) }
+    func run() throws { try execution.run(target.steps(.type(selection.optionalQuery, text: text))) }
 }
 
 struct SwipeCommand: ParsableCommand {
@@ -147,4 +148,66 @@ struct AuditCommand: ParsableCommand {
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws { try execution.run(target.steps(.audit)) }
+}
+
+struct KeyCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "key", abstract: "Press a key on the focused element.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument(help: "return, delete, tab or space.")
+    var key: KeyName
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.key(key))) }
+}
+
+struct WaitCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "wait", abstract: "Wait for an element to exist, or with --gone, to stop existing.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var selection: SelectorOptions
+
+    @Flag(help: "Wait for the element to stop existing.")
+    var gone = false
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(gone ? .waitGone(selection.query) : .wait(selection.query))) }
+}
+
+struct ExistsCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "exists", abstract: "Report an element now: whether it exists, its attributes and frame.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var selection: SelectorOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.exists(selection.query.selector))) }
+}
+
+struct PressCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "press", abstract: "Long-press an element.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var selection: SelectorOptions
+
+    @Option(help: "Seconds to hold.")
+    var seconds = 1.0
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.press(selection.query, seconds: seconds))) }
+}
+
+struct HomeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "home", abstract: "Press the Home button.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.home)) }
 }

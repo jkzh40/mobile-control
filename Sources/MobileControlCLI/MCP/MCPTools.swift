@@ -32,8 +32,8 @@ final class MCPTools {
             "run_steps",
             """
             Run steps on an app, in order, stopping at the first that fails. Each step is an object whose action \
-            names a command: tap, doubleTap, press, type, wait, waitGone, exists (selector, timeout); tapAt (x, y, \
-            space); drag (x, y, endX, endY, space, velocity); gesture (space, touches: fingers as lists of {x, y, t}); \
+            names a command: tap, doubleTap, press, wait, waitGone, exists (selector, timeout); type (text, \
+            and a selector, or none for the focused element); key (key: return, delete, tab or space); tapAt (x, y, space); drag (x, y, endX, endY, space, velocity); gesture (space, touches: fingers as lists of {x, y, t}); \
             swipe (direction); pause (seconds); screenshot; tree (maxDepth); describe; audit; home; launch; \
             terminate; idleWaits (enabled). A selector is {type, identifier, label, value, index}. Screenshots \
             come back as images.

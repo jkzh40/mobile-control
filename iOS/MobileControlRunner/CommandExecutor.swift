@@ -72,11 +72,17 @@ final class CommandExecutor {
             return try acting(on: query) { $0.doubleTap() }
         case .press(let query, let seconds):
             return try acting(on: query) { $0.press(forDuration: seconds) }
-        case .type(let query, let text):
+        case .type(let query?, let text):
             return try acting(on: query) {
                 $0.tap()
                 $0.typeText(text)
             }
+        case .type(nil, let text):
+            try current().typeText(text)
+            return nil
+        case .key(let key):
+            try current().typeText(key.text)
+            return nil
         case .swipe(let direction, let selector):
             let app = try current()
             let element = try selector.map { try ElementFinder(app: app).existing(ElementQuery($0)) } ?? app
@@ -165,6 +171,18 @@ final class IssueLog: @unchecked Sendable {
             guard messages != nil else { return false }
             messages?.append(message)
             return true
+        }
+    }
+}
+
+extension KeyName {
+    /// The text that types the key on the software keyboard.
+    var text: String {
+        switch self {
+        case .return: "\n"
+        case .delete: XCUIKeyboardKey.delete.rawValue
+        case .tab: "\t"
+        case .space: " "
         }
     }
 }

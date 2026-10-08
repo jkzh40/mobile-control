@@ -59,6 +59,12 @@ mobile-control tree <bundle-id> [--max-depth 8]
 mobile-control tap <bundle-id> --type button --id login.submit
 mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
+mobile-control type <bundle-id> "more text"          # into the focused element
+mobile-control key <bundle-id> return               # return, delete, tab or space
+mobile-control wait <bundle-id> --type button --label Done [--gone]
+mobile-control exists <bundle-id> --type searchField
+mobile-control press <bundle-id> --label Photo --seconds 2
+mobile-control home <bundle-id> --current-state
 mobile-control swipe <bundle-id> up
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control screenshot <bundle-id>
@@ -73,6 +79,9 @@ mobile-control run plan.json
   is not running. `--fresh-launch` terminates and launches it, and
   `--current-state` leaves it as it is.
 - `--screenshot` adds a screenshot after the last step.
+- `key` leaves out escape and the arrow keys: XCTest types them only from a
+  hardware keyboard, and without one they report success and do nothing.
+- Nothing finds the element at a point. Read the frames in `tree`.
 - `--output DIR` chooses the artifacts directory. The default is a new
   timestamped directory under `$XDG_STATE_HOME/mobile-control/artifacts`.
   Each step's file is named `NN-<step id>.<extension>`, in step order.
@@ -112,7 +121,8 @@ fails. The report lists every step played, the failed one with its error.
 | `exists` | `selector` | Report the element now |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
-| `type` | `selector`, `timeout`, `text` | Tap it and type |
+| `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
+| `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
 | `drag` | `x`, `y`, `endX`, `endY`, `space`, `pressSeconds` (0.05), `velocity` (fast), `holdSeconds` (0) | One-finger drag. `velocity` is slow, default, fast or points per second |

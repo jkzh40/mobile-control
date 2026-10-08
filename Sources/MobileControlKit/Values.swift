@@ -13,6 +13,13 @@ public enum SwipeDirection: String, Codable, Sendable, CaseIterable {
     case up, down, left, right
 }
 
+/// A key to press on the focused element's keyboard. Escape and the arrow
+/// keys are left out: XCTest types them only from a hardware keyboard, and
+/// without one they report success and do nothing.
+public enum KeyName: String, Codable, Sendable, CaseIterable {
+    case `return`, delete, tab, space
+}
+
 /// A drag's speed: one of XCUITest's named speeds, or points per second.
 public enum GestureVelocity: Codable, Sendable, Equatable {
     case slow

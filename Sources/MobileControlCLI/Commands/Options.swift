@@ -5,6 +5,7 @@ import MobileControlKit
 
 extension CoordinateSpace: ExpressibleByArgument {}
 extension SwipeDirection: ExpressibleByArgument {}
+extension KeyName: ExpressibleByArgument {}
 
 extension GestureVelocity: ExpressibleByArgument {
     public init?(argument: String) { self.init(argument) }
@@ -112,6 +113,11 @@ struct SelectorOptions: ParsableArguments {
         guard ElementTypeName(loosely: elementType) != nil else {
             throw ValidationError("unknown element type \(elementType)")
         }
+    }
+
+    /// Nil when no option names an element.
+    var optionalQuery: ElementQuery? {
+        identifier == nil && label == nil && value == nil && index == nil && elementType == "any" ? nil : query
     }
 
     var query: ElementQuery {
