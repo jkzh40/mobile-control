@@ -1,0 +1,438 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		30AC9856BB99988732718A8A /* EventSynthesis.m in Sources */ = {isa = PBXBuildFile; fileRef = 713825AC2E0FA7C5BCB719CF /* EventSynthesis.m */; };
+		5391FFC9E3FED0F4D31E1C67 /* MobileControlHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D2C2DC9B9EF0B452BBCB27 /* MobileControlHostApp.swift */; };
+		6991DBB5B1E02C428EE8F83D /* MobileControlTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F511E03F89E8F61551683B2 /* MobileControlTestSupport.swift */; };
+		D4FB90305120151405875328 /* AutomationModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5BE72D3E888FC2F8388E8E3 /* AutomationModels.swift */; };
+		F00B4D88C74A9598C637F20D /* MobileControlDriverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6EB39E40001B4AED4502C4D /* MobileControlDriverTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		42073A75EA1A8595A6D463DD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4481BF2BF73BEE379109217B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7F8407E63E51743AD21F4291;
+			remoteInfo = MobileControlHost;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		16455C1FEDE36F4C259222A3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		44117AE3C461A26DF18C2FCD /* EventSynthesis.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EventSynthesis.h; sourceTree = "<group>"; };
+		653341725F4E71E0A470910F /* MobileControlHost.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MobileControlHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		713825AC2E0FA7C5BCB719CF /* EventSynthesis.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EventSynthesis.m; sourceTree = "<group>"; };
+		7F511E03F89E8F61551683B2 /* MobileControlTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileControlTestSupport.swift; sourceTree = "<group>"; };
+		97DB4CE2F945D640F4BF5567 /* MobileControlUITests-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "MobileControlUITests-Bridging-Header.h"; sourceTree = "<group>"; };
+		993A1A9FAD08AF135F5AA953 /* MobileControlUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MobileControlUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A0D2C2DC9B9EF0B452BBCB27 /* MobileControlHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileControlHostApp.swift; sourceTree = "<group>"; };
+		E5BE72D3E888FC2F8388E8E3 /* AutomationModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationModels.swift; sourceTree = "<group>"; };
+		F6EB39E40001B4AED4502C4D /* MobileControlDriverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileControlDriverTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		314329B96F0DD44C6184E723 /* MobileControlUITests */ = {
+			isa = PBXGroup;
+			children = (
+				44117AE3C461A26DF18C2FCD /* EventSynthesis.h */,
+				713825AC2E0FA7C5BCB719CF /* EventSynthesis.m */,
+				F6EB39E40001B4AED4502C4D /* MobileControlDriverTests.swift */,
+				7F511E03F89E8F61551683B2 /* MobileControlTestSupport.swift */,
+				97DB4CE2F945D640F4BF5567 /* MobileControlUITests-Bridging-Header.h */,
+			);
+			path = MobileControlUITests;
+			sourceTree = "<group>";
+		};
+		6B45833FDF1ECD0E8AE617EC /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				BB5144C6F85455A2A4CE2EC1 /* MobileControlProtocol */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		8A709E6A2F580A5A661D59D2 = {
+			isa = PBXGroup;
+			children = (
+				9C570E73B31B88B0E5EC0E25 /* iOS */,
+				6B45833FDF1ECD0E8AE617EC /* Sources */,
+				916F22838F0F8E723E3F454A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		916F22838F0F8E723E3F454A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				653341725F4E71E0A470910F /* MobileControlHost.app */,
+				993A1A9FAD08AF135F5AA953 /* MobileControlUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9C570E73B31B88B0E5EC0E25 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				F922C81B642A673300CC05E7 /* MobileControlHost */,
+				314329B96F0DD44C6184E723 /* MobileControlUITests */,
+			);
+			path = iOS;
+			sourceTree = "<group>";
+		};
+		BB5144C6F85455A2A4CE2EC1 /* MobileControlProtocol */ = {
+			isa = PBXGroup;
+			children = (
+				E5BE72D3E888FC2F8388E8E3 /* AutomationModels.swift */,
+			);
+			path = MobileControlProtocol;
+			sourceTree = "<group>";
+		};
+		F922C81B642A673300CC05E7 /* MobileControlHost */ = {
+			isa = PBXGroup;
+			children = (
+				16455C1FEDE36F4C259222A3 /* Info.plist */,
+				A0D2C2DC9B9EF0B452BBCB27 /* MobileControlHostApp.swift */,
+			);
+			path = MobileControlHost;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7F8407E63E51743AD21F4291 /* MobileControlHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B177796D4BD9F94BB2AA3E9B /* Build configuration list for PBXNativeTarget "MobileControlHost" */;
+			buildPhases = (
+				5408013C919AF641DE1DD429 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MobileControlHost;
+			packageProductDependencies = (
+			);
+			productName = MobileControlHost;
+			productReference = 653341725F4E71E0A470910F /* MobileControlHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9C1B878B8819A5D98F3C5833 /* MobileControlUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 30A7DA859F62216CBFFA6004 /* Build configuration list for PBXNativeTarget "MobileControlUITests" */;
+			buildPhases = (
+				C120632884BD28DAFEA9C8E4 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A672B6A50A3B018A4C4F9884 /* PBXTargetDependency */,
+			);
+			name = MobileControlUITests;
+			packageProductDependencies = (
+			);
+			productName = MobileControlUITests;
+			productReference = 993A1A9FAD08AF135F5AA953 /* MobileControlUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4481BF2BF73BEE379109217B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					7F8407E63E51743AD21F4291 = {
+						ProvisioningStyle = Automatic;
+					};
+					9C1B878B8819A5D98F3C5833 = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = 7F8407E63E51743AD21F4291;
+					};
+				};
+			};
+			buildConfigurationList = 5FE44867BD6036B756885878 /* Build configuration list for PBXProject "MobileControl" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 8A709E6A2F580A5A661D59D2;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 916F22838F0F8E723E3F454A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7F8407E63E51743AD21F4291 /* MobileControlHost */,
+				9C1B878B8819A5D98F3C5833 /* MobileControlUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5408013C919AF641DE1DD429 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5391FFC9E3FED0F4D31E1C67 /* MobileControlHostApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C120632884BD28DAFEA9C8E4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D4FB90305120151405875328 /* AutomationModels.swift in Sources */,
+				30AC9856BB99988732718A8A /* EventSynthesis.m in Sources */,
+				F00B4D88C74A9598C637F20D /* MobileControlDriverTests.swift in Sources */,
+				6991DBB5B1E02C428EE8F83D /* MobileControlTestSupport.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A672B6A50A3B018A4C4F9884 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7F8407E63E51743AD21F4291 /* MobileControlHost */;
+			targetProxy = 42073A75EA1A8595A6D463DD /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3BD6637DDDC5ACF1BC68F2B3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.mobilecontrol.tests;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "iOS/MobileControlUITests/MobileControlUITests-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MobileControlHost;
+			};
+			name = Release;
+		};
+		5B6791FBB387834FB9E6DBA7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/MobileControlHost/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.mobilecontrol.host;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		790B64F09EF5D0E03128B8CE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = iOS/MobileControlHost/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.mobilecontrol.host;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B68C5E10DEC186E1B8BA7442 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.local.mobilecontrol.tests;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "iOS/MobileControlUITests/MobileControlUITests-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MobileControlHost;
+			};
+			name = Debug;
+		};
+		B6BA0E4AEFD52D4FF0323AFD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CB3D885E86B973F5B5C74FF6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		30A7DA859F62216CBFFA6004 /* Build configuration list for PBXNativeTarget "MobileControlUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B68C5E10DEC186E1B8BA7442 /* Debug */,
+				3BD6637DDDC5ACF1BC68F2B3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5FE44867BD6036B756885878 /* Build configuration list for PBXProject "MobileControl" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B6BA0E4AEFD52D4FF0323AFD /* Debug */,
+				CB3D885E86B973F5B5C74FF6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B177796D4BD9F94BB2AA3E9B /* Build configuration list for PBXNativeTarget "MobileControlHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				790B64F09EF5D0E03128B8CE /* Debug */,
+				5B6791FBB387834FB9E6DBA7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 4481BF2BF73BEE379109217B /* Project object */;
+}

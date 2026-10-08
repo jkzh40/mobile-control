@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "activate",
+  "commands": [
+    {
+      "id": "wait-for-settings",
+      "action": "wait",
+      "selector": {
+        "type": "navigationBar",
+        "index": 0
+      },
+      "timeout": 10
+    },
+    {
+      "id": "capture-tree",
+      "action": "tree",
+      "maxDepth": 8
+    },
+    {
+      "id": "capture-screen",
+      "action": "screenshot",
+      "name": "settings.png"
+    }
+  ]
+}

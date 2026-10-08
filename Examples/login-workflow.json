@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "bundleIdentifier": "com.example.app",
+  "initialState": "launch",
+  "commands": [
+    {
+      "id": "wait-for-email",
+      "action": "wait",
+      "selector": {
+        "type": "textField",
+        "identifier": "login.email"
+      },
+      "timeout": 10
+    },
+    {
+      "id": "enter-email",
+      "action": "type",
+      "selector": {
+        "type": "textField",
+        "identifier": "login.email"
+      },
+      "text": "person@example.com"
+    },
+    {
+      "id": "submit",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "login.submit"
+      }
+    },
+    {
+      "id": "wait-for-dashboard",
+      "action": "wait",
+      "selector": {
+        "identifier": "dashboard"
+      },
+      "timeout": 15
+    },
+    {
+      "id": "final-screen",
+      "action": "screenshot",
+      "name": "dashboard.png"
+    }
+  ]
+}
