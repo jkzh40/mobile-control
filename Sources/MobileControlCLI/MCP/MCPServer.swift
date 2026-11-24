@@ -31,6 +31,7 @@ struct MCPServer {
                 result: .object([
                     "protocolVersion": .string(version),
                     "capabilities": .object(["tools": .object([:])]),
+                    "instructions": .string(MCPTools.instructions),
                     "serverInfo": .object([
                         "name": .string("mobile-control"), "version": .string(MobileControl.configuration.version),
                     ]),

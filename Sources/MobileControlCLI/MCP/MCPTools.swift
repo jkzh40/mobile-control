@@ -16,54 +16,85 @@ final class MCPTools {
 
     init(projectRoot: String?) { self.projectRoot = projectRoot }
 
+    /// How to use the tools, once, for the client: Pi returns it from
+    /// describeNamespace and lists its first line for the server.
+    static let instructions = """
+        Drives installed iPhone and iPad apps on devices and simulators through an XCUITest runner.
+        1. Call tree to read the screen. Each line starts with a ref such as e12.
+        2. Act with run_steps, with {"ref": "e12"} as the selector. A ref skips XCUITest's element query, which \
+        takes about a second.
+        3. Read each action's changes instead of calling tree again. Call tree when changes.settled is false or \
+        lines were omitted.
+        4. Check status, appExited, crash and logErrors in every result.
+        5. Take a screenshot only for what the tree does not show, and crop it with ref or region.
+        6. Wait with waitStable or wait, not pause.
+        7. Call journal at the end for a summary of the session, or a plan that replays it.
+        A tool starts the device's session when it has none. The sessions the server started stop when it exits.
+        """
+
     static let definitions: [JSONValue] = [
         tool(
-            "list_devices", "List the iOS devices and simulators Xcode knows, with their UDIDs.",
-            ["query": string("Part of a device name or UDID.")]),
+            "list_devices", "List the iOS devices and simulators, with their UDIDs, kinds and availability.",
+            ["query": string("Part of a device name or UDID.")], readOnly: true),
         tool(
             "list_apps", "List the apps installed on a device, with their bundle identifiers.",
-            ["device": deviceProperty, "query": string("Part of an app name or bundle identifier.")]),
+            ["device": deviceProperty, "query": string("Part of an app name or bundle identifier.")], readOnly: true),
         tool(
             "start_session",
             """
-            Start a runner session on the device. Other tools start one themselves; start one first to record \
-            a device's screen through Xcode.
+            Start a runner session on the device. Other tools start one when they need it. Start one here only to \
+            record a device's screen or log for the whole session.
             """,
             [
                 "device": deviceProperty,
-                "video": boolean("Record the screen through Xcode until stop_session. Needed on a device."),
+                "video": boolean("Record the screen through Xcode until stop_session. Devices need it for video."),
                 "deviceLog": boolean(
                     "Record a device's log until stop_session, which writes each app's lines. Simulators stream theirs."
                 ),
             ]),
         tool(
             "stop_session",
-            "Stop the device's session. Returns its directory, Xcode's screen recordings and the device logs.",
+            "Stop the device's session. Returns its directory, Xcode's screen recordings and the device's app logs.",
             ["device": deviceProperty]),
         tool(
             "run_steps",
             """
-            Run steps on an app, in order, stopping at the first that fails. Each step is an object whose action \
-            names a command: tap, doubleTap, press, wait, waitGone, exists (selector, timeout); type (text, \
-            and a selector, or none for the focused element); key (key: return, delete, tab or space); tapAt \
-            (x, y, space); drag (x, y, endX, endY, space, velocity); gesture (space, touches: fingers as lists \
-            of {x, y, t}); swipe (direction); elementAt (x, y, space); pause (seconds); waitStable (quiet, \
-            timeout: wait until the tree holds still for quiet seconds); orientation (orientation: portrait, \
-            landscapeLeft, ...); location (latitude, longitude); locationRoute (waypoints, speed, interval); \
-            clearLocation; screenshot; tree (maxDepth); describe; audit; home; launch; terminate; idleWaits \
-            (enabled). A selector is {ref} with a ref from tree, which taps at once, or {type, identifier, \
-            label, value, index}. Each action reports changes by ref: added lines, changed attributes (moves grouped), removed elements. Every \
-            result has appState; appExited, crash and logErrors report a crash and new log errors.
+            Run steps on an app in order, stopping at the first that fails. A step is {"action": ..., fields}. \
+            An optional "id" names its result.
+            Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}.
+            Element: tap, doubleTap, wait, waitGone, exists (selector, timeout 5). press (selector, timeout, \
+            seconds 1). type (text, optional selector: without one it types into the focused element).
+            Touch: key (return, delete, tab or space). swipe (direction up, down, left or right, optional selector). \
+            tapAt (x, y, space). drag (x, y, endX, endY, space, velocity slow, default, fast or points per second, \
+            pressSeconds, holdSeconds). gesture (touches: each finger a list of {x, y, t}, space).
+            space: points (default), normalized from 0 to 1, or pixels of a full screenshot. A gesture takes points \
+            or normalized.
+            Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
+            Device: orientation (portrait, portraitUpsideDown, landscapeLeft, landscapeRight). location (latitude, \
+            longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, interval in s or distance \
+            in m). clearLocation. home.
+            App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
+            terminate. idleWaits (enabled).
+            Read: screenshot, which returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit.
+            Each result has status, appState and output. An action also has changes: added lines, changed \
+            attributes by ref, moved groups and removed refs. appExited, crash and logErrors report a crash and \
+            new log errors.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "initialState": .object([
                     "type": .string("string"), "enum": .array(["activate", "launch", "none"].map { .string($0) }),
-                    "description": .string("activate keeps the running app, launch starts it fresh, none leaves it."),
+                    "description": .string(
+                        "activate (default) brings the app forward and launches it when needed. launch restarts it. "
+                            + "none leaves it as it is."),
                 ]),
-                "launchArguments": .object(["type": .string("array"), "items": .object(["type": .string("string")])]),
-                "waitsForIdle": boolean("False stops XCTest waiting for the app to idle between actions."),
-                "reportsChanges": boolean("False leaves out each action's screen changes. Defaults to true."),
+                "launchArguments": .object([
+                    "type": .string("array"), "items": .object(["type": .string("string")]),
+                    "description": .string("Arguments for initialState launch."),
+                ]),
+                "waitsForIdle": boolean(
+                    "False stops XCTest waiting for the app to idle around each action. Use it while the app animates."),
+                "reportsChanges": boolean("False leaves out each action's changes. Defaults to true."),
                 "treeFormat": .object([
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
                     "description": .string("How tree steps come back. Defaults to text."),
@@ -72,27 +103,33 @@ final class MCPTools {
                     "type": .string("array"),
                     "items": .object([
                         "type": .string("object"), "required": .array([.string("action")]),
-                        "properties": .object(["action": string("The command.")]),
+                        "description": .string("A step: its action and that action's fields."),
+                        "properties": .object(["action": string("The command."), "id": string("Names the result.")]),
                     ]),
                 ]),
             ], required: ["bundleIdentifier", "steps"]),
         tool(
             "screenshot",
-            "Capture the screen as a JPEG, scaled down and optionally cropped. The full PNG stays in the artifacts.",
+            """
+            Capture the screen as a JPEG, 1024 px on the long edge unless maxSize says otherwise. Crop it to a ref \
+            or a region. Use it for what tree does not show: images, colour, rendered content. The full PNG stays \
+            in the session directory.
+            """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
-                "maxSize": integer("The image's long edge in pixels. Defaults to 1024; 0 keeps the full size."),
-                "ref": string("Crop to this element of the last tree."),
+                "maxSize": integer("The long edge in pixels. 0 keeps the full size."),
+                "ref": string("Crop to this element of a tree."),
                 "region": .object([
                     "type": .string("object"),
                     "description": .string("Crop to this region in points: {x, y, width, height}."),
                 ]),
-            ], required: ["bundleIdentifier"]),
+            ], required: ["bundleIdentifier"], readOnly: true),
         tool(
             "tree",
             """
-            The app's accessibility tree as text, one line per element: ref, type, "label", #identifier, \
-            ="value", @x,y,widthxheight in points, disabled, selected. Act on an element with {"ref": "e12"}.
+            Read the app's accessibility tree as text, one line per element: ref, type, "label", #identifier, \
+            ="value", @x,y,widthxheight in points, then disabled or selected. Pass a ref to run_steps as \
+            {"ref": "e12"}. A ref names its element for the whole session.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
@@ -102,47 +139,55 @@ final class MCPTools {
                 "maxElements": integer("The most elements to return."),
                 "format": .object([
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
-                    "description": .string("json returns every element with all its attributes."),
+                    "description": .string("json returns every element with all its attributes, many times larger."),
                 ]),
-            ], required: ["bundleIdentifier"]),
+            ], required: ["bundleIdentifier"], readOnly: true),
         tool(
             "element_at",
             """
-            The elements at a coordinate, outermost first, with refs, identifiers, labels and frames: find what \
-            a screenshot shows at a point. hittable is the deepest element's.
+            List the elements at a point, outermost first, with refs, identifiers, labels and frames. Use it to name \
+            what a screenshot shows at a point. hittable says whether the innermost element takes taps.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
-                "x": .object(["type": .string("number")]), "y": .object(["type": .string("number")]),
+                "x": number("The point's x in space."), "y": number("The point's y in space."),
                 "space": .object([
                     "type": .string("string"), "enum": .array(["points", "pixels", "normalized"].map { .string($0) }),
-                    "description": .string("pixels are a full screenshot's. Defaults to points."),
+                    "description": .string("points (default), pixels of a full screenshot, or normalized from 0 to 1."),
                 ]),
-            ], required: ["bundleIdentifier", "x", "y"]),
+            ], required: ["bundleIdentifier", "x", "y"], readOnly: true),
         tool(
-            "see", "Read the screen with Apple Vision: text and controls, with pixel frames.",
+            "see",
+            """
+            Read the screen with Apple Vision: text and rectangular controls, with frames in screenshot pixels. Use \
+            it for text the tree lacks, such as in maps, documents or games.
+            """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "icons": boolean("Add icon candidates, which take seconds more."),
-            ], required: ["bundleIdentifier"]),
+            ], required: ["bundleIdentifier"], readOnly: true),
         tool(
             "location",
             """
-            Simulate the device's location: latitude and longitude; or waypoints, speed and interval or \
-            distance for a route that goes on moving; or clear. Needs no session.
+            Simulate the device's location, on a device or a simulator, with or without a session. Pass latitude and \
+            longitude, or waypoints and speed for a route that goes on moving, or clear.
             """,
             [
-                "device": deviceProperty, "latitude": number(), "longitude": number(),
+                "device": deviceProperty, "latitude": number("Decimal degrees."),
+                "longitude": number("Decimal degrees."),
                 "waypoints": .object([
-                    "type": .string("array"), "description": .string("[{latitude, longitude}], at least two."),
+                    "type": .string("array"), "description": .string("At least two [{latitude, longitude}]."),
                 ]),
-                "speed": number("Meters per second."), "interval": number("Seconds between updates."),
-                "distance": number("Meters between updates."),
+                "speed": number("Meters per second."), "interval": number("Seconds between updates. Defaults to 1."),
+                "distance": number("Meters between updates, instead of interval."),
                 "clear": boolean("Return the device to its real location."),
             ]),
         tool(
             "start_recording",
-            "Record the screen until stop_recording. Simulators, and devices with devicectl's screen recording.",
+            """
+            Record the screen until stop_recording. Works on simulators, and on devices with devicectl's screen \
+            recording. Other devices record through start_session with video.
+            """,
             ["device": deviceProperty]),
         tool("stop_recording", "Stop recording. Returns the video's path.", ["device": deviceProperty]),
         tool(
@@ -154,8 +199,8 @@ final class MCPTools {
         tool(
             "journal",
             """
-            Summarize the device's session: failures, crashes, log errors and the last steps. exportPlan \
-            writes the steps that succeeded as a replayable plan.
+            Summarize the device's session: failures, crashes, the most frequent log errors and the last steps. \
+            exportPlan writes the steps that succeeded as a plan that replays them.
             """,
             [
                 "device": deviceProperty, "exportPlan": string("A path for the plan."),
@@ -395,8 +440,12 @@ final class MCPTools {
         .object(["type": .string("number")].merging(description.map { ["description": .string($0)] } ?? [:]) { $1 })
     }
 
+    /// readOnly marks a tool that changes neither the device nor the app,
+    /// which a client can run without asking. None reaches beyond the Mac
+    /// and its devices.
     private static func tool(
-        _ name: String, _ description: String, _ properties: [String: JSONValue], required: [String] = []
+        _ name: String, _ description: String, _ properties: [String: JSONValue], required: [String] = [],
+        readOnly: Bool = false
     ) -> JSONValue {
         .object([
             "name": .string(name), "description": .string(description),
@@ -404,6 +453,7 @@ final class MCPTools {
                 "type": .string("object"), "properties": .object(properties),
                 "required": .array(required.map { .string($0) }),
             ]),
+            "annotations": .object(["readOnlyHint": .bool(readOnly), "openWorldHint": .bool(false)]),
         ])
     }
 }
