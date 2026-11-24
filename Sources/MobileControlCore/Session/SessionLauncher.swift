@@ -3,17 +3,34 @@ import Foundation
 import MobileControlKit
 
 public struct SessionOptions: Sendable {
-    /// Reuse the device's last runner build, when it has one, instead of building.
-    public var reuseBuild: Bool
+    /// Build the runner even when a build matches its sources.
+    public var rebuild: Bool
+    /// Record the screen through Xcode for the whole session. The recording
+    /// lands in the session directory when the session stops.
     public var recordsVideo: Bool
+    /// Record a device's log through Xcode for the whole session. The apps'
+    /// lines land in the session directory when the session stops.
+    public var recordsDeviceLog: Bool
     /// Seconds without a request after which the runner ends the session.
     public var idleTimeout: TimeInterval
 
-    public init(reuseBuild: Bool = false, recordsVideo: Bool = false, idleTimeout: TimeInterval = 1800) {
-        self.reuseBuild = reuseBuild
+    public init(
+        rebuild: Bool = false, recordsVideo: Bool = false, recordsDeviceLog: Bool = false,
+        idleTimeout: TimeInterval = 1800
+    ) {
+        self.rebuild = rebuild
         self.recordsVideo = recordsVideo
+        self.recordsDeviceLog = recordsDeviceLog
         self.idleTimeout = idleTimeout
     }
+}
+
+/// What a stopped session left in its directory: Xcode's screen recordings
+/// and the device log of each app.
+public struct StoppedSession: Codable, Sendable {
+    public let directory: String
+    public let videos: [String]
+    public let logs: [String]
 }
 
 /// Starts and stops sessions: an xcodebuild test run whose one test serves
@@ -38,10 +55,8 @@ public struct SessionLauncher: Sendable {
             throw MobileControlError.message(
                 "\(device.name) already has a session (xcodebuild \(running.pid)); stop it first")
         }
-        let source = try RunnerBuild(layout: layout, device: device.identifier, team: team)
-            .testRun(reuse: options.reuseBuild)
-        let directory = store.sessionDirectory(device.identifier)
-        try? FileManager.default.removeItem(at: directory)
+        let source = try RunnerBuild(layout: layout, device: device, team: team).testRun(rebuild: options.rebuild)
+        let directory = store.newSessionDirectory(device.identifier)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let port = UInt16.random(in: 49152...65000)
@@ -64,8 +79,8 @@ public struct SessionLauncher: Sendable {
                 "-only-testing:\(TestRunFile.testIdentifier)",
                 "-resultBundlePath", directory.appending(path: "Session.xcresult").path,
             ], currentDirectory: layout.root, log: log)
-        let record = SessionRecord(
-            device: device.identifier, host: Self.host(of: device), port: port, token: token, pid: pid,
+        var record = SessionRecord(
+            device: device, host: Self.host(of: device), port: port, token: token, pid: pid,
             directory: directory, recordsVideo: options.recordsVideo, started: Date())
         note("starting a session on \(device.name)")
         do {
@@ -74,15 +89,35 @@ public struct SessionLauncher: Sendable {
             kill(pid, SIGTERM)
             throw MobileControlError.message("\(error.localizedDescription)\n\(Self.tail(of: log))")
         }
+        if options.recordsDeviceLog {
+            guard device.kind == .physical else {
+                kill(pid, SIGTERM)
+                throw MobileControlError.message(
+                    "a simulator streams its app logs on its own; --device-log is for devices")
+            }
+            record.deviceLogRecorder = try DeviceLog.start(record)
+        }
         try store.save(record)
+        try record.journal.append(.sessionStarted(device: device, directory: directory))
         return record
     }
 
-    /// Ends the session. Returns the screen recordings it made, copied into
-    /// output.
+    /// Ends the session and its log streams, and writes the device log of
+    /// each app the session acted on. Returns what the session left.
     @discardableResult
-    public func stop(_ record: SessionRecord, videosInto output: URL?) throws -> [URL] {
-        defer { store.remove(record.device) }
+    public func stop(_ record: SessionRecord) throws -> StoppedSession {
+        defer { store.remove(record.device.identifier) }
+        AppLog.stopStreams(of: record)
+        var logs: [URL] = []
+        if let recorder = record.deviceLogRecorder {
+            do {
+                let apps = try record.journal.entries().compactMap(\.bundleIdentifier)
+                    .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+                logs = try DeviceLog.stop(record, recorder: recorder, apps: apps)
+            } catch {
+                note("cannot write the device log: \(error.localizedDescription)")
+            }
+        }
         _ = try? record.client.send(.stop, timeout: 10)
         let deadline = Date().addingTimeInterval(Self.stopTimeout)
         while ProcessRunner.isRunning(record.pid), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
@@ -90,8 +125,16 @@ public struct SessionLauncher: Sendable {
             kill(record.pid, SIGTERM)
             throw MobileControlError.message("xcodebuild \(record.pid) did not end; sent it SIGTERM")
         }
-        guard record.recordsVideo, let output else { return [] }
-        return try ResultBundle(path: record.resultBundle, root: layout.root).copyVideos(into: output)
+        let videos =
+            record.recordsVideo
+            ? try ResultBundle(path: record.resultBundle, root: layout.root).copyVideos(into: record.directory) : []
+        let logErrors = LogLine.folded(
+            try logs.flatMap { AppLog.parse(try Data(contentsOf: $0)) }.filter {
+                $0.level == "Error" || $0.level == "Fault"
+            })
+        try record.journal.append(
+            .sessionStopped(videos: videos.map(\.path), logs: logs.map(\.path), logErrors: logErrors))
+        return StoppedSession(directory: record.directory.path, videos: videos.map(\.path), logs: logs.map(\.path))
     }
 
     private func waitUntilReady(_ record: SessionRecord) throws {

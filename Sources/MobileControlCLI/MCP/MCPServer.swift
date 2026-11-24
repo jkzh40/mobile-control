@@ -77,15 +77,15 @@ struct ToolResult {
         ToolResult(content: [.object(["type": .string("text"), "text": .string(text)])], isError: isError)
     }
 
-    static func json(_ value: some Encodable, isError: Bool = false) -> ToolResult {
-        let data = (try? JSONEncoder.prettyPrinted.encode(value)) ?? Data("{}".utf8)
-        return text(String(decoding: data, as: UTF8.self), isError: isError)
+    /// Compact JSON: a model reads it, and indentation costs tokens.
+    static func json(_ value: some Encodable, isError: Bool = false) throws -> ToolResult {
+        text(String(decoding: try JSONEncoder.compact.encode(value), as: UTF8.self), isError: isError)
     }
 
-    mutating func addImage(_ png: Data) {
+    mutating func addImage(_ data: Data, mimeType: String) {
         content.append(
             .object([
-                "type": .string("image"), "data": .string(png.base64EncodedString()), "mimeType": .string("image/png"),
+                "type": .string("image"), "data": .string(data.base64EncodedString()), "mimeType": .string(mimeType),
             ]))
     }
 

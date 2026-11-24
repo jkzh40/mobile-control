@@ -1,0 +1,70 @@
+import MobileControlKit
+import XCTest
+
+final class ElementRefsTests: XCTestCase {
+    private func node(
+        _ type: String, id: String = "", label: String = "", _ children: [ElementNode]? = []
+    ) -> ElementNode {
+        ElementNode(
+            type: type, identifier: id, label: label, title: "", value: nil, placeholder: nil, enabled: true,
+            selected: false, frame: Frame(x: 0, y: 0, width: 10, height: 10), children: children)
+    }
+
+    private func refs(_ tree: ElementNode) -> [String: String] {
+        var found: [String: String] = [:]
+        func visit(_ node: ElementNode) {
+            found["\(node.type)#\(node.identifier)'\(node.label)"] = node.ref
+            node.children?.forEach(visit)
+        }
+        visit(tree)
+        return found
+    }
+
+    /// An app that moves its content into a panel container, as FliteDeck
+    /// does, keeps the refs of identified elements and of the elements under them.
+    func testAnElementKeepsItsRefWhenItsContainersChange() {
+        var registry = ElementRefs()
+        let toolbar = node(
+            "other", id: "toolbar", [node("button", label: "Back"), node("button", id: "save", label: "Save")])
+        let before = registry.assign(node("application", label: "App", [node("other", [toolbar])]))
+        let moved = node(
+            "other", id: "toolbar", [node("button", label: "Back"), node("button", id: "save", label: "Saving…")])
+        let after = registry.assign(
+            node("application", label: "App", [node("other", [node("other", id: "panel", [node("other", [moved])])])]))
+
+        let old = refs(before)
+        let new = refs(after)
+        XCTAssertEqual(new["other#toolbar'"], old["other#toolbar'"])
+        XCTAssertEqual(new["button#'Back"], old["button#'Back"])
+        XCTAssertEqual(new["button#save'Saving…"], old["button#save'Save"])
+    }
+
+    /// Settings gives every row's chevron the same identifier. A row's
+    /// chevron keeps its ref when the rows above it scroll away.
+    func testARowsElementsKeepTheirRefsWhenRowsAboveScrollAway() {
+        func row(_ id: String) -> ElementNode {
+            node("cell", [node("button", id: id, [node("staticText", label: "0"), node("image", id: "chevron")])])
+        }
+        var registry = ElementRefs()
+        let before = registry.assign(node("application", [node("collectionView", [row("camera"), row("bluetooth")])]))
+        let after = registry.assign(node("application", [node("collectionView", [row("bluetooth")])]))
+
+        let bluetooth = { (tree: ElementNode) in tree.children?[0].children?.last?.children?[0] }
+        XCTAssertEqual(bluetooth(after)?.ref, bluetooth(before)?.ref)
+        XCTAssertEqual(bluetooth(after)?.children?[0].ref, bluetooth(before)?.children?[0].ref)
+        XCTAssertEqual(bluetooth(after)?.children?[1].ref, bluetooth(before)?.children?[1].ref)
+        XCTAssertNotEqual(
+            before.children?[0].children?[0].children?[0].children?[1].ref, bluetooth(before)?.children?[1].ref)
+    }
+
+    func testEqualElementsGetTheirOwnRefsAndANewElementNeverTakesAnOldRef() {
+        var registry = ElementRefs()
+        let first = registry.assign(node("application", [node("cell", label: "Row"), node("cell", label: "Row")]))
+        XCTAssertNotEqual(first.children?[0].ref, first.children?[1].ref)
+
+        let second = registry.assign(node("application", [node("cell", label: "Other")]))
+        let used = Set([first.ref, first.children?[0].ref, first.children?[1].ref].compactMap { $0 })
+        XCTAssertFalse(used.contains(second.children?[0].ref ?? ""))
+        XCTAssertEqual(registry.lastSeen(first.children?[1].ref ?? "")?.label, "Row")
+    }
+}

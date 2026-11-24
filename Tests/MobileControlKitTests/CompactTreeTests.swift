@@ -1,0 +1,132 @@
+import MobileControlKit
+import XCTest
+
+final class CompactTreeTests: XCTestCase {
+    private func node(
+        _ ref: String, _ type: String, id: String = "", label: String = "", value: String? = nil,
+        frame: Frame = Frame(x: 1, y: 2, width: 30, height: 40), enabled: Bool = true, selected: Bool = false,
+        _ children: [ElementNode]? = []
+    ) -> ElementNode {
+        ElementNode(
+            type: type, identifier: id, label: label, title: "", value: value, placeholder: nil, enabled: enabled,
+            selected: selected, frame: frame, children: children, ref: ref)
+    }
+
+    private lazy var tree = node(
+        "e1", "application", label: "App",
+        [
+            node(
+                "e2", "other",
+                [
+                    node(
+                        "e3", "button", id: "route", label: "Route Info",
+                        value: #"{ "selected" : "true", "available" : "true" }"#,
+                        frame: Frame(x: 77.4, y: 79.5, width: 93, height: 28),
+                        selected: true, [node("e4", "staticText", label: "Route Info")]),
+                    node("e5", "staticText", label: "Hidden", frame: Frame(x: 0, y: 0, width: 0, height: 0)),
+                    node("e6", "textField", id: "email", enabled: false),
+                ]),
+            node("e7", "keyboard", [node("e8", "key", label: "q")]),
+        ])
+
+    func testALineHoldsWhatAnAgentTargetsAndLeavesOutNoise() {
+        XCTAssertEqual(
+            CompactTree.render(tree).lines,
+            [
+                #"e1 application "App" @1,2,30x40"#,
+                #" e3 button "Route Info" #route ={"available":"true","selected":"true"} @77,80,93x28 selected"#,
+                " e6 textField #email @1,2,30x40 disabled",
+                " e7 keyboard @1,2,30x40",
+            ])
+    }
+
+    func testFiltersKeepInteractiveElementsASubtreeOrAFewLines() {
+        XCTAssertEqual(CompactTree.render(tree, filter: TreeFilter(interactiveOnly: true)).lines.count, 3)
+        XCTAssertEqual(
+            CompactTree.render(tree, filter: TreeFilter(root: "e6")).lines, ["e6 textField #email @1,2,30x40 disabled"])
+        let limited = CompactTree.render(tree, filter: TreeFilter(maxElements: 1))
+        XCTAssertEqual(limited.lines.count, 1)
+        XCTAssertEqual(limited.omitted, 3)
+        XCTAssertTrue(CompactTree.text(tree, filter: TreeFilter(maxElements: 1)).hasSuffix("… 3 more elements"))
+    }
+
+    private func entries(_ children: [ElementNode]) -> [CompactTree.Entry] {
+        CompactTree.entries(node("e1", "application", label: "App", children)).entries
+    }
+
+    private func button(_ ref: String, y: Double = 0, value: String? = nil, selected: Bool = false) -> ElementNode {
+        node(
+            ref, "button", id: "id-\(ref)", label: "B \(ref)", value: value,
+            frame: Frame(x: 0, y: y, width: 10, height: 10),
+            selected: selected)
+    }
+
+    /// A toggle changes one element's attributes: one line names the element
+    /// and each change, where a line diff gave a removed and an added line.
+    func testAChangedElementIsOneLineWithItsChanges() {
+        let before = entries([button("e2", value: #"{"on":"false"}"#), button("e3")])
+        let after = entries([button("e2", value: #"{"on":"true"}"#, selected: true), button("e3")])
+
+        XCTAssertEqual(
+            CompactTree.changes(from: before, to: after, settled: true, limit: 10),
+            ScreenChanges(
+                added: [],
+                changed: [#"e2 button "B e2" #id-e2: value.on "false"→"true", selected false→true"#],
+                removed: [], settled: true))
+    }
+
+    func testALongTextValueShowsFromShortlyBeforeWhereTheTextsPart() {
+        let prefix = String(repeating: "x", count: 60)
+        let changes = CompactTree.changes(
+            from: entries([button("e2", value: prefix + " old")]), to: entries([button("e2", value: prefix + " new")]),
+            settled: true, limit: 10)
+        XCTAssertEqual(changes.changed, [#"e2 button "B e2" #id-e2: value …xxxxxxxxx old"→…xxxxxxxxx new""#])
+    }
+
+    /// A scroll moves many elements by the same offset: they share a line.
+    /// Offsets a rounded point apart count as one. Fewer than three keep
+    /// their own lines.
+    func testElementsThatMovedTogetherShareALine() {
+        let before = entries([button("e2", y: 100), button("e3", y: 120), button("e4", y: 140), button("e5", y: 300)])
+        let after = entries([button("e2", y: 50), button("e3", y: 71), button("e4", y: 90), button("e5", y: 280)])
+
+        XCTAssertEqual(
+            CompactTree.changes(from: before, to: after, settled: true, limit: 10).changed,
+            ["moved 0,-50: e2 e3 e4", #"e5 button "B e5" #id-e5: @0,300,10x10→0,280,10x10"#])
+    }
+
+    func testNewElementsComeAsLinesAndGoneOnesAsIdentities() {
+        let before = entries([button("e2"), button("e3")])
+        let after = entries([button("e2"), button("e9", y: 20)])
+
+        let changes = CompactTree.changes(from: before, to: after, settled: false, limit: 10)
+        XCTAssertEqual(changes.added, [#"e9 button "B e9" #id-e9 @0,20,10x10"#])
+        XCTAssertEqual(changes.removed, [#"e3 button "B e3" #id-e3"#])
+        XCTAssertEqual(changes.changed, [])
+        XCTAssertEqual(CompactTree.changes(from: nil, to: after, settled: true, limit: 10).added.count, 3)
+    }
+
+    func testOverTheLimitNewElementsKeepHalfTheRoom() {
+        let before = entries((2..<12).map { button("e\($0)", y: Double($0) * 20) })
+        let after = entries(
+            (2..<4).map { button("e\($0)", y: Double($0) * 20, selected: true) } + (20..<30).map { button("e\($0)") })
+
+        let changes = CompactTree.changes(from: before, to: after, settled: true, limit: 8)
+        XCTAssertEqual(changes.added.count, 4)
+        XCTAssertEqual(changes.changed.count, 2)
+        XCTAssertEqual(changes.removed.count, 2)
+        XCTAssertEqual(changes.omitted, 12)
+    }
+
+    func testRepeatedLogLinesFoldIntoTheFirstWithACount() {
+        let line = LogLine(time: "1", level: "Error", subsystem: nil, category: nil, message: "boom")
+        var later = line
+        later.time = "2"
+        let other = LogLine(time: "3", level: "Fault", subsystem: nil, category: nil, message: "boom")
+
+        let folded = LogLine.folded([line, other, later])
+
+        XCTAssertEqual(folded.map(\.time), ["1", "3"])
+        XCTAssertEqual(folded.map(\.count), [2, nil])
+    }
+}

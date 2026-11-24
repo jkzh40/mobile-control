@@ -94,7 +94,7 @@ struct BuildCommand: ParsableCommand {
     func run() throws {
         let automation = try destination.automation()
         let build = RunnerBuild(
-            layout: automation.launcher.layout, device: automation.device.identifier, team: automation.launcher.team)
+            layout: automation.launcher.layout, device: automation.device, team: automation.launcher.team)
         print(try build.build().path)
     }
 }

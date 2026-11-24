@@ -45,10 +45,12 @@ final class SessionTests: XCTestCase {
                 StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
             }
         }
-        let artifacts = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: artifacts) }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = root.appending(path: "run")
+        let session = runner.session(directory: root)
 
-        let results = try StepRunner(client: runner.client, artifacts: artifacts).run([
+        let results = try StepRunner(session: session, store: SessionStore(directory: root), artifacts: artifacts).run([
             Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .home),
             Step(id: "never", .screenshot),
         ])
@@ -60,6 +62,7 @@ final class SessionTests: XCTestCase {
         guard case .artifact(let artifact) = results[0].output else { return XCTFail("no artifact") }
         XCTAssertNil(artifact.data)
         XCTAssertEqual(artifact.path, artifacts.appending(path: "01-first.png").path)
+        XCTAssertEqual(try session.journal.entries().compactMap(\.result?.id), ["first", "second", "fails"])
     }
 }
 
@@ -71,7 +74,15 @@ private final class FakeRunner: @unchecked Sendable {
     private let recorder = Recorder()
     let port: UInt16
 
-    var client: RunnerClient { RunnerClient(host: "127.0.0.1", port: port, token: Self.token) }
+    /// A session on a simulator whose runner is this one, and whose
+    /// xcodebuild is the test process, which runs.
+    func session(directory: URL) -> SessionRecord {
+        SessionRecord(
+            device: DiscoveredDevice(
+                name: "fake", identifier: "FAKE", kind: .simulator, available: true, operatingSystemVersion: "0"),
+            host: "127.0.0.1", port: port, token: Self.token, pid: getpid(), directory: directory,
+            recordsVideo: false, started: Date())
+    }
     var received: [Step] { recorder.steps }
 
     init(answer: @escaping @Sendable (Step) -> StepResult) throws {

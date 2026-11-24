@@ -1,14 +1,15 @@
 # mobile-control
 
 Drives an installed iPhone or iPad app, on a device or a simulator, from the
-Mac: taps, typing, swipes, timed multi-finger gestures, screenshots, the
-accessibility tree and screen OCR. The target app needs no source and no
-re-signing. A signed XCUITest runner does the work on the device, and the
+Mac: taps, typing, swipes, timed multi-finger gestures, rotation, simulated
+location, screenshots, the accessibility tree, screen OCR, crash reports, app
+logs and screen recordings. The target app needs no source and no re-signing.
+A signed XCUITest runner does the work on the device, and the
 `mobile-control` CLI, or its MCP server, sends it commands.
 
 ## Requirements
 
-- macOS 14 or later, with Xcode 26 (checked with 26.6) and XcodeGen for
+- macOS 14 or later, with Xcode 26 or 27 (checked with 27.2) and XcodeGen for
   development (`brew install xcodegen`).
 - For a device: paired with Xcode, Developer Mode on, Settings → Developer →
   Enable UI Automation on, unlocked, and an Apple Development team to sign the
@@ -23,9 +24,15 @@ mobile-control configure --device "Jack's iPad" --team ABCDE12345
 ```
 
 The link points at `bin/mobile-control`, which rebuilds the CLI when its
-sources change. The runner builds on first use for each device. The
-configuration lives in `$XDG_CONFIG_HOME/mobile-control/config.json`
-(`~/.config` by default). `--device` and `--team` override it per command.
+sources change. The configuration lives in
+`$XDG_CONFIG_HOME/mobile-control/config.json` (`~/.config` by default).
+`--device` and `--team` override it per command.
+
+The runner builds when a session starts and no build matches its inputs: the
+runner's sources, `MobileControlKit`, the project, the selected Xcode and the
+team. One build serves every simulator. A device build serves the devices it
+was built for, and builds again for a new device, which registers it with the
+team. `--rebuild` builds anyway, and `mobile-control build` builds now.
 
 ## Sessions
 
@@ -33,29 +40,35 @@ A session is one XCUITest run on the device: the runner listens on a TCP port
 and serves commands until it is stopped.
 
 ```sh
-mobile-control session start            # about 10 s on a device
-mobile-control screenshot com.apple.Preferences   # about 0.6 s in a session
-mobile-control session stop
+mobile-control session start            # about 4 s when the runner build is reused
+mobile-control tree com.apple.Preferences    # about 0.3 s in a session
+mobile-control session stop             # prints the session directory, videos and device logs
 mobile-control session status
 ```
 
 - A command uses the device's session when it has one. Without one, it starts
   a session and stops it after, which costs the start each time.
+- A command that names the device by UDID, or uses the configured device,
+  finds a running session without listing the devices.
 - A session ends after 30 minutes without a request (`--idle-timeout`), so a
   session whose CLI died does not hold the device.
-- `--video` records the screen for the session. The recording lands in the
-  artifacts directory when the session stops.
+- Each session has a directory under `$XDG_STATE_HOME/mobile-control/sessions`
+  (`~/.local/state` by default). It holds the journal, the app logs, and one
+  directory of files per command run in the session. It stays after the
+  session ends.
 - A device is reached through the tunnel Xcode keeps open while it tests, as
   `<UDID>.coredevice.local`. A simulator is reached on localhost.
 
 ## Commands
 
-Each command prints a JSON report and exits 1 when a step failed.
+Each command prints a JSON report and exits 1 when a step failed. The JSON is
+indented on a terminal and compact otherwise.
 
 ```sh
 mobile-control devices [--available-only] [--json]
 mobile-control apps [query] [--json]
-mobile-control tree <bundle-id> [--max-depth 8]
+mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
+mobile-control tap <bundle-id> --ref e12            # an element of the last tree
 mobile-control tap <bundle-id> --type button --id login.submit
 mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized
 mobile-control element-at <bundle-id> 64 108 --space pixels   # what is at a point
@@ -63,35 +76,157 @@ mobile-control type <bundle-id> "person@example.com" --type textField --id login
 mobile-control type <bundle-id> "more text"          # into the focused element
 mobile-control key <bundle-id> return               # return, delete, tab or space
 mobile-control wait <bundle-id> --type button --label Done [--gone]
+mobile-control wait-stable <bundle-id> [--quiet 0.3] [--timeout 5]
 mobile-control exists <bundle-id> --type searchField
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control home <bundle-id> --current-state
 mobile-control swipe <bundle-id> up
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
+mobile-control orientation <bundle-id> landscapeLeft
+mobile-control location set --latitude 30.19 --longitude -97.67
+mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
+mobile-control location clear
 mobile-control screenshot <bundle-id>
 mobile-control describe <bundle-id>
 mobile-control audit <bundle-id>
-mobile-control see <bundle-id>                      # Apple Vision: text, controls, icons
+mobile-control see <bundle-id> [--icons]            # Apple Vision: text and controls
 mobile-control find <bundle-id> --text Continue     # or --reference icon.png
+mobile-control record start | stop                  # the screen, on demand
+mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
+mobile-control journal [--export-plan plan.json]    # the session in short, or as a plan
 mobile-control run plan.json
 ```
 
 - Before its action, a shortcut brings the app forward, launching it when it
   is not running. `--fresh-launch` terminates and launches it, and
   `--current-state` leaves it as it is.
-- `--screenshot` adds a screenshot after the last step.
+- `--screenshot` adds a screenshot after the last step. `--video` records the
+  run: see [Recordings](#recordings).
+- `--output DIR` chooses the directory for the run's files. The default is a
+  new directory in the session's. Each step's file is named
+  `NN-<step id>.<extension>`, in step order.
 - `key` leaves out escape and the arrow keys: XCTest types them only from a
   hardware keyboard, and without one they report success and do nothing.
-- `element-at` reports the elements at a point, outermost first: the path
-  from the app down to the smallest element whose frame contains it, the
-  last listed among equal sizes. It reads frames, not the accessibility
-  system's hit test, so an element under an overlay with no smaller child of
-  its own can win. `hittable` is the deepest element's, when it has an
-  identifier or label to find it by. A screenshot's pixels convert with
-  `--space pixels`.
-- `--output DIR` chooses the artifacts directory. The default is a new
-  timestamped directory under `$XDG_STATE_HOME/mobile-control/artifacts`.
-  Each step's file is named `NN-<step id>.<extension>`, in step order.
+- `location` runs on the Mac through devicectl, for devices and simulators,
+  with or without a session. A route goes on moving while later commands run.
+- `orientation` runs in the runner, through XCTest, for devices and
+  simulators. An app that supports one orientation on a device stays in it.
+- `see` reads text and rectangular controls in about 0.5 s. `--icons` adds
+  contour-based icon candidates, which take seconds more.
+
+### Trees and refs
+
+`tree` prints one line per element worth reading, indented one space per
+shown ancestor:
+
+```
+e1 application "FliteDeckPro" @0,0,1032x1376
+  e25 button "Route Info" #flightNotesButton ={"selected":"false"} @78,80,93x28
+```
+
+A line holds the ref, the type, the label, `#` and the identifier, `=` and the
+value, the frame in points, and `disabled` or `selected`. A value that holds a
+JSON object shows with sorted keys. An element shows when it has an
+identifier, a label, a value or a placeholder, or takes input, and its frame
+is not empty. Text or an image without an identifier that repeats its
+parent's label is left out, and a keyboard shows as one line. `--json` prints the whole tree with every
+attribute.
+
+- A ref names an element for the session: `--ref e25`, or `{"ref": "e25"}` as
+  a plan's selector. An element whose identifier no other element of its type
+  has shared in the session keeps its ref while it keeps its type and identifier, wherever the app
+  moves it. Any other element keeps its ref while it keeps its type and its
+  label or shared identifier, its nearest uniquely identified ancestor, and
+  the last uniquely identified element before it there. In a list, a row's
+  text and icons keep their refs while rows above scroll away. A ref never
+  names another element later in the session.
+- `tap`, `doubleTap`, `press` and `type` on a ref take a snapshot, about 0.05 s
+  on a simulator and 0.3 s on a device, and act at the centre of the element's
+  frame. That skips XCUITest's element query, which takes about a second. When
+  the snapshot does not show the element inside the app, they find it by its
+  type and identifier, or else its type and label, as other selectors do.
+  `exists` reads the snapshot. `wait`, `waitGone` and `swipe` find the element
+  by its identifier or label.
+- A tap at the centre of a frame does not check that the element takes hits:
+  an overlay above it takes the tap.
+
+### Reports
+
+Each step's result has its `status`, `seconds`, `error` when it failed, its
+`output`, and the app's `appState` after it. These come when they apply:
+
+- `changes`: after a step that acts on the app, what it changed in the tree,
+  element by element, keyed by ref. The runner waits up to 2 s for the tree
+  to hold still for 0.2 s first, and `settled` says whether it did.
+  - `added`: the tree line of each new element.
+  - `changed`: each element whose attributes changed, as its identity and
+    each change, for example `e24 button "Flight" #flightButton:
+    value.selected "false"→"true"` or `@5,80,63x28→5,90,63x28`. A JSON value
+    shows only its changed keys. Three or more elements that only moved by
+    the same offset, within a point, share a line, as a scroll moves them:
+    `moved 0,-556: e205 e207 e208`.
+  - `removed`: the identity of each element that is gone: ref, type, label
+    and identifier.
+
+  A report lists at most 120 lines and counts the rest in `omitted`.
+  Shortcuts report changes unless `--no-changes` is given. A plan reports
+  them when it or the step sets `reportsChanges`.
+- `appExited`: the app stopped since the previous step, or during this one,
+  without a step that stops it. The step fails. When the exit came before the
+  step, the step did not run. The runner tracks the app's process, since
+  XCTest reports an app that crashed as running until a query touches it.
+- `crash`: the crash report of an app that exited: process, exception,
+  signal, termination reason and the crashed thread's top frames. The full
+  `.ips` lands in the run's directory. A simulator's reports come from
+  `~/Library/Logs/DiagnosticReports`, filtered by the simulator's UDID and the
+  app. A device's come through devicectl. An app that exits without crashing
+  leaves no report, and the search gives up after 10 s.
+- `logErrors`: on a simulator, the app's errors and faults logged since the
+  previous step, repeats folded into one line with a `count`, at most 20 with
+  the rest counted in `logErrorsOmitted`. See [App logs](#app-logs).
+
+### App logs
+
+On a simulator, the first step on an app starts `log stream` for the app's
+process at the default level and above, leaving out Apple's subsystems. The
+stream writes `logs/<bundle-id>.ndjson` in the session directory and ends
+with the session.
+
+A device's log needs root through `log collect`. `session start --device-log`
+records it through `xctrace` instead, which needs none. xctrace records every
+process, keeps the last two minutes, starts a few seconds after the session,
+and can be read only once saved. When the session stops, it saves the trace,
+which takes up to a minute, and writes each app's lines to
+`logs/<bundle-id>.ndjson`, in the simulator's format. Their errors go to the
+journal. Steps on a device report no `logErrors`.
+
+### Recordings
+
+- `record start` and `record stop` record the screen at any time, without a
+  session: `simctl io recordVideo` on a simulator, `devicectl device capture
+  screen-record` on a device that has it. The iPad Pro (11-inch, 4th
+  generation) on iPadOS 27.2 does not.
+- `--video` on a command records the run. On a simulator it records the run
+  alone, in any session. On a device it records through Xcode for the whole
+  session, so the session must have started with `session start --video`. The
+  video lands in the session directory when the session stops.
+- `clip` cuts seconds of a recording into a new file, without re-encoding.
+  The journal notes when each recording started.
+
+### Journal
+
+Each session writes `journal.jsonl` in its directory: a timestamped line per
+step with its result, the app, and how far the app's log ran, and a line per
+session start and stop and recording start and stop. It is the session's
+record for review.
+
+- `journal` summarizes the running session, or the one `--file` names: its
+  failures, crashes and recordings, the most frequent log errors, and the
+  last steps.
+- `journal --export-plan plan.json` writes the steps that succeeded as a
+  plan. A ref becomes the identifier, or else the label, its element had. A
+  tap on an element with neither becomes a tap at its centre, and other steps
+  on such an element are left out and listed.
 
 ## Plans
 
@@ -101,15 +236,16 @@ fails. The report lists every step played, the failed one with its error.
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
   "launchEnvironment": {},
   "waitsForIdle": true,
+  "reportsChanges": false,
   "commands": [
     {"id": "email", "action": "type", "selector": {"type": "textField", "identifier": "login.email"}, "text": "a@b.c"},
-    {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 10}
+    {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 10, "reportsChanges": true}
   ]
 }
 ```
@@ -119,6 +255,8 @@ fails. The report lists every step played, the failed one with its error.
 - `waitsForIdle: false` stops XCTest waiting for the app to idle before and
   after each action, once the app has started. Use it while the app animates
   or renders, where each action would otherwise wait seconds.
+- `reportsChanges: true` makes each step that acts on the app report its
+  `changes`. A step's own `reportsChanges` overrides it.
 - A step's `id` names its result and files. A step without one gets its
   position and action, for example `3-tap`.
 
@@ -136,6 +274,11 @@ fails. The report lists every step played, the failed one with its error.
 | `drag` | `x`, `y`, `endX`, `endY`, `space`, `pressSeconds` (0.05), `velocity` (fast), `holdSeconds` (0) | One-finger drag. `velocity` is slow, default, fast or points per second |
 | `gesture` | `touches`, `space` | Timed finger paths. See [Timed gestures](#timed-gestures) |
 | `pause` | `seconds` | Sleep in the runner |
+| `waitStable` | `quiet` (0.3), `timeout` (5) | Wait until the tree holds still for `quiet` seconds; fail at `timeout` |
+| `orientation` | `orientation` | Rotate to portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or faceDown |
+| `location` | `latitude`, `longitude` | Simulate the location, from the Mac |
+| `locationRoute` | `waypoints` (`[{latitude, longitude}]`), `speed` (m/s), `interval` (s, 1) or `distance` (m) | Simulate movement along a route, from the Mac |
+| `clearLocation` | — | Return to the real location |
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
 | `tree` | `maxDepth` | The accessibility tree |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
@@ -143,12 +286,12 @@ fails. The report lists every step played, the failed one with its error.
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
 | `home` | — | Press Home |
 
-A selector is `{"type", "identifier", "label", "value", "index"}`, each
-optional. `type` is an XCUIElement type name such as `button`, `staticText`
-or `textField`. Prefer an identifier, then a label. `space` is `points` (the
-default), `normalized` (0 to 1 across the app) or `pixels` (of a full-screen
-screenshot). Points and normalized coordinates follow the app's interface
-orientation.
+A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
+"index"}`, each optional. `type` is an XCUIElement type name such as
+`button`, `staticText` or `textField`. Prefer a ref from a fresh tree, then an
+identifier, then a label. `space` is `points` (the default), `normalized` (0
+to 1 across the app) or `pixels` (of a full-screen screenshot). Points and
+normalized coordinates follow the app's interface orientation.
 
 ## Timed gestures
 
@@ -170,17 +313,28 @@ What XCTest does with the timeline:
    counts its scale or translation from there. A pinch that must reach an
    exact zoom starts its fingers a little closer together.
 4. A `gesture` step returns 0.1 to 0.45 s after its last sample on an iPad
-   Pro (M2), more on the first gesture after the app starts, which maps the
-   app's coordinates to the screen's. The runner assumes the device does not
-   rotate after that.
+   Pro (M2), more on the first gesture in each interface orientation, which
+   maps the app's coordinates to the screen's.
 
 ## MCP server
 
 `mobile-control mcp` serves the tools over the Model Context Protocol on
 standard input and output: `list_devices`, `list_apps`, `start_session`,
-`stop_session`, `run_steps`, `screenshot`, `tree`, `element_at` and `see`. Screenshots come
-back as images. A tool that drives a device starts a session when the device
-has none, and the sessions the server started stop when its input closes.
+`stop_session`, `run_steps`, `screenshot`, `tree`, `element_at`, `see`,
+`location`, `start_recording`, `stop_recording`, `clip_video` and `journal`.
+A tool that drives a device starts a session when the device has none, and
+the sessions the server started stop when its input closes.
+
+The output is shaped for a model:
+
+- Results are compact JSON.
+- `tree` returns the compact text with refs, with `interactiveOnly`, `root`
+  and `maxElements` filters. `format: "json"` returns every attribute.
+- `run_steps` reports each action's `changes` unless `reportsChanges` is
+  false, and returns trees as compact text unless `treeFormat` is `json`.
+- Screenshots come back as JPEG, scaled to 1024 px on the long edge
+  (`maxSize`), and `screenshot` crops to a `ref` or a `region` in points. The
+  full PNG stays in the session directory.
 
 ```json
 {"mcpServers": {"mobile-control": {"command": "/Users/you/.local/bin/mobile-control", "args": ["mcp"]}}}
@@ -188,22 +342,24 @@ has none, and the sessions the server started stop when its input closes.
 
 ## Private XCTest APIs
 
-Three things use undocumented parts of XCUIAutomation.framework, found by
-name at run time. An Xcode that changes them fails the step with an error
-naming what is missing.
+Four things use undocumented parts of XCUIAutomation.framework, found by
+name at run time in `EventSynthesis.m`. An Xcode that changes them fails the
+step with an error naming what is missing.
 
 - `gesture`: `XCPointerEventPath` and `XCSynthesizedEventRecord`.
 - `idleWaits` and `waitsForIdle`: `XCUIApplicationProcess`'s two
   `waitForQuiescenceIncludingAnimationsIdle:` methods, replaced with ones
   that return at once.
-- `XCUIApplication`'s `interfaceOrientation`, for the gesture's event.
+- `XCUIApplication`'s `interfaceOrientation`, for the gesture's event and
+  the touch mapping.
+- `XCUIApplication`'s `processID`, to tell that the app exited.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
-| `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions and step runs, for the CLI and the MCP server |
+| `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, element refs and the compact tree |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, the journal, crash reports, app logs and recordings, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
 | `Sources/MobileVision` | Screenshot OCR and element candidates with Apple Vision |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server and what each command does |

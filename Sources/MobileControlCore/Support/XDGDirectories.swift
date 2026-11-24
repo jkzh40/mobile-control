@@ -8,6 +8,9 @@ public enum XDGDirectories {
     public static var sessions: URL {
         stateDirectory(environment: environment, homeDirectory: home).appending(path: "sessions")
     }
+    public static var recordings: URL {
+        stateDirectory(environment: environment, homeDirectory: home).appending(path: "recordings")
+    }
 
     public static func configurationFile(environment: [String: String], homeDirectory: URL) -> URL {
         base("XDG_CONFIG_HOME", environment, homeDirectory, fallback: ".config")

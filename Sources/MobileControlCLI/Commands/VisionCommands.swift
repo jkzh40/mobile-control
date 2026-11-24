@@ -17,8 +17,8 @@ struct VisionOptions: ParsableArguments {
     @Flag(help: "Skip rectangle-based control candidates.")
     var noControls = false
 
-    @Flag(help: "Skip contour-based icon candidates.")
-    var noIcons = false
+    @Flag(help: "Add contour-based icon candidates, which take seconds more.")
+    var icons = false
 
     func validate() throws {
         guard (0...1).contains(minimumTextHeight) else {
@@ -30,7 +30,7 @@ struct VisionOptions: ParsableArguments {
         MobileVisionAnalyzer(
             configuration: MobileVisionConfiguration(
                 recognitionLevel: fast ? .fast : .accurate, recognitionLanguages: languages,
-                minimumTextHeight: minimumTextHeight, detectsControls: !noControls, detectsIcons: !noIcons))
+                minimumTextHeight: minimumTextHeight, detectsControls: !noControls, detectsIcons: icons))
     }
 }
 

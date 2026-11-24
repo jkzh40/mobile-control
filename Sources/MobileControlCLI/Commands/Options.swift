@@ -6,6 +6,7 @@ import MobileControlKit
 extension CoordinateSpace: ExpressibleByArgument {}
 extension SwipeDirection: ExpressibleByArgument {}
 extension KeyName: ExpressibleByArgument {}
+extension DeviceOrientation: ExpressibleByArgument {}
 
 extension GestureVelocity: ExpressibleByArgument {
     public init?(argument: String) { self.init(argument) }
@@ -29,16 +30,15 @@ struct DestinationOptions: ParsableArguments {
 
 /// How a session started for one run behaves. A running session keeps its own.
 struct SessionFlags: ParsableArguments {
-    @Flag(help: "Reuse the device's last runner build when there is one.")
-    var noBuild = false
-
-    @Flag(help: "Record the screen. The recording lands in the artifacts directory when the session stops.")
-    var video = false
+    @Flag(help: "Build the runner even when a build matches its sources.")
+    var rebuild = false
 
     @Option(help: "Seconds without a request after which a session ends.")
     var idleTimeout: Double = 1800
 
-    var options: SessionOptions { SessionOptions(reuseBuild: noBuild, recordsVideo: video, idleTimeout: idleTimeout) }
+    func options(recordsVideo: Bool = false) -> SessionOptions {
+        SessionOptions(rebuild: rebuild, recordsVideo: recordsVideo, idleTimeout: idleTimeout)
+    }
 }
 
 /// Runs steps and prints the report.
@@ -52,16 +52,25 @@ struct ExecutionOptions: ParsableArguments {
     @Flag(help: "Take a screenshot after the last step.")
     var screenshot = false
 
-    /// Prints the report as JSON. Exits 1 when a step failed.
-    func run(_ steps: [Step]) throws {
+    @Flag(
+        help: """
+            Record the run. A simulator records it alone; a device records through Xcode for its session, \
+            which must have been started with --video.
+            """)
+    var video = false
+
+    /// Prints the report as JSON, each tree as compact text unless json is
+    /// set. Exits 1 when a step failed.
+    func run(_ steps: [Step], json: Bool = true) throws {
         let report = try execute(steps)
-        try printJSON(report)
+        try printJSON(json ? report : report.compacted())
         if !report.succeeded { throw ExitCode.failure }
     }
 
     func execute(_ steps: [Step]) throws -> Report {
         let all = screenshot ? steps + [Step(id: "final", .screenshot)] : steps
-        return try destination.automation().run(all, options: session.options, artifacts: output.map(absolute))
+        return try destination.automation().run(
+            all, options: session.options(), recordsVideo: video, artifacts: output.map(absolute))
     }
 }
 
@@ -76,17 +85,24 @@ struct TargetOptions: ParsableArguments {
     @Flag(help: "Leave the app as it is: do not bring it forward.")
     var currentState = false
 
+    @Flag(help: "Leave out what an action changed on the screen, which costs a few snapshots after it.")
+    var noChanges = false
+
     func validate() throws {
         if freshLaunch, currentState { throw ValidationError("--fresh-launch and --current-state exclude each other") }
     }
 
     func steps(_ commands: Command...) -> [Step] {
         Plan.steps(
-            commands, on: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate)
+            commands, on: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate,
+            reportsChanges: !noChanges)
     }
 }
 
 struct SelectorOptions: ParsableArguments {
+    @Option(help: "A ref from the last tree, such as e12. Excludes the other element options.")
+    var ref: String?
+
     @Option(name: .customLong("id"), help: "Exact accessibility identifier.")
     var identifier: String?
 
@@ -109,15 +125,20 @@ struct SelectorOptions: ParsableArguments {
         guard ElementTypeName(loosely: elementType) != nil else {
             throw ValidationError("unknown element type \(elementType)")
         }
+        if ref != nil, identifier != nil || label != nil || value != nil || index != nil || elementType != "any" {
+            throw ValidationError("--ref excludes --id, --label, --value, --type and --index")
+        }
     }
 
     /// Nil when no option names an element.
     var optionalQuery: ElementQuery? {
-        identifier == nil && label == nil && value == nil && index == nil && elementType == "any" ? nil : query
+        ref == nil && identifier == nil && label == nil && value == nil && index == nil && elementType == "any"
+            ? nil : query
     }
 
     var query: ElementQuery {
-        ElementQuery(
+        if let ref { return ElementQuery(ElementSelector(ref: ref), timeout: timeout) }
+        return ElementQuery(
             ElementSelector(
                 type: ElementTypeName(loosely: elementType) ?? .any, identifier: identifier, label: label, value: value,
                 index: index), timeout: timeout)
@@ -129,7 +150,9 @@ func absolute(_ path: String) -> URL {
         .standardizedFileURL
 }
 
+/// Pretty JSON for a terminal, compact JSON for a program.
 func printJSON(_ value: some Encodable) throws {
-    FileHandle.standardOutput.write(try JSONEncoder.prettyPrinted.encode(value))
+    let encoder = isatty(STDOUT_FILENO) == 1 ? JSONEncoder.prettyPrinted : JSONEncoder.compact
+    FileHandle.standardOutput.write(try encoder.encode(value))
     FileHandle.standardOutput.write(Data("\n".utf8))
 }

@@ -3,35 +3,165 @@ import MobileControlKit
 import XCTest
 
 /// Performs steps on the app the last launch, activate or target named.
+///
+/// It keeps the session's element refs and the compact-tree entries of the
+/// last full snapshot, which a step's changes are counted from. It watches the
+/// app's process across steps to report an app that exited on its own.
 @MainActor
 final class CommandExecutor {
+    /// How long the tree must hold still after an action before its changes
+    /// are reported, and the longest wait for that.
+    static let changesQuiet = 0.2
+    static let changesTimeout = 2.0
+    /// The most changed lines a step reports.
+    static let changesLimit = 120
+
     private let issues: IssueLog
     private var app: (bundleIdentifier: String, app: XCUIApplication)?
     private var touches: TouchSynthesizer?
+    private var refs = ElementRefs()
+    private var lastEntries: [CompactTree.Entry]?
+    /// The app's process when the last step ended, while it was running.
+    private var watched: (bundleIdentifier: String, pid: Int32)?
 
     init(issues: IssueLog) { self.issues = issues }
 
     func run(_ step: Step) -> StepResult {
         let id = step.id ?? step.command.action
+        let action = step.command.action
         let started = Date()
-        issues.begin()
-        do {
-            let output = try perform(step.command)
-            let seconds = Date().timeIntervalSince(started)
-            let issues = issues.end()
-            guard issues.isEmpty else {
-                return StepResult(
-                    id: id, action: step.command.action, status: .failed, seconds: seconds,
-                    error: issues.joined(separator: "\n"), output: output)
-            }
-            return StepResult(id: id, action: step.command.action, status: .ok, seconds: seconds, output: output)
-        } catch {
-            let message = ([error.localizedDescription] + issues.end()).joined(separator: "\n")
+        // A step that switches to another app does not answer for this one.
+        let watched = self.watched.flatMap { watched in
+            step.command.bundleIdentifier.map { $0 == watched.bundleIdentifier } ?? true ? watched : nil
+        }
+        let exitedBefore = watched.map { !Self.isAlive($0.pid) } ?? false
+        if exitedBefore, !step.command.mayFollowExit {
+            self.watched = nil
             return StepResult(
-                id: id, action: step.command.action, status: .failed, seconds: Date().timeIntervalSince(started),
-                error: message, output: nil)
+                id: id, action: action, status: .failed, seconds: 0,
+                error: "the app exited since the previous step; the step did not run", output: nil,
+                appState: .notRunning, appExited: true)
+        }
+        let reportsChanges = step.reportsChanges == true && step.command.changesScreen
+        var baseline = lastEntries
+        issues.begin()
+        var result: StepResult
+        do {
+            if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
+                _ = try snapshot()
+                baseline = lastEntries
+            }
+            let output = try perform(step.command)
+            let issues = issues.end()
+            result = StepResult(
+                id: id, action: action, status: issues.isEmpty ? .ok : .failed,
+                seconds: Date().timeIntervalSince(started),
+                error: issues.isEmpty ? nil : issues.joined(separator: "\n"),
+                output: output)
+        } catch {
+            result = StepResult(
+                id: id, action: action, status: .failed, seconds: Date().timeIntervalSince(started),
+                error: ([error.localizedDescription] + issues.end()).joined(separator: "\n"), output: nil)
+        }
+        let after: (state: AppState, pid: Int32)?
+        do {
+            after = try process()
+        } catch {
+            after = nil
+            result.status = .failed
+            result.error = [result.error, error.localizedDescription].compactMap { $0 }.joined(separator: "\n")
+        }
+        result.appState = after?.state
+        let exitedDuring = exited(during: step.command, watched: exitedBefore ? nil : watched, after: after?.state)
+        if exitedBefore || exitedDuring {
+            result.appExited = true
+            if exitedDuring {
+                result.status = .failed
+                result.error = [result.error, "the app exited during the step"].compactMap { $0 }.joined(
+                    separator: "\n")
+            }
+        } else if reportsChanges, result.status == .ok, after?.state.isForeground == true {
+            do {
+                result.changes = try changes(since: baseline)
+            } catch {
+                result.status = .failed
+                result.error = "the step ran, but the screen cannot be read after it: \(error.localizedDescription)"
+            }
+        }
+        if let app, let after, after.state.isRunning, after.pid > 0 {
+            self.watched = (app.bundleIdentifier, after.pid)
+        } else {
+            self.watched = nil
+        }
+        result.seconds = Date().timeIntervalSince(started)
+        return result
+    }
+
+    // MARK: - App state
+
+    /// The current app's state and pid. An app XCTest still reports as
+    /// running whose process is gone is not running.
+    private func process() throws -> (state: AppState, pid: Int32)? {
+        guard let app else { return nil }
+        let pid = try MCEventSynthesis.processIdentifier(of: app.app).int32Value
+        let state = AppState(app.app.state)
+        return (state.isRunning && !Self.isAlive(pid) ? .notRunning : state, pid)
+    }
+
+    /// Whether a process is alive. kill finds the process before it checks
+    /// permission, so a sandboxed runner gets ESRCH only for a process that
+    /// is gone.
+    private static func isAlive(_ pid: Int32) -> Bool { pid > 0 && (kill(pid, 0) == 0 || errno != ESRCH) }
+
+    /// Whether the app stopped during a step that did not stop it: its watched
+    /// process ended, or a launch or activate left it not running.
+    private func exited(during command: Command, watched: (bundleIdentifier: String, pid: Int32)?, after: AppState?)
+        -> Bool
+    {
+        switch command {
+        case .terminate, .target: return false
+        case .launch, .activate: return after == .notRunning
+        default:
+            guard let watched, watched.bundleIdentifier == app?.bundleIdentifier else { return false }
+            return !Self.isAlive(watched.pid)
         }
     }
+
+    // MARK: - Snapshots
+
+    /// A snapshot of the app with the session's refs. A full one becomes the
+    /// baseline of later changes.
+    private func snapshot(maxDepth: Int? = nil) throws -> ElementNode {
+        let tree = refs.assign(ElementFinder.node(of: try current().snapshot(), depth: 0, maxDepth: maxDepth))
+        if maxDepth == nil { lastEntries = CompactTree.entries(tree).entries }
+        return tree
+    }
+
+    /// Snapshots until the compact-tree entries hold for quiet seconds. settled is
+    /// false when they still changed at timeout.
+    private func settle(quiet: Double, timeout: Double) throws -> (tree: ElementNode, settled: Bool) {
+        let start = Date()
+        var tree = try snapshot()
+        var entries = lastEntries
+        var since = Date()
+        while true {
+            if Date().timeIntervalSince(since) >= quiet { return (tree, true) }
+            if Date().timeIntervalSince(start) >= timeout { return (tree, false) }
+            Thread.sleep(forTimeInterval: 0.02)
+            tree = try snapshot()
+            if lastEntries != entries {
+                entries = lastEntries
+                since = Date()
+            }
+        }
+    }
+
+    private func changes(since baseline: [CompactTree.Entry]?) throws -> ScreenChanges {
+        let (_, settled) = try settle(quiet: Self.changesQuiet, timeout: Self.changesTimeout)
+        return CompactTree.changes(from: baseline, to: lastEntries ?? [], settled: settled, limit: Self.changesLimit)
+    }
+
+    // MARK: - Commands
 
     // swiftlint:disable:next cyclomatic_complexity - one case per command
     private func perform(_ command: Command) throws -> Output? {
@@ -41,42 +171,50 @@ final class CommandExecutor {
             app.launchArguments = launch.arguments
             app.launchEnvironment = launch.environment
             app.launch()
-            return .appState(Int(app.state.rawValue))
+            return nil
         case .activate(let bundleIdentifier):
-            let app = use(bundleIdentifier)
-            app.activate()
-            return .appState(Int(app.state.rawValue))
+            use(bundleIdentifier).activate()
+            return nil
         case .target(let bundleIdentifier):
-            return .appState(Int(use(bundleIdentifier).state.rawValue))
+            use(bundleIdentifier)
+            return nil
         case .terminate:
-            let app = try current()
-            app.terminate()
-            return .appState(Int(app.state.rawValue))
+            try current().terminate()
+            return nil
         case .idleWaits(let enabled):
             try MCEventSynthesis.setIdleWaitsEnabled(enabled)
             return nil
         case .wait(let query):
-            let element = try ElementFinder(app: current()).existing(query)
+            let element = try ElementFinder(app: current()).existing(located(query))
             return .element(ElementFinder.snapshot(of: element))
         case .waitGone(let query):
-            let element = ElementFinder(app: try current()).element(query.selector)
+            let element = ElementFinder(app: try current()).element(try located(query).selector)
             guard element.waitForNonExistence(timeout: query.timeout) else {
                 throw RunnerError("\(query.selector.description) still exists after \(query.timeout) s")
             }
             return .element(ElementFinder.snapshot(of: element))
         case .exists(let selector):
-            return .element(ElementFinder.snapshot(of: ElementFinder(app: try current()).element(selector)))
+            if let ref = selector.ref, let node = try onScreen(ref) { return .element(ElementSnapshot(node)) }
+            let element = ElementFinder(app: try current()).element(try located(ElementQuery(selector)).selector)
+            return .element(ElementFinder.snapshot(of: element))
         case .tap(let query):
-            return try acting(on: query) { $0.tap() }
+            return try acting(on: query, at: { $0.tap() }, on: { $0.tap() })
         case .doubleTap(let query):
-            return try acting(on: query) { $0.doubleTap() }
+            return try acting(on: query, at: { $0.doubleTap() }, on: { $0.doubleTap() })
         case .press(let query, let seconds):
-            return try acting(on: query) { $0.press(forDuration: seconds) }
+            return try acting(on: query, at: { $0.press(forDuration: seconds) }, on: { $0.press(forDuration: seconds) })
         case .type(let query?, let text):
-            return try acting(on: query) {
-                $0.tap()
-                $0.typeText(text)
-            }
+            let app = try current()
+            return try acting(
+                on: query,
+                at: {
+                    $0.tap()
+                    app.typeText(text)
+                },
+                on: {
+                    $0.tap()
+                    $0.typeText(text)
+                })
         case .type(nil, let text):
             try current().typeText(text)
             return nil
@@ -85,7 +223,7 @@ final class CommandExecutor {
             return nil
         case .swipe(let direction, let selector):
             let app = try current()
-            let element = try selector.map { try ElementFinder(app: app).existing(ElementQuery($0)) } ?? app
+            let element = try selector.map { try ElementFinder(app: app).existing(located(ElementQuery($0))) } ?? app
             switch direction {
             case .up: element.swipeUp()
             case .down: element.swipeDown()
@@ -97,10 +235,9 @@ final class CommandExecutor {
             try synthesizer().coordinate(point, space: space).tap()
             return nil
         case .elementAt(let point, let space):
-            let app = try current()
             let target = try synthesizer().appPoint(point, space: space)
-            let path = ElementFinder.node(of: try app.snapshot(), depth: 0, maxDepth: nil).path(to: target)
-            return .elementsAt(path, hittable: ElementFinder(app: app).hittable(path.last))
+            let path = try snapshot().path(to: target)
+            return .elementsAt(path, hittable: ElementFinder(app: try current()).hittable(path.last))
         case .drag(let drag):
             try synthesizer().drag(drag)
             return nil
@@ -110,15 +247,29 @@ final class CommandExecutor {
         case .pause(let seconds):
             Thread.sleep(forTimeInterval: seconds)
             return nil
+        case .waitStable(let quiet, let timeout):
+            let started = Date()
+            guard try settle(quiet: quiet, timeout: timeout).settled else {
+                throw RunnerError("the screen still changed after \(timeout) s")
+            }
+            return .stable(seconds: Date().timeIntervalSince(started))
+        case .orientation(let orientation):
+            XCUIDevice.shared.orientation = orientation.device
+            return nil
+        case .location, .locationRoute, .clearLocation:
+            throw RunnerError("\(command.action) runs on the Mac, not in the runner")
         case .home:
             XCUIDevice.shared.press(.home)
             return nil
         case .screenshot:
-            return .artifact(Artifact(fileExtension: "png", data: XCUIScreen.main.screenshot().pngRepresentation))
+            let screenshot = XCUIScreen.main.screenshot()
+            return .artifact(
+                Artifact(
+                    fileExtension: "png", data: screenshot.pngRepresentation, scale: Double(screenshot.image.scale)))
         case .describe:
             return .artifact(Artifact(fileExtension: "txt", data: Data(try current().debugDescription.utf8)))
         case .tree(let maxDepth):
-            return .tree(ElementFinder.node(of: try current().snapshot(), depth: 0, maxDepth: maxDepth))
+            return .tree(try snapshot(maxDepth: maxDepth))
         case .audit:
             try current().performAccessibilityAudit()
             return nil
@@ -127,11 +278,13 @@ final class CommandExecutor {
 
     /// Makes bundleIdentifier the app later commands act on. Its screen
     /// mapping is found again, since a launch can change it.
+    @discardableResult
     private func use(_ bundleIdentifier: String) -> XCUIApplication {
         touches = nil
         if let app, app.bundleIdentifier == bundleIdentifier { return app.app }
         let created = XCUIApplication(bundleIdentifier: bundleIdentifier)
         app = (bundleIdentifier, created)
+        lastEntries = nil
         return created
     }
 
@@ -147,10 +300,91 @@ final class CommandExecutor {
         return touches
     }
 
-    private func acting(on query: ElementQuery, _ action: (XCUIElement) -> Void) throws -> Output {
-        let element = try ElementFinder(app: current()).existing(query)
-        action(element)
-        return .element(ElementFinder.snapshot(of: element))
+    // MARK: - Refs
+
+    /// The ref's element in a fresh snapshot, when it is there.
+    private func onScreen(_ ref: String) throws -> ElementNode? { CompactTree.find(ref, in: try snapshot()) }
+
+    /// The query with a ref replaced by what its element was last seen as:
+    /// its type and identifier, or else its type and label.
+    private func located(_ query: ElementQuery) throws -> ElementQuery {
+        guard let ref = query.selector.ref else { return query }
+        guard let seen = refs.lastSeen(ref) else {
+            throw RunnerError("no element \(ref): a ref comes from a tree in this session")
+        }
+        let type = ElementTypeName(loosely: seen.type) ?? .any
+        if !seen.identifier.isEmpty {
+            return ElementQuery(ElementSelector(type: type, identifier: seen.identifier), timeout: query.timeout)
+        }
+        if !seen.label.isEmpty {
+            return ElementQuery(ElementSelector(type: type, label: seen.label), timeout: query.timeout)
+        }
+        throw RunnerError("\(ref) (\(seen.type)) is not on the screen and has no identifier or label to find it by")
+    }
+
+    /// Acts at the centre of a ref's element when a fresh snapshot shows it
+    /// inside the app, and otherwise on the element XCUITest finds, which
+    /// waits for it and scrolls to it.
+    private func acting(
+        on query: ElementQuery, at coordinate: (XCUICoordinate) -> Void, on element: (XCUIElement) -> Void
+    ) throws -> Output {
+        if let ref = query.selector.ref {
+            let tree = try snapshot()
+            if let node = CompactTree.find(ref, in: tree),
+                let centre = try synthesizer().centre(of: node.frame, in: tree.frame)
+            {
+                coordinate(centre)
+                return .element(ElementSnapshot(node))
+            }
+        }
+        let found = try ElementFinder(app: current()).existing(located(query))
+        element(found)
+        return .element(ElementFinder.snapshot(of: found))
+    }
+}
+
+extension Command {
+    /// Whether the command runs after the app exited on its own: a launch or
+    /// terminate restarts or ends it anyway, and a target only names it.
+    var mayFollowExit: Bool {
+        switch self {
+        case .launch, .terminate, .target: true
+        default: false
+        }
+    }
+}
+
+extension AppState {
+    init(_ state: XCUIApplication.State) {
+        switch state {
+        case .notRunning: self = .notRunning
+        case .runningBackgroundSuspended: self = .runningBackgroundSuspended
+        case .runningBackground: self = .runningBackground
+        case .runningForeground: self = .runningForeground
+        default: self = .unknown
+        }
+    }
+}
+
+extension ElementSnapshot {
+    /// The element as a snapshot holds it, untested for hits.
+    init(_ node: ElementNode) {
+        self.init(
+            exists: true, hittable: nil, type: node.type, identifier: node.identifier, label: node.label,
+            value: node.value, enabled: node.enabled, selected: node.selected, frame: node.frame)
+    }
+}
+
+extension DeviceOrientation {
+    var device: UIDeviceOrientation {
+        switch self {
+        case .portrait: .portrait
+        case .portraitUpsideDown: .portraitUpsideDown
+        case .landscapeLeft: .landscapeLeft
+        case .landscapeRight: .landscapeRight
+        case .faceUp: .faceUp
+        case .faceDown: .faceDown
+        }
     }
 }
 

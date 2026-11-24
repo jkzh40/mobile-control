@@ -6,10 +6,12 @@ final class PlanTests: XCTestCase {
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
-            {"version": 2, "bundleIdentifier": "com.example.app", "initialState": "launch",
-             "launchArguments": ["-flag"], "waitsForIdle": false,
+            {"version": 3, "bundleIdentifier": "com.example.app", "initialState": "launch",
+             "launchArguments": ["-flag"], "waitsForIdle": false, "reportsChanges": true,
              "commands": [
                {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 7},
+               {"action": "tap", "selector": {"ref": "e12"}, "reportsChanges": false},
+               {"action": "location", "latitude": 30.19, "longitude": -97.66},
                {"action": "drag", "x": 1, "y": 2, "endX": 3, "endY": 4, "space": "normalized", "velocity": 1500},
                {"action": "gesture", "touches": [[{"x": 10, "y": 20, "t": 0}, {"x": 30, "y": 40, "t": 0.5}]]},
                {"action": "pause", "seconds": 2}
@@ -22,16 +24,19 @@ final class PlanTests: XCTestCase {
             Step(
                 id: "submit", .tap(ElementQuery(ElementSelector(type: .button, identifier: "login.submit"), timeout: 7))
             ))
+        XCTAssertTrue(plan.reportsChanges)
+        XCTAssertEqual(plan.commands[1], Step(.tap(ElementQuery(ElementSelector(ref: "e12"))), reportsChanges: false))
+        XCTAssertEqual(plan.commands[2].command, .location(try Coordinate(latitude: 30.19, longitude: -97.66)))
         XCTAssertEqual(
-            plan.commands[1].command,
+            plan.commands[3].command,
             .drag(
                 Drag(
                     from: Point(x: 1, y: 2), to: Point(x: 3, y: 4), space: .normalized,
                     velocity: .pointsPerSecond(1500))))
         XCTAssertEqual(
-            plan.commands[2].command,
+            plan.commands[4].command,
             .gesture(try Gesture(touches: [[TouchSample(x: 10, y: 20, t: 0), TouchSample(x: 30, y: 40, t: 0.5)]])))
-        XCTAssertEqual(plan.commands[3].command, .pause(seconds: 2))
+        XCTAssertEqual(plan.commands[5].command, .pause(seconds: 2))
     }
 
     /// The runner decodes what the CLI encodes: a key the encoder spells
@@ -51,9 +56,16 @@ final class PlanTests: XCTestCase {
                 try Gesture(
                     space: .normalized, touches: [[TouchSample(x: 0, y: 0, t: 0), TouchSample(x: 1, y: 1, t: 1)]])),
             .pause(seconds: 1), .home, .screenshot, .describe, .tree(maxDepth: 4), .audit,
+            .tap(ElementQuery(ElementSelector(ref: "e3"), timeout: 2)), .waitStable(quietSeconds: 0.2, timeout: 3),
+            .orientation(.landscapeLeft), .location(try Coordinate(latitude: -33.9, longitude: 151.2)),
+            .locationRoute(
+                try LocationRoute(
+                    waypoints: [try Coordinate(latitude: 1, longitude: 2), try Coordinate(latitude: 3, longitude: 4)],
+                    speed: 20, updates: .distance(50))),
+            .clearLocation,
         ]
         for command in commands {
-            let step = Step(id: command.action, command)
+            let step = Step(id: command.action, command, reportsChanges: true)
             XCTAssertEqual(try JSONDecoder().decode(Step.self, from: JSONEncoder().encode(step)), step)
         }
     }
@@ -69,15 +81,15 @@ final class PlanTests: XCTestCase {
     func testStepsStartTheAppThenTurnIdleWaitsOffAndNameTheRest() throws {
         let plan = Plan(
             bundleIdentifier: "com.example.app", initialState: .launch, launchArguments: ["-x"], waitsForIdle: false,
-            commands: [Step(.screenshot), Step(id: "mine", .home)])
+            reportsChanges: true, commands: [Step(.screenshot), Step(id: "mine", .home, reportsChanges: false)])
 
         XCTAssertEqual(
             plan.steps,
             [
                 Step(id: "launch", .launch(Launch(bundleIdentifier: "com.example.app", arguments: ["-x"]))),
                 Step(id: "idle-waits-off", .idleWaits(enabled: false)),
-                Step(id: "1-screenshot", .screenshot),
-                Step(id: "mine", .home),
+                Step(id: "1-screenshot", .screenshot, reportsChanges: true),
+                Step(id: "mine", .home, reportsChanges: false),
             ])
         XCTAssertEqual(
             Plan(bundleIdentifier: "a", initialState: .none, commands: []).steps,
@@ -88,7 +100,13 @@ final class PlanTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(#"{"action": "fly"}"#.utf8)))
         XCTAssertThrowsError(
             try JSONDecoder().decode(
-                Plan.self, from: Data(#"{"version": 1, "bundleIdentifier": "a", "commands": []}"#.utf8)))
+                Step.self, from: Data(#"{"action": "tap", "selector": {"ref": "e1", "label": "OK"}}"#.utf8)))
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(
+                Step.self, from: Data(#"{"action": "location", "latitude": 91, "longitude": 0}"#.utf8)))
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(
+                Plan.self, from: Data(#"{"version": 2, "bundleIdentifier": "a", "commands": []}"#.utf8)))
     }
 
     func testLineFramingKeepsAPartialLineForLater() throws {

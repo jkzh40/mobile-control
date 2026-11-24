@@ -1,8 +1,14 @@
 {
-  "version": 2,
+  "version": 3,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "commands": [
+    {
+      "id": "office",
+      "action": "location",
+      "latitude": 30.2672,
+      "longitude": -97.7431
+    },
     {
       "id": "wait-for-email",
       "action": "wait",
@@ -27,7 +33,8 @@
       "selector": {
         "type": "button",
         "identifier": "login.submit"
-      }
+      },
+      "reportsChanges": true
     },
     {
       "id": "wait-for-dashboard",
@@ -36,6 +43,12 @@
         "identifier": "dashboard"
       },
       "timeout": 15
+    },
+    {
+      "id": "settle",
+      "action": "waitStable",
+      "quiet": 0.3,
+      "timeout": 5
     },
     {
       "id": "final-screen",

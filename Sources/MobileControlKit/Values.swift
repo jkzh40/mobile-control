@@ -135,13 +135,15 @@ public enum ElementTypeName: String, Codable, Sendable, CaseIterable {
 }
 
 /// Which element a command acts on: the first match of every given field, or
-/// the match at index.
+/// the match at index. A ref names an element of an earlier tree instead, and
+/// excludes the other fields.
 public struct ElementSelector: Codable, Sendable, Equatable {
     public var type: ElementTypeName
     public var identifier: String?
     public var label: String?
     public var value: String?
     public var index: Int?
+    public var ref: String?
 
     public init(
         type: ElementTypeName = .any, identifier: String? = nil, label: String? = nil, value: String? = nil,
@@ -154,6 +156,11 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         self.index = index
     }
 
+    public init(ref: String) {
+        type = .any
+        self.ref = ref
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         type = try container.decodeIfPresent(ElementTypeName.self, forKey: .type) ?? .any
@@ -161,17 +168,95 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         label = try container.decodeIfPresent(String.self, forKey: .label)
         value = try container.decodeIfPresent(String.self, forKey: .value)
         index = try container.decodeIfPresent(Int.self, forKey: .index)
+        ref = try container.decodeIfPresent(String.self, forKey: .ref)
         if let index, index < 0 {
             throw DecodingError.dataCorruptedError(forKey: .index, in: container, debugDescription: "index is negative")
+        }
+        if ref?.isEmpty == true {
+            throw DecodingError.dataCorruptedError(forKey: .ref, in: container, debugDescription: "a ref is empty")
+        }
+        if ref != nil, type != .any || identifier != nil || label != nil || value != nil || index != nil {
+            throw DecodingError.dataCorruptedError(
+                forKey: .ref, in: container, debugDescription: "a ref excludes the other selector fields")
         }
     }
 
     public var description: String {
+        if let ref { return "ref=\(ref)" }
         var parts = ["type=\(type.rawValue)"]
         if let identifier { parts.append("identifier=\(identifier)") }
         if let label { parts.append("label=\(label)") }
         if let value { parts.append("value=\(value)") }
         if let index { parts.append("index=\(index)") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// XCUIApplication.State by name.
+public enum AppState: String, Codable, Sendable {
+    case unknown, notRunning, runningBackgroundSuspended, runningBackground, runningForeground
+
+    public var isRunning: Bool { self == .runningBackgroundSuspended || self == .runningBackground || isForeground }
+    public var isForeground: Bool { self == .runningForeground }
+}
+
+/// A device orientation, as UIDeviceOrientation names it.
+public enum DeviceOrientation: String, Codable, Sendable, CaseIterable {
+    case portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
+}
+
+/// A place on Earth in decimal degrees.
+public struct Coordinate: Codable, Sendable, Equatable {
+    public var latitude: Double
+    public var longitude: Double
+
+    /// Throws when latitude is outside -90...90 or longitude outside -180...180.
+    public init(latitude: Double, longitude: Double) throws {
+        guard (-90...90).contains(latitude), (-180...180).contains(longitude) else {
+            throw CommandError("latitude runs from -90 to 90 and longitude from -180 to 180")
+        }
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        do {
+            try self.init(
+                latitude: container.decode(Double.self, forKey: .latitude),
+                longitude: container.decode(Double.self, forKey: .longitude))
+        } catch let error as CommandError {
+            throw DecodingError.dataCorruptedError(forKey: .latitude, in: container, debugDescription: error.message)
+        }
+    }
+}
+
+/// Movement along waypoints at a speed, with a location update every
+/// interval seconds or every distance meters.
+public struct LocationRoute: Sendable, Equatable {
+    public enum Updates: Sendable, Equatable {
+        case interval(Double)
+        case distance(Double)
+    }
+
+    public var waypoints: [Coordinate]
+    /// Meters per second.
+    public var speed: Double
+    public var updates: Updates
+
+    /// Throws without two waypoints, or without a positive speed and update step.
+    public init(waypoints: [Coordinate], speed: Double, updates: Updates = .interval(1)) throws {
+        guard waypoints.count >= 2 else { throw CommandError("a route needs at least two waypoints") }
+        let step: Double
+        switch updates {
+        case .interval(let seconds): step = seconds
+        case .distance(let meters): step = meters
+        }
+        guard speed > 0, speed.isFinite, step > 0, step.isFinite else {
+            throw CommandError("a route's speed, interval and distance must be above 0")
+        }
+        self.waypoints = waypoints
+        self.speed = speed
+        self.updates = updates
     }
 }

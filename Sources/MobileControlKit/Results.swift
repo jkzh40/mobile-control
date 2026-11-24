@@ -1,9 +1,10 @@
 import Foundation
 
-/// An element's attributes when a command found it.
+/// An element's attributes when a command found it. hittable is nil when
+/// the element came from a snapshot, which does not test it.
 public struct ElementSnapshot: Codable, Sendable, Equatable {
     public var exists: Bool
-    public var hittable: Bool
+    public var hittable: Bool?
     public var type: String?
     public var identifier: String?
     public var label: String?
@@ -13,7 +14,7 @@ public struct ElementSnapshot: Codable, Sendable, Equatable {
     public var frame: Frame?
 
     public init(
-        exists: Bool, hittable: Bool, type: String? = nil, identifier: String? = nil, label: String? = nil,
+        exists: Bool, hittable: Bool?, type: String? = nil, identifier: String? = nil, label: String? = nil,
         value: String? = nil, enabled: Bool? = nil, selected: Bool? = nil, frame: Frame? = nil
     ) {
         self.exists = exists
@@ -29,7 +30,10 @@ public struct ElementSnapshot: Codable, Sendable, Equatable {
 }
 
 /// One node of an accessibility tree. children is nil below the depth limit.
+/// ref names the element for later commands in the session: it stays the
+/// same while the element keeps its place, type, identifier and label.
 public struct ElementNode: Codable, Sendable, Equatable {
+    public var ref: String?
     public var type: String
     public var identifier: String
     public var label: String
@@ -43,8 +47,9 @@ public struct ElementNode: Codable, Sendable, Equatable {
 
     public init(
         type: String, identifier: String, label: String, title: String, value: String?, placeholder: String?,
-        enabled: Bool, selected: Bool, frame: Frame, children: [ElementNode]?
+        enabled: Bool, selected: Bool, frame: Frame, children: [ElementNode]?, ref: String? = nil
     ) {
+        self.ref = ref
         self.type = type
         self.identifier = identifier
         self.label = label
@@ -92,16 +97,19 @@ extension Frame {
 }
 
 /// A file a command produced. The runner sends its bytes. The CLI writes them
-/// to path and drops the bytes from what it reports.
+/// to path and drops the bytes from what it reports. A screenshot's scale is
+/// its pixels per point.
 public struct Artifact: Codable, Sendable, Equatable {
     public var fileExtension: String
     public var data: Data?
     public var path: String?
+    public var scale: Double?
 
-    public init(fileExtension: String, data: Data? = nil, path: String? = nil) {
+    public init(fileExtension: String, data: Data? = nil, path: String? = nil, scale: Double? = nil) {
         self.fileExtension = fileExtension
         self.data = data
         self.path = path
+        self.scale = scale
     }
 }
 
@@ -109,23 +117,28 @@ public struct Artifact: Codable, Sendable, Equatable {
 public enum Output: Codable, Sendable, Equatable {
     case element(ElementSnapshot)
     case tree(ElementNode)
+    /// A tree as compact text, one line per element, which the Mac renders
+    /// from a tree for an agent.
+    case compactTree(String)
     case artifact(Artifact)
-    /// The app's XCUIApplication.State raw value.
-    case appState(Int)
     case gesture(fingers: Int, seconds: Double)
     /// The elements at a point, outermost first. hittable is the deepest
     /// one's, when the runner could find it again by identifier or label.
     case elementsAt([ElementNode], hittable: Bool?)
+    /// How long the screen took to hold still.
+    case stable(seconds: Double)
 
-    enum Key: String, CodingKey { case kind, element, tree, artifact, appState, fingers, seconds, elements, hittable }
+    enum Key: String, CodingKey {
+        case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         switch try c.decode(String.self, forKey: .kind) {
         case "element": self = .element(try c.decode(ElementSnapshot.self, forKey: .element))
         case "tree": self = .tree(try c.decode(ElementNode.self, forKey: .tree))
+        case "compactTree": self = .compactTree(try c.decode(String.self, forKey: .text))
         case "artifact": self = .artifact(try c.decode(Artifact.self, forKey: .artifact))
-        case "appState": self = .appState(try c.decode(Int.self, forKey: .appState))
         case "gesture":
             self = .gesture(
                 fingers: try c.decode(Int.self, forKey: .fingers), seconds: try c.decode(Double.self, forKey: .seconds))
@@ -133,6 +146,7 @@ public enum Output: Codable, Sendable, Equatable {
             self = .elementsAt(
                 try c.decode([ElementNode].self, forKey: .elements),
                 hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
+        case "stable": self = .stable(seconds: try c.decode(Double.self, forKey: .seconds))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown output \(kind)")
         }
@@ -147,12 +161,12 @@ public enum Output: Codable, Sendable, Equatable {
         case .tree(let tree):
             try c.encode("tree", forKey: .kind)
             try c.encode(tree, forKey: .tree)
+        case .compactTree(let text):
+            try c.encode("compactTree", forKey: .kind)
+            try c.encode(text, forKey: .text)
         case .artifact(let artifact):
             try c.encode("artifact", forKey: .kind)
             try c.encode(artifact, forKey: .artifact)
-        case .appState(let state):
-            try c.encode("appState", forKey: .kind)
-            try c.encode(state, forKey: .appState)
         case .gesture(let fingers, let seconds):
             try c.encode("gesture", forKey: .kind)
             try c.encode(fingers, forKey: .fingers)
@@ -161,11 +175,104 @@ public enum Output: Codable, Sendable, Equatable {
             try c.encode("elementsAt", forKey: .kind)
             try c.encode(elements, forKey: .elements)
             try c.encodeIfPresent(hittable, forKey: .hittable)
+        case .stable(let seconds):
+            try c.encode("stable", forKey: .kind)
+            try c.encode(seconds, forKey: .seconds)
         }
     }
 }
 
+/// What a step changed on the screen, element by element of the compact
+/// tree: the lines of new elements, each changed element with its changes,
+/// and the identities of elements that are gone. See CompactTree.changes.
+/// settled is false when the screen still changed when the runner stopped
+/// waiting for it.
+public struct ScreenChanges: Codable, Sendable, Equatable {
+    public var added: [String]
+    public var changed: [String]
+    public var removed: [String]
+    public var settled: Bool
+    /// Lines left out over the limit.
+    public var omitted: Int?
+
+    public init(added: [String], changed: [String] = [], removed: [String], settled: Bool, omitted: Int? = nil) {
+        self.added = added
+        self.changed = changed
+        self.removed = removed
+        self.settled = settled
+        self.omitted = omitted
+    }
+}
+
+/// What a crash report says, in short. file is the full report.
+public struct CrashSummary: Codable, Sendable, Equatable {
+    public var file: String
+    public var process: String
+    public var time: String?
+    public var exception: String?
+    public var signal: String?
+    public var reason: String?
+    /// The crashed thread's top frames, innermost first: `image  symbol`.
+    public var frames: [String]
+
+    public init(
+        file: String, process: String, time: String?, exception: String?, signal: String?, reason: String?,
+        frames: [String]
+    ) {
+        self.file = file
+        self.process = process
+        self.time = time
+        self.exception = exception
+        self.signal = signal
+        self.reason = reason
+        self.frames = frames
+    }
+}
+
+/// One line of the app's log. count is how many lines repeated it, when
+/// more than one did; time is the first's.
+public struct LogLine: Codable, Sendable, Equatable {
+    public var time: String
+    /// Default, Info, Debug, Error or Fault.
+    public var level: String
+    public var subsystem: String?
+    public var category: String?
+    public var message: String
+    public var count: Int?
+
+    public init(
+        time: String, level: String, subsystem: String?, category: String?, message: String, count: Int? = nil
+    ) {
+        self.time = time
+        self.level = level
+        self.subsystem = subsystem
+        self.category = category
+        self.message = message
+        self.count = count
+    }
+
+    /// The lines with repeats folded into the first of each, in order.
+    public static func folded(_ lines: [LogLine]) -> [LogLine] {
+        var order: [LogLine] = []
+        var index: [String: Int] = [:]
+        for line in lines {
+            let key = [line.level, line.subsystem ?? "", line.category ?? "", line.message].joined(separator: "\u{1F}")
+            if let at = index[key] {
+                order[at].count = (order[at].count ?? 1) + (line.count ?? 1)
+            } else {
+                index[key] = order.count
+                order.append(line)
+            }
+        }
+        return order
+    }
+}
+
 /// The outcome of one step. A failed step has an error and no output.
+///
+/// The runner reports the app's state after the step, and appExited when the
+/// app stopped without a terminate step since the previous step ended. The
+/// Mac adds the crash report and the log's new errors and faults.
 public struct StepResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable { case ok, failed }
 
@@ -176,13 +283,26 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var seconds: Double
     public var error: String?
     public var output: Output?
+    public var appState: AppState?
+    public var appExited: Bool?
+    public var changes: ScreenChanges?
+    public var crash: CrashSummary?
+    public var logErrors: [LogLine]?
+    /// Distinct log errors left out over the limit.
+    public var logErrorsOmitted: Int?
 
-    public init(id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?) {
+    public init(
+        id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,
+        appState: AppState? = nil, appExited: Bool? = nil, changes: ScreenChanges? = nil
+    ) {
         self.id = id
         self.action = action
         self.status = status
         self.seconds = seconds
         self.error = error
         self.output = output
+        self.appState = appState
+        self.appExited = appExited
+        self.changes = changes
     }
 }

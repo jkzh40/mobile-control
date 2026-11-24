@@ -18,9 +18,17 @@ struct SessionCommand: ParsableCommand {
         @OptionGroup var destination: DestinationOptions
         @OptionGroup var session: SessionFlags
 
+        @Flag(help: "Record the screen through Xcode until the session stops. A simulator can use record instead.")
+        var video = false
+
+        @Flag(help: "Record a device's log until the session stops, which writes each app's lines.")
+        var deviceLog = false
+
         func run() throws {
             let automation = try destination.automation()
-            let record = try automation.launcher.start(on: automation.device, options: session.options)
+            var options = session.options(recordsVideo: video)
+            options.recordsDeviceLog = deviceLog
+            let record = try automation.launcher.start(on: automation.device, options: options)
             try printJSON(record)
         }
     }
@@ -30,17 +38,12 @@ struct SessionCommand: ParsableCommand {
 
         @OptionGroup var destination: DestinationOptions
 
-        @Option(help: "Where a recorded session's video goes. Defaults to a new artifacts directory.")
-        var output: String?
-
         func run() throws {
             let automation = try destination.automation()
-            guard let record = try automation.launcher.store.session(for: automation.device.identifier) else {
+            guard let record = try automation.session() else {
                 throw MobileControlError.message("\(automation.device.name) has no session")
             }
-            let videos = try automation.launcher.stop(
-                record, videosInto: output.map(absolute) ?? Automation.newArtifactsDirectory())
-            for video in videos { print(video.path) }
+            try printJSON(try automation.launcher.stop(record))
         }
     }
 

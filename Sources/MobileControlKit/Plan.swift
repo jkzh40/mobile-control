@@ -1,20 +1,25 @@
 import Foundation
 
-/// A command and the name its result carries.
+/// A command, the name its result carries, and whether its result reports
+/// what it changed on the screen. Nil reportsChanges takes the plan's.
 public struct Step: Codable, Sendable, Equatable {
     public var id: String?
     public var command: Command
+    public var reportsChanges: Bool?
 
-    public init(id: String? = nil, _ command: Command) {
+    public init(id: String? = nil, _ command: Command, reportsChanges: Bool? = nil) {
         self.id = id
         self.command = command
+        self.reportsChanges = reportsChanges
     }
 
-    enum Key: String, CodingKey { case id }
+    enum Key: String, CodingKey { case id, reportsChanges }
 
-    /// The step's keys are the command's, plus `id`.
+    /// The step's keys are the command's, plus `id` and `reportsChanges`.
     public init(from decoder: any Decoder) throws {
-        id = try decoder.container(keyedBy: Key.self).decodeIfPresent(String.self, forKey: .id)
+        let container = try decoder.container(keyedBy: Key.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id)
+        reportsChanges = try container.decodeIfPresent(Bool.self, forKey: .reportsChanges)
         command = try Command(from: decoder)
     }
 
@@ -22,6 +27,7 @@ public struct Step: Codable, Sendable, Equatable {
         try command.encode(to: encoder)
         var container = encoder.container(keyedBy: Key.self)
         try container.encodeIfPresent(id, forKey: .id)
+        try container.encodeIfPresent(reportsChanges, forKey: .reportsChanges)
     }
 }
 
@@ -37,7 +43,7 @@ public enum InitialState: String, Codable, Sendable {
 
 /// A JSON automation plan: the app, how it starts, and the commands to run.
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 2
+    public static let version = 3
 
     public var bundleIdentifier: String
     public var initialState: InitialState
@@ -45,22 +51,28 @@ public struct Plan: Codable, Sendable, Equatable {
     public var launchEnvironment: [String: String]
     /// False turns off XCTest's idle waits once the app has started.
     public var waitsForIdle: Bool
+    /// Whether each step that acts on the app reports what it changed on the
+    /// screen, unless the step says otherwise.
+    public var reportsChanges: Bool
     public var commands: [Step]
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
-        launchEnvironment: [String: String] = [:], waitsForIdle: Bool = true, commands: [Step]
+        launchEnvironment: [String: String] = [:], waitsForIdle: Bool = true, reportsChanges: Bool = false,
+        commands: [Step]
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.initialState = initialState
         self.launchArguments = launchArguments
         self.launchEnvironment = launchEnvironment
         self.waitsForIdle = waitsForIdle
+        self.reportsChanges = reportsChanges
         self.commands = commands
     }
 
     enum Key: String, CodingKey {
-        case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle, commands
+        case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
+        case reportsChanges, commands
     }
 
     public init(from decoder: any Decoder) throws {
@@ -75,6 +87,7 @@ public struct Plan: Codable, Sendable, Equatable {
         launchArguments = try c.decodeIfPresent([String].self, forKey: .launchArguments) ?? []
         launchEnvironment = try c.decodeIfPresent([String: String].self, forKey: .launchEnvironment) ?? [:]
         waitsForIdle = try c.decodeIfPresent(Bool.self, forKey: .waitsForIdle) ?? true
+        reportsChanges = try c.decodeIfPresent(Bool.self, forKey: .reportsChanges) ?? false
         commands = try c.decode([Step].self, forKey: .commands)
     }
 
@@ -86,19 +99,25 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(launchArguments, forKey: .launchArguments)
         try c.encode(launchEnvironment, forKey: .launchEnvironment)
         try c.encode(waitsForIdle, forKey: .waitsForIdle)
+        try c.encode(reportsChanges, forKey: .reportsChanges)
         try c.encode(commands, forKey: .commands)
     }
 
     /// The steps that start the app as initialState says, then run commands.
     public static func steps(
-        _ commands: [Command], on bundleIdentifier: String, initialState: InitialState = .activate
+        _ commands: [Command], on bundleIdentifier: String, initialState: InitialState = .activate,
+        reportsChanges: Bool = false
     ) -> [Step] {
-        Plan(bundleIdentifier: bundleIdentifier, initialState: initialState, commands: commands.map { Step($0) }).steps
+        Plan(
+            bundleIdentifier: bundleIdentifier, initialState: initialState, reportsChanges: reportsChanges,
+            commands: commands.map { Step($0) }
+        ).steps
     }
 
     /// The steps the runner plays: the initial state, idle waits turned off
     /// after it when asked, then the commands. Steps without an id get their
-    /// position in the list.
+    /// position in the list, and steps without reportsChanges get the plan's.
+    /// The prologue reports no changes.
     public var steps: [Step] {
         var prologue: [Step] = []
         switch initialState {
@@ -115,7 +134,9 @@ public struct Plan: Codable, Sendable, Equatable {
         }
         if !waitsForIdle { prologue.append(Step(id: "idle-waits-off", .idleWaits(enabled: false))) }
         let numbered = commands.enumerated().map { index, step in
-            Step(id: step.id ?? "\(index + 1)-\(step.command.action)", step.command)
+            Step(
+                id: step.id ?? "\(index + 1)-\(step.command.action)", step.command,
+                reportsChanges: step.reportsChanges ?? reportsChanges)
         }
         return prologue + numbered
     }

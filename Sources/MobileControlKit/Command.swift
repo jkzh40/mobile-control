@@ -102,6 +102,18 @@ public enum Command: Sendable, Equatable {
     case drag(Drag)
     case gesture(Gesture)
     case pause(seconds: Double)
+    /// Waits until the accessibility tree holds still for quietSeconds, and
+    /// fails when it does not within timeout.
+    case waitStable(quietSeconds: Double, timeout: Double)
+    /// Rotates the device. The runner does it, on devices and simulators.
+    case orientation(DeviceOrientation)
+    /// Simulates the device's location until a later location command. The
+    /// Mac does it, with devicectl, without the runner.
+    case location(Coordinate)
+    /// Simulates movement along a route, which goes on while later steps run.
+    case locationRoute(LocationRoute)
+    /// Returns the device to its real location.
+    case clearLocation
     case home
     case screenshot
     case describe
@@ -130,11 +142,37 @@ public enum Command: Sendable, Equatable {
         case .drag: "drag"
         case .gesture: "gesture"
         case .pause: "pause"
+        case .waitStable: "waitStable"
+        case .orientation: "orientation"
+        case .location: "location"
+        case .locationRoute: "locationRoute"
+        case .clearLocation: "clearLocation"
         case .home: "home"
         case .screenshot: "screenshot"
         case .describe: "describe"
         case .tree: "tree"
         case .audit: "audit"
+        }
+    }
+
+    /// Whether the Mac performs the command instead of the runner.
+    public var runsOnHost: Bool {
+        switch self {
+        case .location, .locationRoute, .clearLocation: true
+        default: false
+        }
+    }
+
+    /// Whether the command acts on the app, so that what it changed on the
+    /// screen is worth reporting.
+    public var changesScreen: Bool {
+        switch self {
+        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .drag, .gesture,
+            .orientation, .home:
+            true
+        case .target, .idleWaits, .wait, .waitGone, .exists, .elementAt, .pause, .waitStable, .location,
+            .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit:
+            false
         }
     }
 }
@@ -149,6 +187,7 @@ extension Command: Codable {
     enum Key: String, CodingKey {
         case action, bundleIdentifier, arguments, environment, enabled, selector, timeout, seconds, text
         case key, direction, x, y, endX, endY, space, pressSeconds, velocity, holdSeconds, touches, maxDepth
+        case quiet, orientation, latitude, longitude, waypoints, speed, interval, distance
     }
 
     // swiftlint:disable:next cyclomatic_complexity - one case per action
@@ -216,6 +255,24 @@ extension Command: Codable {
                 throw DecodingError.dataCorruptedError(forKey: .touches, in: c, debugDescription: error.message)
             }
         case "pause": self = .pause(seconds: try seconds(.seconds))
+        case "waitStable":
+            self = .waitStable(
+                quietSeconds: try seconds(.quiet, default: 0.3), timeout: try seconds(.timeout, default: 5))
+        case "orientation": self = .orientation(try c.decode(DeviceOrientation.self, forKey: .orientation))
+        case "location": self = .location(try Coordinate(from: decoder))
+        case "locationRoute":
+            let updates: LocationRoute.Updates =
+                try c.decodeIfPresent(Double.self, forKey: .distance).map { .distance($0) }
+                ?? .interval(try c.decodeIfPresent(Double.self, forKey: .interval) ?? 1)
+            do {
+                self = .locationRoute(
+                    try LocationRoute(
+                        waypoints: try c.decode([Coordinate].self, forKey: .waypoints),
+                        speed: try c.decode(Double.self, forKey: .speed), updates: updates))
+            } catch let error as CommandError {
+                throw DecodingError.dataCorruptedError(forKey: .waypoints, in: c, debugDescription: error.message)
+            }
+        case "clearLocation": self = .clearLocation
         case "home": self = .home
         case "screenshot": self = .screenshot
         case "describe": self = .describe
@@ -271,8 +328,61 @@ extension Command: Codable {
             try c.encode(gesture.space, forKey: .space)
             try c.encode(gesture.touches, forKey: .touches)
         case .pause(let seconds): try c.encode(seconds, forKey: .seconds)
+        case .waitStable(let quiet, let timeout):
+            try c.encode(quiet, forKey: .quiet)
+            try c.encode(timeout, forKey: .timeout)
+        case .orientation(let orientation): try c.encode(orientation, forKey: .orientation)
+        case .location(let coordinate):
+            try c.encode(coordinate.latitude, forKey: .latitude)
+            try c.encode(coordinate.longitude, forKey: .longitude)
+        case .locationRoute(let route):
+            try c.encode(route.waypoints, forKey: .waypoints)
+            try c.encode(route.speed, forKey: .speed)
+            switch route.updates {
+            case .interval(let seconds): try c.encode(seconds, forKey: .interval)
+            case .distance(let meters): try c.encode(meters, forKey: .distance)
+            }
         case .tree(let maxDepth): try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
-        case .terminate, .home, .screenshot, .describe, .audit: break
+        case .terminate, .home, .screenshot, .describe, .audit, .clearLocation: break
+        }
+    }
+}
+
+extension Command {
+    /// The element the command acts on, when it takes a selector.
+    public var selector: ElementSelector? {
+        switch self {
+        case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _):
+            query.selector
+        case .type(let query, _): query?.selector
+        case .exists(let selector): selector
+        case .swipe(_, let selector): selector
+        default: nil
+        }
+    }
+
+    /// The command with its selector replaced.
+    public func replacingSelector(with selector: ElementSelector) -> Command {
+        func query(_ query: ElementQuery) -> ElementQuery { ElementQuery(selector, timeout: query.timeout) }
+        switch self {
+        case .wait(let q): return .wait(query(q))
+        case .waitGone(let q): return .waitGone(query(q))
+        case .tap(let q): return .tap(query(q))
+        case .doubleTap(let q): return .doubleTap(query(q))
+        case .press(let q, let seconds): return .press(query(q), seconds: seconds)
+        case .type(let q?, let text): return .type(query(q), text: text)
+        case .exists: return .exists(selector)
+        case .swipe(let direction, .some): return .swipe(direction, on: selector)
+        default: return self
+        }
+    }
+
+    /// The app a launch, activate or target makes later steps act on.
+    public var bundleIdentifier: String? {
+        switch self {
+        case .launch(let launch): launch.bundleIdentifier
+        case .activate(let bundleIdentifier), .target(let bundleIdentifier): bundleIdentifier
+        default: nil
         }
     }
 }

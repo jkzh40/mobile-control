@@ -25,7 +25,12 @@ struct RunCommand: ParsableCommand {
 
 struct TreeCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "tree", abstract: "Print the app's accessibility tree.")
+        commandName: "tree", abstract: "Print the app's accessibility tree.",
+        discussion: """
+            Prints one line per element worth reading: its ref, type, "label", #identifier, ="value", \
+            @x,y,widthxheight in points, and disabled or selected. Pass a ref to --ref on tap, type, press \
+            and the other element commands.
+            """)
 
     @OptionGroup var target: TargetOptions
     @OptionGroup var execution: ExecutionOptions
@@ -33,7 +38,62 @@ struct TreeCommand: ParsableCommand {
     @Option(help: "The deepest level to include.")
     var maxDepth: Int?
 
-    func run() throws { try execution.run(target.steps(.tree(maxDepth: maxDepth))) }
+    @Flag(help: "Only elements that take input: buttons, fields, switches, cells.")
+    var interactive = false
+
+    @Option(help: "The ref of the element whose subtree to print.")
+    var root: String?
+
+    @Option(help: "The most elements to print.")
+    var maxElements: Int?
+
+    @Flag(help: "Print the run's JSON report with the whole tree.")
+    var json = false
+
+    func run() throws {
+        let report = try execution.execute(target.steps(.tree(maxDepth: maxDepth)))
+        guard !json, report.succeeded, case .tree(let tree)? = report.results.last?.output else {
+            try printJSON(report)
+            if !report.succeeded { throw ExitCode.failure }
+            return
+        }
+        let filter = TreeFilter(interactiveOnly: interactive, root: root, maxElements: maxElements)
+        if let root, CompactTree.find(root, in: tree) == nil {
+            throw MobileControlError.message("the tree has no element \(root)")
+        }
+        print(CompactTree.text(tree, filter: filter))
+    }
+}
+
+struct WaitStableCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "wait-stable", abstract: "Wait until the accessibility tree holds still.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Option(help: "Seconds the tree must hold still.")
+    var quiet = 0.3
+
+    @Option(help: "Seconds to wait before failing.")
+    var timeout = 5.0
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.waitStable(quietSeconds: quiet, timeout: timeout))) }
+}
+
+struct OrientationCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "orientation", abstract: "Rotate the device, through the runner.")
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument(help: "portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or faceDown.")
+    var orientation: DeviceOrientation
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.orientation(orientation))) }
 }
 
 struct TapCommand: ParsableCommand {

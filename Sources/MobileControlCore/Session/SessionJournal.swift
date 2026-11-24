@@ -1,0 +1,231 @@
+import Foundation
+import MobileControlKit
+
+/// One line of a session's journal.
+public struct JournalEntry: Codable, Sendable, Equatable {
+    public enum Event: String, Codable, Sendable {
+        case sessionStarted, step, recordingStarted, recordingStopped, sessionStopped
+    }
+
+    public var time: Date
+    public var event: Event
+    public var device: DiscoveredDevice?
+    public var directory: String?
+    /// The app a step acted on.
+    public var bundleIdentifier: String?
+    public var step: Step?
+    public var result: StepResult?
+    /// The app's log, and how far it ran when the step ended, in bytes.
+    public var log: String?
+    public var logOffset: UInt64?
+    /// A recording's file.
+    public var file: String?
+    public var videos: [String]?
+    /// The device logs a session wrote when it stopped, and their errors.
+    public var logs: [String]?
+    public var logErrors: [LogLine]?
+
+    public init(time: Date = Date(), event: Event) {
+        self.time = time
+        self.event = event
+    }
+
+    static func sessionStarted(device: DiscoveredDevice, directory: URL) -> JournalEntry {
+        var entry = JournalEntry(event: .sessionStarted)
+        entry.device = device
+        entry.directory = directory.path
+        return entry
+    }
+
+    static func step(
+        _ step: Step, result: StepResult, bundleIdentifier: String?, log: URL?, logOffset: UInt64?
+    ) -> JournalEntry {
+        var entry = JournalEntry(event: .step)
+        entry.step = step
+        entry.result = result
+        entry.bundleIdentifier = bundleIdentifier
+        entry.log = log?.path
+        entry.logOffset = logOffset
+        return entry
+    }
+
+    static func recording(_ event: Event, file: URL) -> JournalEntry {
+        var entry = JournalEntry(event: event)
+        entry.file = file.path
+        return entry
+    }
+
+    static func sessionStopped(videos: [String], logs: [String], logErrors: [LogLine]) -> JournalEntry {
+        var entry = JournalEntry(event: .sessionStopped)
+        entry.videos = videos
+        entry.logs = logs.isEmpty ? nil : logs
+        entry.logErrors = logErrors.isEmpty ? nil : logErrors
+        return entry
+    }
+}
+
+/// A session's journal: a JSON line per event, in the order they happened,
+/// in the session directory. It is the session's record for review, and it
+/// replays as a plan.
+public struct SessionJournal: Sendable {
+    public let file: URL
+
+    public init(file: URL) { self.file = file }
+
+    func append(_ entry: JournalEntry) throws {
+        var line = try Self.encoder.encode(entry)
+        line.append(0x0A)
+        if !FileManager.default.fileExists(atPath: file.path) {
+            FileManager.default.createFile(atPath: file.path, contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: line)
+    }
+
+    public func entries() throws -> [JournalEntry] {
+        guard let data = FileManager.default.contents(atPath: file.path) else { return [] }
+        return try data.split(separator: 0x0A).enumerated().map { index, line in
+            do {
+                return try Self.decoder.decode(JournalEntry.self, from: Data(line))
+            } catch {
+                throw MobileControlError.message("\(file.path) line \(index + 1) is not a journal entry: \(error)")
+            }
+        }
+    }
+
+    static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(ISO8601DateFormatter.withFractionalSeconds.string(from: date))
+        }
+        return encoder
+    }
+
+    static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let text = try container.decode(String.self)
+            guard let date = ISO8601DateFormatter.withFractionalSeconds.date(from: text) else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "\(text) is not a time")
+            }
+            return date
+        }
+        return decoder
+    }
+}
+
+/// A journal as a plan to replay, and as a summary to read.
+public enum JournalExport {
+    /// The steps that succeeded, as a plan on the first app a step acted on.
+    /// A ref becomes the identifier, or else the label, its element had when
+    /// the step ran. A tap on an element with neither becomes a tap at its
+    /// centre. skipped lists the steps that cannot replay.
+    public static func plan(_ entries: [JournalEntry]) -> (plan: Plan?, skipped: [String]) {
+        var commands: [Step] = []
+        var skipped: [String] = []
+        var bundleIdentifier: String?
+        for entry in entries where entry.event == .step {
+            guard let step = entry.step, let result = entry.result, result.status == .ok else { continue }
+            bundleIdentifier = bundleIdentifier ?? entry.bundleIdentifier
+            if let command = replayable(step.command, result: result) {
+                commands.append(Step(command))
+            } else {
+                skipped.append("\(result.id): \(step.command.action) on a ref whose element has no identifier or label")
+            }
+        }
+        guard let bundleIdentifier else { return (nil, skipped) }
+        return (Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands), skipped)
+    }
+
+    private static func replayable(_ command: Command, result: StepResult) -> Command? {
+        guard command.selector?.ref != nil else { return command }
+        guard case .element(let element)? = result.output else { return nil }
+        let type = element.type.flatMap { ElementTypeName(loosely: $0) } ?? .any
+        let selector: ElementSelector
+        if let identifier = element.identifier, !identifier.isEmpty {
+            selector = ElementSelector(type: type, identifier: identifier)
+        } else if let label = element.label, !label.isEmpty {
+            selector = ElementSelector(type: type, label: label)
+        } else if case .tap = command, let frame = element.frame {
+            return .tapAt(Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2), space: .points)
+        } else {
+            return nil
+        }
+        return command.replacingSelector(with: selector)
+    }
+
+    /// The session in short: its device and start, the step count, every
+    /// failure, crash and recording, the most frequent log errors, and the
+    /// last steps other than bringing the app forward.
+    public static func summary(_ entries: [JournalEntry], lastSteps: Int = 30, logErrors: Int = 10) -> String {
+        var lines: [String] = []
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "en_US_POSIX")
+        time.dateFormat = "HH:mm:ss.SSS"
+        if let start = entries.first(where: { $0.event == .sessionStarted }), let device = start.device {
+            lines.append(
+                "session on \(device.name) (\(device.identifier)) from \(ISO8601DateFormatter().string(from: start.time))"
+            )
+            if let directory = start.directory { lines.append("files: \(directory)") }
+        }
+        let steps = entries.filter { $0.event == .step }
+        let failed = steps.filter { $0.result?.status == .failed }
+        lines.append("\(steps.count) steps, \(failed.count) failed")
+        var notable: [String] = []
+        for entry in steps {
+            guard let result = entry.result else { continue }
+            let at = time.string(from: entry.time)
+            if result.status == .failed { notable.append("\(at) failed \(describe(entry)): \(result.error ?? "")") }
+            if let crash = result.crash {
+                notable.append(
+                    "\(at) crash \(crash.process) \([crash.exception, crash.signal].compactMap { $0 }.joined(separator: " ")) \(crash.file)"
+                )
+            } else if result.appExited == true {
+                notable.append("\(at) the app exited")
+            }
+        }
+        for entry in entries where entry.event == .recordingStarted || entry.event == .recordingStopped {
+            notable.append("\(time.string(from: entry.time)) \(entry.event.rawValue) \(entry.file ?? "")")
+        }
+        if !notable.isEmpty { lines += ["", "notable:"] + notable }
+        let errors = LogLine.folded(
+            steps.flatMap { $0.result?.logErrors ?? [] } + entries.flatMap { $0.logErrors ?? [] })
+        if !errors.isEmpty {
+            let total = errors.reduce(0) { $0 + ($1.count ?? 1) }
+            lines += ["", "log errors: \(total) lines, \(errors.count) distinct; the most frequent:"]
+            for line in errors.sorted(by: { ($0.count ?? 1) > ($1.count ?? 1) }).prefix(logErrors) {
+                let message = line.message.count > 200 ? line.message.prefix(199) + "…" : line.message
+                lines.append("\(line.count ?? 1)× \(line.level.lowercased()) \(message)")
+            }
+        }
+        lines += ["", "last steps:"]
+        let shown = steps.filter { entry in
+            guard entry.result?.status == .ok, let command = entry.step?.command else { return true }
+            if case .activate = command { return false }
+            if case .target = command { return false }
+            return true
+        }
+        for entry in shown.suffix(lastSteps) {
+            guard let result = entry.result else { continue }
+            lines.append(
+                "\(time.string(from: entry.time)) \(result.status.rawValue) \(describe(entry)) "
+                    + String(format: "%.2f s", result.seconds))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func describe(_ entry: JournalEntry) -> String {
+        guard let step = entry.step else { return "" }
+        var text = step.command.action
+        if let selector = step.command.selector { text += " " + selector.description }
+        if case .element(let element)? = entry.result?.output, step.command.selector?.ref != nil {
+            text += " (\(element.type ?? "") \(element.identifier.map { "#\($0)" } ?? "") \(element.label ?? ""))"
+        }
+        return text
+    }
+}

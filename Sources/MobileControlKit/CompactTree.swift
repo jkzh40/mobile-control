@@ -1,0 +1,357 @@
+import Foundation
+
+/// Which elements a compact tree shows.
+public struct TreeFilter: Codable, Sendable, Equatable {
+    /// Only controls an agent can act on: buttons, fields, switches, cells.
+    public var interactiveOnly: Bool
+    /// The ref of the element whose subtree to show.
+    public var root: String?
+    /// The most lines to show.
+    public var maxElements: Int?
+
+    public init(interactiveOnly: Bool = false, root: String? = nil, maxElements: Int? = nil) {
+        self.interactiveOnly = interactiveOnly
+        self.root = root
+        self.maxElements = maxElements
+    }
+}
+
+/// An accessibility tree as text for an agent: one line per element worth
+/// reading, indented one space per shown ancestor.
+///
+///     e12 button "Route Info" #flightNotesButton @77,79,93x28
+///
+/// The line holds the ref, the type, the label, `#` and the identifier, `=`
+/// and the value, the frame in points, and `disabled` or `selected`. A value
+/// that holds a JSON object shows as compact JSON with sorted keys, since
+/// apps write such keys in any order. An
+/// element shows when it has an identifier, a label, a value or a
+/// placeholder, or takes input, and its frame is not empty. Text that repeats
+/// its shown parent's label is left out, and a keyboard shows as one line.
+public enum CompactTree {
+    static let interactiveTypes: Set<String> = [
+        "button", "link", "textField", "secureTextField", "searchField", "textView", "switch", "toggle", "slider",
+        "stepper", "segmentedControl", "picker", "pickerWheel", "datePicker", "cell", "tab", "menuItem", "checkBox",
+        "radioButton", "keyboard",
+    ]
+    static let longestText = 80
+
+    /// One shown element: what its line says, kept apart so that two trees
+    /// can be compared element by element.
+    public struct Entry: Equatable, Sendable {
+        public var ref: String?
+        /// Shown ancestors.
+        public var depth: Int
+        public var type: String
+        public var label: String
+        public var identifier: String
+        /// The shown value: compact JSON for a JSON object, else quoted
+        /// flat text, whole.
+        public var value: String?
+        public var placeholder: String?
+        public var frame: Box
+        public var enabled: Bool
+        public var selected: Bool
+
+        /// A frame in whole points.
+        public struct Box: Equatable, Sendable {
+            public var x, y, width, height: Int
+        }
+
+        /// The element's line, without indentation.
+        public var line: String {
+            var parts = [identity]
+            if let value { parts.append("=" + display(value)) }
+            if let placeholder { parts.append("placeholder=" + quoted(placeholder)) }
+            parts.append("@" + Self.text(frame))
+            if !enabled { parts.append("disabled") }
+            if selected { parts.append("selected") }
+            return parts.joined(separator: " ")
+        }
+
+        /// The ref, type, label and identifier: what names the element.
+        public var identity: String {
+            var parts: [String] = []
+            if let ref { parts.append(ref) }
+            parts.append(type)
+            if !label.isEmpty { parts.append(quoted(label)) }
+            if !identifier.isEmpty { parts.append("#" + identifier) }
+            return parts.joined(separator: " ")
+        }
+
+        static func text(_ box: Box) -> String { "\(box.x),\(box.y),\(box.width)x\(box.height)" }
+    }
+
+    /// The shown elements, and how many more maxElements left out.
+    public static func entries(_ tree: ElementNode, filter: TreeFilter = TreeFilter()) -> (
+        entries: [Entry], omitted: Int
+    ) {
+        var entries: [Entry] = []
+        let start: ElementNode?
+        if let root = filter.root {
+            start = find(root, in: tree)
+        } else {
+            start = tree
+        }
+        guard let start else { return ([], 0) }
+        visit(start, depth: 0, parentLabel: nil, filter: filter, into: &entries)
+        guard let limit = filter.maxElements, entries.count > limit else { return (entries, 0) }
+        return (Array(entries.prefix(limit)), entries.count - limit)
+    }
+
+    /// The lines, and how many more lines maxElements left out.
+    public static func render(_ tree: ElementNode, filter: TreeFilter = TreeFilter()) -> (
+        lines: [String], omitted: Int
+    ) {
+        let (entries, omitted) = entries(tree, filter: filter)
+        return (entries.map { String(repeating: " ", count: $0.depth) + $0.line }, omitted)
+    }
+
+    /// The lines joined, with a last line that counts what maxElements left out.
+    public static func text(_ tree: ElementNode, filter: TreeFilter = TreeFilter()) -> String {
+        let (lines, omitted) = render(tree, filter: filter)
+        return (lines + (omitted > 0 ? ["… \(omitted) more elements"] : [])).joined(separator: "\n")
+    }
+
+    /// The element whose ref is ref.
+    public static func find(_ ref: String, in tree: ElementNode) -> ElementNode? {
+        if tree.ref == ref { return tree }
+        for child in tree.children ?? [] {
+            if let found = find(ref, in: child) { return found }
+        }
+        return nil
+    }
+
+    /// How after differs from before, element by element, keyed by ref.
+    ///
+    /// - added: the line of each element new in after.
+    /// - removed: the identity of each element gone from after.
+    /// - changed: an element in both whose attributes differ, as its identity
+    ///   and each change, such as `e24 button "Flight" #flight: selected
+    ///   false→true`. Three or more elements that only moved by the same
+    ///   offset share one line, such as `moved 0,-200: e5 e6 e7`, as a scroll
+    ///   moves them.
+    ///
+    /// Elements without refs compare by line. Without before, every element
+    /// is new. Over limit lines, new elements keep at least half the room,
+    /// and changed and removed ones a quarter each when they need it.
+    public static func changes(from before: [Entry]?, to after: [Entry], settled: Bool, limit: Int)
+        -> ScreenChanges
+    {
+        let old = before ?? []
+        let oldByRef = Dictionary(old.compactMap { entry in entry.ref.map { ($0, entry) } }) { first, _ in first }
+        let newRefs = Set(after.compactMap(\.ref))
+        var oldLines = old.filter { $0.ref == nil }.map(\.line)
+        var added: [String] = []
+        var changed: [(entry: Entry, changes: [String])] = []
+        var moves: [Offset: [String]] = [:]
+        var moveOrder: [Offset] = []
+        for entry in after {
+            guard let ref = entry.ref else {
+                if let at = oldLines.firstIndex(of: entry.line) {
+                    oldLines.remove(at: at)
+                } else {
+                    added.append(entry.line)
+                }
+                continue
+            }
+            guard let previous = oldByRef[ref] else {
+                added.append(entry.line)
+                continue
+            }
+            let differences = Self.differences(from: previous, to: entry)
+            guard !differences.isEmpty else { continue }
+            if let offset = Self.offset(from: previous, to: entry) {
+                if moves[offset] == nil { moveOrder.append(offset) }
+                moves[offset, default: []].append(ref)
+            }
+            changed.append((entry, differences))
+        }
+        let position = Dictionary(after.enumerated().compactMap { index, entry in entry.ref.map { ($0, index) } }) {
+            first, _ in first
+        }
+        var grouped: Set<String> = []
+        var changedLines: [String] = []
+        for group in Self.mergingRounding(moveOrder.map { ($0, moves[$0]!) }) where group.refs.count >= 3 {
+            let refs = group.refs.sorted { position[$0, default: 0] < position[$1, default: 0] }
+            changedLines.append("moved \(group.offset.x),\(group.offset.y): " + refs.joined(separator: " "))
+            grouped.formUnion(group.refs)
+        }
+        for (entry, differences) in changed where !grouped.contains(entry.ref ?? "") {
+            changedLines.append(entry.identity + ": " + differences.joined(separator: ", "))
+        }
+        let removed =
+            old.filter { entry in entry.ref.map { !newRefs.contains($0) } ?? false }.map(\.identity) + oldLines
+        return limited(added: added, changed: changedLines, removed: removed, settled: settled, limit: limit)
+    }
+
+    /// The attribute changes from before to after, in line order.
+    private static func differences(from before: Entry, to after: Entry) -> [String] {
+        var differences: [String] = []
+        if before.type != after.type { differences.append("type \(before.type)→\(after.type)") }
+        if before.label != after.label { differences.append("label \(quoted(before.label))→\(quoted(after.label))") }
+        if before.identifier != after.identifier {
+            differences.append("#\(before.identifier)→#\(after.identifier)")
+        }
+        if before.value != after.value { differences += valueChanges(from: before.value, to: after.value) }
+        if before.placeholder != after.placeholder {
+            let quote = { (text: String?) in text.map { quoted($0) } ?? "none" }
+            differences.append("placeholder \(quote(before.placeholder))→\(quote(after.placeholder))")
+        }
+        if before.frame != after.frame {
+            differences.append("@\(Entry.text(before.frame))→\(Entry.text(after.frame))")
+        }
+        if before.enabled != after.enabled { differences.append(after.enabled ? "enabled" : "disabled") }
+        if before.selected != after.selected { differences.append("selected \(before.selected)→\(after.selected)") }
+        return differences
+    }
+
+    /// A value change as what differs: each changed key of two JSON objects,
+    /// as `value.selected "false"→"true"`, or else the texts from shortly
+    /// before where they part.
+    private static func valueChanges(from before: String?, to after: String?) -> [String] {
+        func object(_ value: String?) -> [String: Any]? {
+            value.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+        }
+        func text(_ value: Any?) -> String {
+            guard let value,
+                let data = try? JSONSerialization.data(
+                    withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys])
+            else { return "none" }
+            return shortened(String(decoding: data, as: UTF8.self), to: 40)
+        }
+        if let old = object(before), let new = object(after) {
+            return Set(old.keys).union(new.keys).sorted().compactMap { key in
+                text(old[key]) == text(new[key]) ? nil : "value.\(key) \(text(old[key]))→\(text(new[key]))"
+            }
+        }
+        guard let before, let after else {
+            let show = { (value: String?) in value.map { display($0, length: 40) } ?? "none" }
+            return ["value \(show(before))→\(show(after))"]
+        }
+        let skip = max(0, zip(before, after).prefix { $0 == $1 }.count - 10)
+        func tail(_ value: String) -> String {
+            (skip > 0 ? "…" : "") + shortened(String(value.dropFirst(skip)), to: 40)
+        }
+        return ["value \(tail(before))→\(tail(after))"]
+    }
+
+    struct Offset: Hashable {
+        var x, y: Int
+    }
+
+    /// The offset an element moved by, when moving is all it did.
+    private static func offset(from before: Entry, to after: Entry) -> Offset? {
+        var moved = after
+        moved.frame = before.frame
+        guard moved == before, before.frame.width == after.frame.width, before.frame.height == after.frame.height
+        else { return nil }
+        return Offset(x: after.frame.x - before.frame.x, y: after.frame.y - before.frame.y)
+    }
+
+    /// The groups of elements that moved together, largest first claiming
+    /// groups within a point of their offset: frames round to whole points,
+    /// so one scroll moves elements by offsets a point apart.
+    private static func mergingRounding(_ groups: [(offset: Offset, refs: [String])]) -> [(
+        offset: Offset, refs: [String]
+    )] {
+        var merged: [(offset: Offset, refs: [String])] = []
+        for group in groups.sorted(by: { $0.refs.count > $1.refs.count }) {
+            if let at = merged.firstIndex(where: {
+                abs($0.offset.x - group.offset.x) <= 1 && abs($0.offset.y - group.offset.y) <= 1
+            }) {
+                merged[at].refs += group.refs
+            } else {
+                merged.append(group)
+            }
+        }
+        return merged
+    }
+
+    private static func limited(added: [String], changed: [String], removed: [String], settled: Bool, limit: Int)
+        -> ScreenChanges
+    {
+        let total = added.count + changed.count + removed.count
+        guard total > limit else {
+            return ScreenChanges(added: added, changed: changed, removed: removed, settled: settled)
+        }
+        let changedRoom = min(changed.count, limit / 4)
+        let removedRoom = min(removed.count, limit / 4)
+        let keptAdded = Array(added.prefix(limit - changedRoom - removedRoom))
+        let keptChanged = Array(changed.prefix(limit - keptAdded.count - removedRoom))
+        let keptRemoved = Array(removed.prefix(limit - keptAdded.count - keptChanged.count))
+        return ScreenChanges(
+            added: keptAdded, changed: keptChanged, removed: keptRemoved, settled: settled,
+            omitted: total - keptAdded.count - keptChanged.count - keptRemoved.count)
+    }
+
+    private static func visit(
+        _ node: ElementNode, depth: Int, parentLabel: String?, filter: TreeFilter, into entries: inout [Entry]
+    ) {
+        let shows = shows(node, parentLabel: parentLabel, filter: filter)
+        if shows { entries.append(entry(node, depth: depth)) }
+        guard node.type != "keyboard" else { return }
+        for child in node.children ?? [] {
+            visit(
+                child, depth: shows ? depth + 1 : depth, parentLabel: shows ? node.label : parentLabel, filter: filter,
+                into: &entries)
+        }
+    }
+
+    private static func shows(_ node: ElementNode, parentLabel: String?, filter: TreeFilter) -> Bool {
+        guard node.frame.width > 0, node.frame.height > 0 else { return false }
+        let interactive = interactiveTypes.contains(node.type)
+        if filter.interactiveOnly { return interactive }
+        let repeatsParent =
+            node.identifier.isEmpty && !node.label.isEmpty && node.label == parentLabel
+            && (node.type == "staticText" || node.type == "image")
+        if repeatsParent { return false }
+        return interactive || node.type == "application" || !node.identifier.isEmpty || !label(node).isEmpty
+            || !(node.value ?? "").isEmpty || !(node.placeholder ?? "").isEmpty
+    }
+
+    static func entry(_ node: ElementNode, depth: Int) -> Entry {
+        let label = label(node)
+        var value: String?
+        if let raw = node.value, !raw.isEmpty, raw != label { value = json(raw) ?? quoted(raw, shortening: false) }
+        var placeholder: String?
+        if (node.value ?? "").isEmpty, let text = node.placeholder, !text.isEmpty { placeholder = text }
+        let frame = node.frame
+        return Entry(
+            ref: node.ref, depth: depth, type: node.type, label: label, identifier: node.identifier, value: value,
+            placeholder: placeholder,
+            frame: Entry.Box(
+                x: number(frame.x), y: number(frame.y), width: number(frame.width), height: number(frame.height)),
+            enabled: node.enabled, selected: node.selected)
+    }
+
+    private static func label(_ node: ElementNode) -> String { node.label.isEmpty ? node.title : node.label }
+
+    private static func quoted(_ text: String, shortening: Bool = true) -> String {
+        let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"" + (shortening ? shortened(flat) : flat) + "\""
+    }
+
+    /// text as compact JSON with sorted keys, when it holds a JSON object.
+    private static func json(_ text: String) -> String? {
+        guard text.first == "{", let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+            object is [String: Any],
+            let data = try? JSONSerialization.data(
+                withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A value shortened to length, keeping the quotes of a text value.
+    private static func display(_ value: String, length: Int = longestText) -> String {
+        guard value.count > length, value.first == "\"", value.last == "\"" else { return shortened(value, to: length) }
+        return "\"" + shortened(String(value.dropFirst().dropLast()), to: length - 2) + "\""
+    }
+
+    private static func shortened(_ text: String, to length: Int = longestText) -> String {
+        text.count > length ? text.prefix(length - 1) + "…" : text
+    }
+
+    private static func number(_ value: Double) -> Int { Int(value.rounded()) }
+}

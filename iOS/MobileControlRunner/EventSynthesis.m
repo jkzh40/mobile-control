@@ -38,18 +38,33 @@ static BOOL MCFail(NSError **error, NSString *message) {
 
 @implementation MCEventSynthesis
 
++ (nullable NSNumber *)interfaceOrientationOfApplication:(XCUIApplication *)application error:(NSError **)error {
+    SEL orientationSelector = NSSelectorFromString(@"interfaceOrientation");
+    if (![application respondsToSelector:orientationSelector]) {
+        MCFail(error, @"this Xcode's XCUIAutomation lacks -[XCUIApplication interfaceOrientation]");
+        return nil;
+    }
+    return @(((NSInteger(*)(id, SEL))objc_msgSend)(application, orientationSelector));
+}
+
++ (nullable NSNumber *)processIdentifierOfApplication:(XCUIApplication *)application error:(NSError **)error {
+    SEL selector = NSSelectorFromString(@"processID");
+    if (![application respondsToSelector:selector]) {
+        MCFail(error, @"this Xcode's XCUIAutomation lacks -[XCUIApplication processID]");
+        return nil;
+    }
+    return @(((int (*)(id, SEL))objc_msgSend)(application, selector));
+}
+
 + (BOOL)synthesizeTouchPaths:(NSArray<NSArray<MCTouchSample *> *> *)paths
                         name:(NSString *)name
-                 application:(XCUIApplication *)application
+        interfaceOrientation:(NSInteger)orientation
                        error:(NSError **)error {
     Class pathClass = NSClassFromString(@"XCPointerEventPath");
     Class recordClass = NSClassFromString(@"XCSynthesizedEventRecord");
-    SEL orientationSelector = NSSelectorFromString(@"interfaceOrientation");
-    if (!pathClass || !recordClass || ![application respondsToSelector:orientationSelector]) {
-        return MCFail(error, @"this Xcode's XCUIAutomation lacks XCPointerEventPath, XCSynthesizedEventRecord or "
-                             @"-[XCUIApplication interfaceOrientation]");
+    if (!pathClass || !recordClass) {
+        return MCFail(error, @"this Xcode's XCUIAutomation lacks XCPointerEventPath or XCSynthesizedEventRecord");
     }
-    NSInteger orientation = ((NSInteger(*)(id, SEL))objc_msgSend)(application, orientationSelector);
     id<MCSynthesizedEventRecord> record = [(id<MCSynthesizedEventRecord>)[recordClass alloc] initWithName:name
                                                                                    interfaceOrientation:orientation];
     for (NSArray<MCTouchSample *> *samples in paths) {

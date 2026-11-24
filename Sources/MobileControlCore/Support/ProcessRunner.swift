@@ -52,13 +52,17 @@ enum ProcessRunner {
     }
 
     /// Starts command in a session of its own, so it outlives this process
-    /// and the terminal's hangup. Its output goes to log. Returns its pid.
-    static func spawnDetached(_ command: [String], currentDirectory: URL, log: URL) throws -> pid_t {
+    /// and the terminal's hangup. Its pid leads the session's process group.
+    /// Its output goes to log, after what log holds when append is set.
+    static func spawnDetached(
+        _ command: [String], currentDirectory: URL, log: URL, append: Bool = false
+    ) throws -> pid_t {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, log.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        posix_spawn_file_actions_addopen(
+            &actions, 1, log.path, O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0o644)
         posix_spawn_file_actions_adddup2(&actions, 1, 2)
         posix_spawn_file_actions_addchdir_np(&actions, currentDirectory.path)
 
