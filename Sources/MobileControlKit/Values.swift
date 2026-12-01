@@ -161,7 +161,13 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         self.ref = ref
     }
 
+    /// Whether the selector says which element: a ref, a type other than
+    /// any, an identifier, a label or a value. One without matches the app's
+    /// first element.
+    public var namesAnElement: Bool { ref != nil || type != .any || identifier != nil || label != nil || value != nil }
+
     public init(from decoder: any Decoder) throws {
+        try decoder.rejectUnknownKeys(Set(CodingKeys.allCases.map(\.rawValue)), in: "a selector")
         let container = try decoder.container(keyedBy: CodingKeys.self)
         type = try container.decodeIfPresent(ElementTypeName.self, forKey: .type) ?? .any
         identifier = try container.decodeIfPresent(String.self, forKey: .identifier)
@@ -179,7 +185,15 @@ public struct ElementSelector: Codable, Sendable, Equatable {
             throw DecodingError.dataCorruptedError(
                 forKey: .ref, in: container, debugDescription: "a ref excludes the other selector fields")
         }
+        guard namesAnElement else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "a selector needs a ref, a type, an identifier, a label or a value"))
+        }
     }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case type, identifier, label, value, index, ref }
 
     public var description: String {
         if let ref { return "ref=\(ref)" }

@@ -6,7 +6,7 @@ final class PlanTests: XCTestCase {
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
-            {"version": 4, "bundleIdentifier": "com.example.app", "initialState": "launch",
+            {"version": 5, "bundleIdentifier": "com.example.app", "initialState": "launch",
              "launchArguments": ["-flag"], "waitsForIdle": false, "reportsChanges": true,
              "commands": [
                {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 7},
@@ -115,6 +115,36 @@ final class PlanTests: XCTestCase {
         XCTAssertThrowsError(
             try JSONDecoder().decode(
                 Plan.self, from: Data(#"{"version": 2, "bundleIdentifier": "a", "commands": []}"#.utf8)))
+    }
+
+    /// A misspelled key would otherwise fall back to a default: a tap on the
+    /// app's first element, or an app left running instead of launched.
+    func testAMisspelledKeyFailsAtEachLevel() {
+        let plan = #"{"version": 5, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
+        let step = #"{"action": "tap", "selector": {"identifier": "x"}, "timout": 30}"#
+        let selector = #"{"action": "tap", "selector": {"identifer": "x"}}"#
+        let foreign = #"{"action": "screenshot", "selector": {"identifier": "x"}}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(plan.utf8)))
+        for json in [step, selector, foreign] {
+            XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)), json)
+        }
+    }
+
+    func testASelectorThatNamesNoElementFailsToDecode() {
+        for selector in ["{}", #"{"type": "any", "index": 2}"#] {
+            let json = #"{"action": "tap", "selector": "# + selector + "}"
+            XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)), selector)
+        }
+    }
+
+    func testTwoStepsWithOneIdFailToDecode() {
+        for (initialState, ids) in [("activate", ["x", "x"]), ("launch", ["launch"])] {
+            let commands = ids.map { #"{"id": "\#($0)", "action": "screenshot"}"# }.joined(separator: ",")
+            let json = #"""
+                {"version": 5, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
+                """#
+            XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8)), json)
+        }
     }
 
     func testLineFramingKeepsAPartialLineForLater() throws {

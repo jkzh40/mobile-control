@@ -203,10 +203,35 @@ extension Command: Codable {
         case button, url, appearance, surface
     }
 
+    /// The keys each action reads besides `action`. A step's object holds
+    /// these and no others.
+    static let fields: [String: Set<Key>] = [
+        "launch": [.bundleIdentifier, .arguments, .environment], "activate": [.bundleIdentifier],
+        "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
+        "waitGone": [.selector, .timeout], "exists": [.selector], "tap": [.selector, .timeout],
+        "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
+        "type": [.selector, .timeout, .text], "key": [.key], "swipe": [.direction, .selector],
+        "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
+        "drag": [.x, .y, .endX, .endY, .space, .pressSeconds, .velocity, .holdSeconds],
+        "gesture": [.touches, .space], "pause": [.seconds], "waitStable": [.quiet, .timeout],
+        "orientation": [.orientation], "location": [.latitude, .longitude],
+        "locationRoute": [.waypoints, .speed, .interval, .distance], "clearLocation": [], "button": [.button],
+        "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
+        "describe": [], "tree": [.maxDepth], "audit": [],
+    ]
+
+    public init(from decoder: any Decoder) throws { try self.init(from: decoder, alongside: []) }
+
+    /// Decodes the command from an object that may also hold the keys in
+    /// alongside, such as a step's id.
     // swiftlint:disable:next cyclomatic_complexity - one case per action
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder, alongside: Set<String>) throws {
         let c = try decoder.container(keyedBy: Key.self)
         let action = try c.decode(String.self, forKey: .action)
+        guard let fields = Self.fields[action] else {
+            throw DecodingError.dataCorruptedError(forKey: .action, in: c, debugDescription: "unknown action \(action)")
+        }
+        try decoder.rejectUnknownKeys(Set(fields.map(\.rawValue) + [Key.action.rawValue]).union(alongside), in: action)
         func query() throws -> ElementQuery {
             ElementQuery(
                 try c.decode(ElementSelector.self, forKey: .selector),
@@ -244,6 +269,10 @@ extension Command: Codable {
         case "doubleTap": self = .doubleTap(try query())
         case "press": self = .press(try query(), seconds: try seconds(.seconds, default: 1))
         case "type":
+            if !c.contains(.selector), c.contains(.timeout) {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .timeout, in: c, debugDescription: "a type step without a selector has no timeout")
+            }
             self = .type(
                 c.contains(.selector) ? try query() : nil, text: try c.decode(String.self, forKey: .text))
         case "key": self = .key(try c.decode(KeyName.self, forKey: .key))
@@ -274,6 +303,10 @@ extension Command: Codable {
         case "orientation": self = .orientation(try c.decode(DeviceOrientation.self, forKey: .orientation))
         case "location": self = .location(try Coordinate(from: decoder))
         case "locationRoute":
+            if c.contains(.distance), c.contains(.interval) {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .distance, in: c, debugDescription: "a route updates by interval or by distance, not both")
+            }
             let updates: LocationRoute.Updates =
                 try c.decodeIfPresent(Double.self, forKey: .distance).map { .distance($0) }
                 ?? .interval(try c.decodeIfPresent(Double.self, forKey: .interval) ?? 1)
@@ -301,8 +334,7 @@ extension Command: Codable {
         case "describe": self = .describe
         case "tree": self = .tree(maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth))
         case "audit": self = .audit
-        default:
-            throw DecodingError.dataCorruptedError(forKey: .action, in: c, debugDescription: "unknown action \(action)")
+        default: preconditionFailure("Command.fields lists \(action), which has no case")
         }
     }
 

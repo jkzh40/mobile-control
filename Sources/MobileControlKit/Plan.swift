@@ -13,14 +13,14 @@ public struct Step: Codable, Sendable, Equatable {
         self.reportsChanges = reportsChanges
     }
 
-    enum Key: String, CodingKey { case id, reportsChanges }
+    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges }
 
     /// The step's keys are the command's, plus `id` and `reportsChanges`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decodeIfPresent(String.self, forKey: .id)
         reportsChanges = try container.decodeIfPresent(Bool.self, forKey: .reportsChanges)
-        command = try Command(from: decoder)
+        command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -43,7 +43,7 @@ public enum InitialState: String, Codable, Sendable {
 
 /// A JSON automation plan: the app, how it starts, and the commands to run.
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 4
+    public static let version = 5
 
     public var bundleIdentifier: String
     public var initialState: InitialState
@@ -70,13 +70,14 @@ public struct Plan: Codable, Sendable, Equatable {
         self.commands = commands
     }
 
-    enum Key: String, CodingKey {
+    enum Key: String, CodingKey, CaseIterable {
         case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
         case reportsChanges, commands
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
+        try decoder.rejectUnknownKeys(Set(Key.allCases.map(\.rawValue)), in: "the plan")
         let version = try c.decode(Int.self, forKey: .version)
         guard version == Self.version else {
             throw DecodingError.dataCorruptedError(
@@ -89,6 +90,20 @@ public struct Plan: Codable, Sendable, Equatable {
         waitsForIdle = try c.decodeIfPresent(Bool.self, forKey: .waitsForIdle) ?? true
         reportsChanges = try c.decodeIfPresent(Bool.self, forKey: .reportsChanges) ?? false
         commands = try c.decode([Step].self, forKey: .commands)
+        do {
+            try checkIds()
+        } catch let error as CommandError {
+            throw DecodingError.dataCorruptedError(forKey: .commands, in: c, debugDescription: error.message)
+        }
+    }
+
+    /// Throws when two steps the plan plays share an id, its own or one of
+    /// the prologue's: results, files and the journal are named by it.
+    public func checkIds() throws {
+        var seen = Set<String>()
+        for case let id? in steps.map(\.id) where !seen.insert(id).inserted {
+            throw CommandError("two steps have the id \(id)")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {

@@ -140,20 +140,28 @@ struct SelectorOptions: ParsableArguments {
         if ref != nil, identifier != nil || label != nil || value != nil || index != nil || elementType != "any" {
             throw ValidationError("--ref excludes --id, --label, --value, --type and --index")
         }
+        if index != nil, !selector.namesAnElement {
+            throw ValidationError("--index picks among the matches of --type, --id, --label or --value")
+        }
     }
 
     /// Nil when no option names an element.
-    var optionalQuery: ElementQuery? {
-        ref == nil && identifier == nil && label == nil && value == nil && index == nil && elementType == "any"
-            ? nil : query
+    var optionalQuery: ElementQuery? { selector.namesAnElement ? ElementQuery(selector, timeout: timeout) : nil }
+
+    /// The element the options name. Throws when they name none, which
+    /// would match the app's first element.
+    func query() throws -> ElementQuery {
+        guard let query = optionalQuery else {
+            throw ValidationError("name an element with --ref, --type, --id, --label or --value")
+        }
+        return query
     }
 
-    var query: ElementQuery {
-        if let ref { return ElementQuery(ElementSelector(ref: ref), timeout: timeout) }
-        return ElementQuery(
-            ElementSelector(
-                type: ElementTypeName(loosely: elementType) ?? .any, identifier: identifier, label: label, value: value,
-                index: index), timeout: timeout)
+    private var selector: ElementSelector {
+        if let ref { return ElementSelector(ref: ref) }
+        return ElementSelector(
+            type: ElementTypeName(loosely: elementType) ?? .any, identifier: identifier, label: label, value: value,
+            index: index)
     }
 }
 

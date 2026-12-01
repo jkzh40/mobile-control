@@ -103,7 +103,7 @@ struct TapCommand: ParsableCommand {
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.tap(selection.query))) }
+    func run() throws { try execution.run(target.steps(.tap(try selection.query()))) }
 }
 
 struct TapAtCommand: ParsableCommand {
@@ -257,7 +257,9 @@ struct WaitCommand: ParsableCommand {
 
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(gone ? .waitGone(selection.query) : .wait(selection.query))) }
+    func run() throws {
+        try execution.run(target.steps(gone ? .waitGone(try selection.query()) : .wait(try selection.query())))
+    }
 }
 
 struct ExistsCommand: ParsableCommand {
@@ -268,7 +270,7 @@ struct ExistsCommand: ParsableCommand {
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.exists(selection.query.selector))) }
+    func run() throws { try execution.run(target.steps(.exists(try selection.query().selector))) }
 }
 
 struct PressCommand: ParsableCommand {
@@ -282,5 +284,5 @@ struct PressCommand: ParsableCommand {
 
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.press(selection.query, seconds: seconds))) }
+    func run() throws { try execution.run(target.steps(.press(try selection.query(), seconds: seconds))) }
 }

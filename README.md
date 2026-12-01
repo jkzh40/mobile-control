@@ -322,7 +322,7 @@ fails. The report lists every step played, the failed one with its error.
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -344,7 +344,12 @@ fails. The report lists every step played, the failed one with its error.
 - `reportsChanges: true` makes each step that acts on the app report its
   `changes`. A step's own `reportsChanges` overrides it.
 - A step's `id` names its result and files. A step without one gets its
-  position and action, for example `3-tap`.
+  position and action, for example `3-tap`. Two steps with one id, or a step
+  with the id of a step the plan starts with (`launch`, `activate`, `target`),
+  fail the plan before it runs.
+- A key that the plan, the step's action or the selector does not take fails
+  the plan before it runs, so a misspelled key does not fall back to a
+  default.
 
 | Action | Fields | Does |
 | --- | --- | --- |
@@ -377,7 +382,8 @@ fails. The report lists every step played, the failed one with its error.
 | `appearance` | `appearance` | Switch the system to light or dark |
 
 A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
-"index"}`, each optional. `type` is an XCUIElement type name such as
+"index"}`, each optional, with at least a type other than `any`, an identifier,
+a label or a value. `type` is an XCUIElement type name such as
 `button`, `staticText` or `textField`. Prefer a ref from a fresh tree, then an
 identifier, then a label. `space` is `points` (the default), `normalized` (0
 to 1 across the app) or `pixels` (of a full-screen screenshot, upright). Points

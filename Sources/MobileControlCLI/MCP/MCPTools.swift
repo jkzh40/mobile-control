@@ -287,6 +287,7 @@ final class MCPTools {
                     waitsForIdle: arguments["waitsForIdle"] != .bool(false),
                     reportsChanges: arguments["reportsChanges"] != .bool(false),
                     commands: try (arguments["steps"] ?? .array([])).decode([Step].self))
+                try plan.checkIds()
                 return try run(plan.steps, arguments, treeAsText: arguments["treeFormat"]?.string != "json")
             case "screenshot":
                 return try screenshot(arguments)
