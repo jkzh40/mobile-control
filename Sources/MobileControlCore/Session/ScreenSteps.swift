@@ -13,7 +13,6 @@ struct ScreenSteps {
     let file: (_ suffix: String) -> URL
     /// Plays a step in the runner: a screenshot, or the action at a match.
     let runner: (Step) throws -> StepResult
-    /// Whether the action at a match reports its changes.
     var reportsChanges: Bool?
 
     /// The step's output, and the reason it failed when it did.

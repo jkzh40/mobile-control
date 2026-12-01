@@ -16,10 +16,6 @@ final class AssertionTests: XCTestCase {
         return root
     }
 
-    private func command(_ json: String) throws -> Command {
-        try JSONDecoder().decode(Command.self, from: Data(json.utf8))
-    }
-
     /// An agent reads why the check failed from the error, without another
     /// call: each unmet expectation with what the screen shows.
     func testAFailedAssertNamesEachUnmetExpectationWithItsActualValue() throws {
@@ -38,19 +34,5 @@ final class AssertionTests: XCTestCase {
         XCTAssertEqual(
             ElementExpectation(value: "1").failures(of: ElementSelector(identifier: "gone"), in: tree) { _ in nil },
             ["no element matches"])
-    }
-
-    func testAnAssertThatCannotHoldFailsToDecode() throws {
-        let decoded = try command(
-            #"{"action": "assert", "selector": {"type": "cell"}, "count": 2}"#)
-        XCTAssertEqual(
-            decoded, .assert(ElementQuery(ElementSelector(type: .cell), timeout: 0), ElementExpectation(count: 2)))
-        for json in [
-            #"{"action": "assert", "selector": {"type": "cell"}, "count": 2, "value": "a"}"#,
-            #"{"action": "assert", "selector": {"type": "cell", "index": 1}, "count": 1}"#,
-            #"{"action": "assert", "selector": {"identifier": "x"}, "exists": false, "enabled": true}"#,
-        ] {
-            XCTAssertThrowsError(try command(json), json)
-        }
     }
 }

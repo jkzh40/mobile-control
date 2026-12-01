@@ -92,7 +92,6 @@ public struct ScreenTarget: Sendable, Equatable {
         try region.map(ScreenComparison.validate)
     }
 
-    /// The find that looks for the target.
     public var search: ScreenSearch {
         var search = ScreenSearch(text: text, reference: image)
         search.region = region

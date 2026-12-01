@@ -382,7 +382,6 @@ public struct FailureDetails: Codable, Sendable, Equatable {
     /// The most tree lines a failure reports. An agent that needs more
     /// calls tree.
     public static let treeLines = 60
-    /// The most elements reported as close to the selector.
     public static let nearbyLimit = 5
 
     public var tree: String?

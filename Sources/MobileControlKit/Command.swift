@@ -190,7 +190,6 @@ public enum Command: Sendable, Equatable {
         }
     }
 
-    /// Whether the command takes a screen selector.
     var takesScreenSelector: Bool {
         switch self {
         case .tap, .doubleTap, .press, .wait, .waitGone, .exists: true
