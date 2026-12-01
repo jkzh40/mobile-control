@@ -65,22 +65,19 @@ final class MobileVisionTests: XCTestCase {
         XCTAssertEqual(glyphContour.intersectionOverArea(of: textLine), 0.04)
     }
 
-    func testFindRanksTextMatchesWithoutReprocessingImage() throws {
-        let image = MobileVisionImage(path: "/tmp/screen.png", width: 1200, height: 2600)
-        let result = MobileVisionResult(
-            image: image,
-            elements: [
-                element(id: "text-1", label: "General", y: 100),
-                element(id: "text-2", label: "General Settings", y: 200),
-                element(id: "text-3", label: "Privacy", y: 300),
-            ])
+    func testFindRanksTextMatches() {
+        let elements = [
+            element(id: "text-1", label: "General", y: 100),
+            element(id: "text-2", label: "General Settings", y: 200),
+            element(id: "text-3", label: "Privacy", y: 300),
+        ]
 
-        let found = try MobileVisionAnalyzer().find(
-            query: "General", in: result, screenshotAt: URL(fileURLWithPath: image.path), limit: 2)
+        let found = MobileVisionAnalyzer.ranked(
+            MobileVisionAnalyzer.textMatches("General", in: elements, minimumScore: 0.45), limit: 2)
 
-        XCTAssertEqual(found.matches.map(\.element.id), ["text-1", "text-2"])
-        XCTAssertEqual(found.matches.map(\.rank), [1, 2])
-        XCTAssertEqual(found.matches.first?.score, 1)
+        XCTAssertEqual(found.map(\.element.id), ["text-1", "text-2"])
+        XCTAssertEqual(found.map(\.rank), [1, 2])
+        XCTAssertEqual(found.first?.score, 1)
     }
 
     private func element(id: String, label: String, y: Double) -> MobileVisionElement {

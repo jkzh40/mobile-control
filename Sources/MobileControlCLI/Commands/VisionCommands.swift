@@ -1,4 +1,5 @@
 import ArgumentParser
+import CoreGraphics
 import Foundation
 import MobileControlCore
 import MobileControlKit
@@ -43,9 +44,9 @@ struct VisionOptions: ParsableArguments {
                 detectsBarcodes: barcodes, detectsObjects: objects))
     }
 
-    func writeOverlay(_ screen: URL, _ boxes: [VisionOverlay.Box]) throws {
+    func writeOverlay(_ screen: CGImage, _ boxes: [VisionOverlay.Box]) throws {
         guard let overlay else { return }
-        try VisionOverlay.png(try ScreenImage.upright(at: screen), boxes: boxes).write(to: absolute(overlay))
+        try VisionOverlay.png(screen, boxes: boxes).write(to: absolute(overlay))
     }
 }
 
@@ -91,8 +92,9 @@ struct SeeCommand: ParsableCommand {
 
     func run() throws {
         let screen = try capture(target, execution).file
-        let result = try vision.analyzer.analyze(imageAt: screen)
-        try vision.writeOverlay(screen, VisionOverlay.boxes(result))
+        let image = try ScreenImage.upright(at: screen)
+        let result = try vision.analyzer.analyze(image, path: screen.path)
+        try vision.writeOverlay(image, VisionOverlay.boxes(result))
         try printJSON(result)
     }
 }
@@ -143,14 +145,16 @@ struct FindCommand: ParsableCommand {
 
     func run() throws {
         let (screen, scale) = try capture(target, execution)
+        let image = try ScreenImage.upright(at: screen)
         let result = try vision.analyzer.find(
-            query: text, referenceImageAt: reference.map(absolute), screenshotAt: screen,
-            minimumTextScore: minimumScore,
+            query: text,
+            reference: try reference.map { (absolute($0).path, try ScreenImage.upright(at: absolute($0))) },
+            in: image, path: screen.path, minimumTextScore: minimumScore,
             templates: TemplateMatchConfiguration(
                 minimumScale: scaleMin, maximumScale: scaleMax, minimumScore: minimumTemplateScore, limit: limit,
                 region: region.pixels(scale: scale)),
             limit: limit)
-        try vision.writeOverlay(screen, VisionOverlay.boxes(result))
+        try vision.writeOverlay(image, VisionOverlay.boxes(result))
         try printJSON(result)
     }
 }

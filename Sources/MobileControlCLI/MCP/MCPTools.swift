@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MobileControlCore
 import MobileControlKit
@@ -309,18 +310,20 @@ final class MCPTools {
                         detectsIcons: arguments["icons"] == .bool(true),
                         detectsBarcodes: arguments["barcodes"] == .bool(true),
                         detectsObjects: arguments["objects"] == .bool(true)))
-                let result = try analyzer.analyze(imageAt: screen)
-                return try withOverlay(.json(result), arguments, screen, VisionOverlay.boxes(result))
+                let image = try ScreenImage.upright(at: screen)
+                let result = try analyzer.analyze(image, path: screen.path)
+                return try withOverlay(.json(result), arguments, image, VisionOverlay.boxes(result))
             case "find":
                 let (screen, scale) = try screenshotFile(arguments)
                 let region = try arguments["region"]?.decode(Frame.self)
+                let image = try ScreenImage.upright(at: screen)
                 let result = try MobileVisionAnalyzer().find(
                     query: arguments["text"]?.string,
-                    referenceImageAt: arguments["reference"]?.string.map { URL(fileURLWithPath: $0) },
-                    screenshotAt: screen,
-                    templates: TemplateMatchConfiguration(
-                        region: region?.scaled(by: scale)))
-                return try withOverlay(.json(result), arguments, screen, VisionOverlay.boxes(result))
+                    reference: try arguments["reference"]?.string.map {
+                        ($0, try ScreenImage.upright(at: URL(fileURLWithPath: $0)))
+                    }, in: image, path: screen.path, minimumTextScore: 0.45,
+                    templates: TemplateMatchConfiguration(region: region?.scaled(by: scale)), limit: 10)
+                return try withOverlay(.json(result), arguments, image, VisionOverlay.boxes(result))
             case "wait_for_screen":
                 return try waitForScreen(arguments)
             case "compare":
@@ -478,11 +481,11 @@ final class MCPTools {
 
     /// result, with the screenshot and boxes after it as a JPEG when asked.
     private func withOverlay(
-        _ result: ToolResult, _ arguments: JSONValue, _ screen: URL, _ boxes: [VisionOverlay.Box]
+        _ result: ToolResult, _ arguments: JSONValue, _ screen: CGImage, _ boxes: [VisionOverlay.Box]
     ) throws -> ToolResult {
         guard arguments["overlay"] == .bool(true) else { return result }
         var result = result
-        let png = try VisionOverlay.png(try ScreenImage.upright(at: screen), boxes: boxes)
+        let png = try VisionOverlay.png(screen, boxes: boxes)
         result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
         return result
     }

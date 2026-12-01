@@ -61,7 +61,11 @@ public struct MobileVisionAnalyzer {
     public init(configuration: MobileVisionConfiguration = .init()) { self.configuration = configuration }
 
     public func analyze(imageAt url: URL) throws -> MobileVisionResult {
-        let image = try loadImage(at: url)
+        try analyze(ScreenImage.upright(at: url), path: url.path)
+    }
+
+    /// image upright, as ScreenImage decodes it. path names it in the result.
+    public func analyze(_ image: CGImage, path: String) throws -> MobileVisionResult {
         let imageWidth = image.width
         let imageHeight = image.height
 
@@ -148,36 +152,30 @@ public struct MobileVisionAnalyzer {
 
         let elements = finalize(rawElements, imageWidth: imageWidth, imageHeight: imageHeight)
         return MobileVisionResult(
-            image: MobileVisionImage(path: url.path, width: imageWidth, height: imageHeight), elements: elements)
+            image: MobileVisionImage(path: path, width: imageWidth, height: imageHeight), elements: elements)
     }
 
     /// Text by fuzzy match to the analysis's labels, and a reference image by
     /// template matching anywhere on the screenshot. Both rank together. A
-    /// search without a query needs no analysis.
+    /// search without a query needs no analysis. path names the screenshot
+    /// and reference.path the reference in the result.
     public func find(
-        query: String? = nil, referenceImageAt referenceURL: URL? = nil, in analysis: MobileVisionResult? = nil,
-        screenshotAt screenshotURL: URL, minimumTextScore: Double = 0.45,
-        templates: TemplateMatchConfiguration = .init(), limit: Int = 10
+        query: String?, reference: (path: String, image: CGImage)?, in screenshot: CGImage, path: String,
+        minimumTextScore: Double, templates: TemplateMatchConfiguration, limit: Int
     ) throws -> MobileVisionFindResult {
         var candidates: [MobileVisionMatch] = []
         let hasQuery = query.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
-        let result = try analysis ?? (hasQuery ? analyze(imageAt: screenshotURL) : nil)
-        var image = result?.image
-        if let query, hasQuery, let result {
-            for element in result.elements {
-                guard let label = element.label else { continue }
-                let score = MobileVisionTextMatcher.score(query: query, candidate: label)
-                guard score >= minimumTextScore else { continue }
-                candidates.append(MobileVisionMatch(rank: 0, score: score, reason: "text", element: element))
-            }
+        guard hasQuery || reference != nil else {
+            throw MobileVisionError.invalid("find needs a query or a reference image")
+        }
+        let size = MobileVisionImage(path: path, width: screenshot.width, height: screenshot.height)
+        if let query, hasQuery {
+            candidates += Self.textMatches(
+                query, in: try analyze(screenshot, path: path).elements, minimumScore: minimumTextScore)
         }
 
-        if let referenceURL {
-            let screenshot = try loadImage(at: screenshotURL)
-            let reference = try loadImage(at: referenceURL)
-            let size = MobileVisionImage(path: screenshotURL.path, width: screenshot.width, height: screenshot.height)
-            image = image ?? size
-            let matches = try TemplateMatcher(configuration: templates).find(reference, in: screenshot)
+        if let reference {
+            let matches = try TemplateMatcher(configuration: templates).find(reference.image, in: screenshot)
             for (index, match) in matches.enumerated() {
                 let element = MobileVisionElement(
                     id: "reference-\(index + 1)", kind: .reference, label: nil, confidence: match.score,
@@ -190,13 +188,29 @@ public struct MobileVisionAnalyzer {
             }
         }
 
-        let matches = candidates.sorted { $0.score > $1.score }.prefix(max(0, limit)).enumerated().map { index, match in
+        return MobileVisionFindResult(
+            image: size, query: query, referenceImage: reference?.path,
+            matches: Self.ranked(candidates, limit: limit))
+    }
+
+    static func textMatches(_ query: String, in elements: [MobileVisionElement], minimumScore: Double)
+        -> [MobileVisionMatch]
+    {
+        elements.compactMap { element in
+            guard let label = element.label else { return nil }
+            let score = MobileVisionTextMatcher.score(query: query, candidate: label)
+            guard score >= minimumScore else { return nil }
+            return MobileVisionMatch(rank: 0, score: score, reason: "text", element: element)
+        }
+    }
+
+    /// The best limit candidates, best first, ranked from 1.
+    static func ranked(_ candidates: [MobileVisionMatch], limit: Int) -> [MobileVisionMatch] {
+        candidates.sorted { $0.score > $1.score }.prefix(max(0, limit)).enumerated().map { index, match in
             MobileVisionMatch(
                 rank: index + 1, score: match.score, reason: match.reason, element: match.element,
                 template: match.template)
         }
-        guard let image else { throw MobileVisionError.invalid("find needs a query or a reference image") }
-        return MobileVisionFindResult(image: image, query: query, referenceImage: referenceURL?.path, matches: matches)
     }
 
     private func controlElements(
@@ -290,8 +304,6 @@ public struct MobileVisionAnalyzer {
             x: normalized.minX * Double(imageWidth), y: (1 - normalized.maxY) * Double(imageHeight),
             width: normalized.width * Double(imageWidth), height: normalized.height * Double(imageHeight))
     }
-
-    private func loadImage(at url: URL) throws -> CGImage { try ScreenImage.upright(at: url) }
 
 }
 
