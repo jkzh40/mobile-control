@@ -135,6 +135,7 @@ enum DeviceLog {
         try ProcessRunner.run(
             [
                 "xcrun", "devicectl", "device", "info", "apps", "--device", device, "--bundle-id", bundleIdentifier,
+                "--include-all-apps",
                 "--json-output", output.path, "--quiet",
             ], capture: true)
         struct Apps: Decodable {

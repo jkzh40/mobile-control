@@ -31,6 +31,31 @@ public enum InstalledApps {
         return try listDeviceApps(on: device)
     }
 
+    /// Whether the device has the app, system apps included. A simulator
+    /// must be booted.
+    public static func contains(_ bundleIdentifier: String, on device: DiscoveredDevice) throws -> Bool {
+        if device.kind == .simulator {
+            let result = try ProcessRunner.run(
+                ["xcrun", "simctl", "appinfo", device.identifier, bundleIdentifier], capture: true, check: false)
+            if result.status == 0 { return true }
+            // simctl's exit status for an identifier with no app: ESRCH.
+            if result.status == ESRCH { return false }
+            throw MobileControlError.message(
+                "simctl appinfo failed (\(result.status)): \(result.standardError.prefix(300))")
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(
+            path: "mobile-control-app-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = directory.appending(path: "apps.json")
+        try ProcessRunner.run(
+            [
+                "xcrun", "devicectl", "device", "info", "apps", "--device", device.identifier,
+                "--bundle-id", bundleIdentifier, "--include-all-apps", "--json-output", output.path, "--quiet",
+            ], capture: true)
+        return try !decodeDeviceApps(Data(contentsOf: output)).isEmpty
+    }
+
     private static func listDeviceApps(
         on device: String
     ) throws -> [InstalledApp] {

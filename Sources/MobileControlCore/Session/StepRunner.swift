@@ -25,8 +25,15 @@ public struct StepRunner: Sendable {
         var results: [StepResult] = []
         for (index, step) in steps.enumerated() {
             app = step.command.bundleIdentifier ?? app
-            if let app { Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) } }
-            var result = step.command.runsOnHost ? Self.host(step, on: session.device) : try runner(step)
+            var result: StepResult
+            if let missing = try Self.missingApp(step, session: &session) {
+                result = missing
+            } else {
+                if let app {
+                    Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
+                }
+                result = step.command.runsOnHost ? Self.host(step, on: session.device) : try runner(step)
+            }
             if case .artifact(let artifact) = result.output, let data = artifact.data {
                 let name = String(format: "%02d-%@.%@", index + 1, Self.fileName(result.id), artifact.fileExtension)
                 let file = artifacts.appending(path: name)
@@ -55,6 +62,26 @@ public struct StepRunner: Sendable {
             throw MobileControlError.message("the runner answered \(response) to a step")
         }
         return result
+    }
+
+    /// The failed result of a launch or activate of an app the device does
+    /// not have. XCTest would otherwise wait out four 60 s timeouts in the
+    /// runner, which answers nothing meanwhile.
+    private static func missingApp(_ step: Step, session: inout SessionRecord) throws -> StepResult? {
+        let app: String
+        switch step.command {
+        case .launch(let launch): app = launch.bundleIdentifier
+        case .activate(let bundleIdentifier): app = bundleIdentifier
+        default: return nil
+        }
+        if session.installedApps.contains(app) { return nil }
+        if try InstalledApps.contains(app, on: session.device) {
+            session.installedApps.append(app)
+            return nil
+        }
+        return StepResult(
+            id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+            error: "\(app) is not installed on \(session.device.name); list its apps with apps", output: nil)
     }
 
     /// Performs a step that runs on the Mac.
