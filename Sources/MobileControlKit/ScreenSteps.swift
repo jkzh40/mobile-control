@@ -165,21 +165,23 @@ extension Plan {
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path
         }
-        var plan = self
-        for index in plan.commands.indices {
-            switch plan.commands[index].command {
+        func resolving(_ command: Command) -> Command {
+            switch command {
             case .find(var search):
                 search.reference = search.reference.map(resolved)
-                plan.commands[index].command = .find(search)
+                return .find(search)
             case .compare(var comparison):
                 comparison.reference = resolved(comparison.reference)
-                plan.commands[index].command = .compare(comparison)
+                return .compare(comparison)
             case let command:
-                guard var selector = command.selector, let image = selector.screen?.image else { break }
+                guard var selector = command.selector, let image = selector.screen?.image else { return command }
                 selector.screen?.image = resolved(image)
-                plan.commands[index].command = command.replacingSelector(with: selector)
+                return command.replacingSelector(with: selector)
             }
         }
+        var plan = self
+        for index in plan.commands.indices { plan.commands[index].command = resolving(plan.commands[index].command) }
+        for index in plan.finally.indices { plan.finally[index].command = resolving(plan.finally[index].command) }
         return plan
     }
 }

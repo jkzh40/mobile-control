@@ -137,7 +137,8 @@ final class MCPTools {
             "run_plan",
             """
             Run a plan file, such as a saved login flow, in the device's session, as the CLI's run does. Returns \
-            succeeded, the step count, the failed step with its error and context, and the last step's changes. \
+            succeeded, the count of steps played with the finally steps, the first failed step with its error and \
+            context, and the last command's changes. \
             The full report stays in report.json in the run's directory, whose path the reply gives.
             """,
             [
@@ -457,10 +458,10 @@ final class MCPTools {
         try JSONEncoder.prettyPrinted.encode(report).write(to: file)
         if request.verbose == true { return try result(of: report) }
         let compacted = report.compacted()
-        let failed = compacted.results.first { $0.status == .failed }
+        let failed = compacted.allResults.first { $0.status == .failed }
         var result = try ToolResult.json(
             PlanSummary(
-                succeeded: report.succeeded, steps: report.results.count, report: file.path, failed: failed,
+                succeeded: report.succeeded, steps: report.allResults.count, report: file.path, failed: failed,
                 changes: report.results.last?.changes),
             isError: !report.succeeded)
         if let path = failed?.context?.screenshot, let png = FileManager.default.contents(atPath: path) {
@@ -636,10 +637,10 @@ final class MCPTools {
     private func result(of report: Report, treeAsText: Bool = true) throws -> ToolResult {
         var result = try ToolResult.json(treeAsText ? report.compacted() : report, isError: !report.succeeded)
         var screenshots: [String] = []
-        for case .artifact(let artifact)? in report.results.map(\.output) where artifact.fileExtension == "png" {
+        for case .artifact(let artifact)? in report.allResults.map(\.output) where artifact.fileExtension == "png" {
             if let path = artifact.path { screenshots.append(path) }
         }
-        screenshots += report.results.compactMap(\.context?.screenshot)
+        screenshots += report.allResults.compactMap(\.context?.screenshot)
         for path in screenshots {
             if let png = FileManager.default.contents(atPath: path) {
                 result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")

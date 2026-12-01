@@ -225,6 +225,23 @@ final class PlanTests: XCTestCase {
         XCTAssertEqual(try PlanVariables.fill(text, from: ["FIRST": "Ada"]).command, .type(nil, text: "Ada ${LAST}"))
     }
 
+    /// Results and files are named by id, so a finally step's id must not
+    /// repeat a command's.
+    func testFinallyStepsAreNamedApartFromTheCommands() throws {
+        let json = """
+            {"version": 8, "bundleIdentifier": "a", "commands": [{"action": "appearance", "appearance": "dark"}],
+             "finally": [{"action": "appearance", "appearance": "light"}]}
+            """
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
+        XCTAssertEqual(plan.finallySteps.map(\.id), ["finally-1-appearance"])
+
+        let clash = #"""
+            {"version": 8, "bundleIdentifier": "a", "commands": [{"id": "undo", "action": "clearLocation"}],
+             "finally": [{"id": "undo", "action": "clearLocation"}]}
+            """#
+        XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(clash.utf8)))
+    }
+
     func testLineFramingKeepsAPartialLineForLater() throws {
         var buffer = try LineFraming.encode(Request(token: "t", .ping))
         buffer.append(Data(#"{"tok"#.utf8))

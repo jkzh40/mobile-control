@@ -64,5 +64,11 @@
       "id": "final-screen",
       "action": "screenshot"
     }
+  ],
+  "finally": [
+    {
+      "id": "real-location",
+      "action": "clearLocation"
+    }
   ]
 }

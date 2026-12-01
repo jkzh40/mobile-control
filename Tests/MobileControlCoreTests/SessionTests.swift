@@ -56,7 +56,8 @@ final class SessionTests: XCTestCase {
             PlanRun(steps: [
                 Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .button(.home)),
                 Step(id: "never", .screenshot),
-            ]))
+            ])
+        ).results
 
         XCTAssertEqual(results.map(\.id), ["first", "second", "fails"])
         XCTAssertEqual(runner.received.map(\.id), ["first", "second", "fails"])
@@ -100,8 +101,9 @@ extension SessionTests {
             session: runner.session(directory: root), store: SessionStore(directory: root),
             artifacts: root.appending(path: "run"))
 
-        let withContext = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: .tree)]))
+        let withContext = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: .tree)])).results
         let without = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: FailureContext.none)]))
+            .results
 
         let context = try XCTUnwrap(withContext.last?.context)
         XCTAssertEqual(context.tree?.contains("e3 button #cancel"), true)
@@ -139,7 +141,8 @@ extension SessionTests {
             PlanRun(steps: [
                 Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "find", .find(find)),
                 Step(id: "compare", .compare(compare)),
-            ]))
+            ])
+        ).results
 
         XCTAssertEqual(results.map(\.status), [.ok, .ok, .failed])
         guard case .found(let found, _) = results[1].output, case .compared(let comparison, _) = results[2].output
@@ -173,6 +176,7 @@ extension SessionTests {
             session: runner.session(directory: root), store: SessionStore(directory: root),
             artifacts: root.appending(path: "run")
         ).run(PlanRun(steps: [Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "tap", tap)]))
+            .results
 
         XCTAssertEqual(results.map(\.status), [.ok, .ok])
         XCTAssertEqual(runner.received.map(\.command.action), ["target", "screenshot", "tapAt"])

@@ -436,7 +436,8 @@ changes, `wait-stable` and `wait`, for screens the tree does not describe.
 ## Plans
 
 A plan is a JSON file of steps run in one session, stopping at the first that
-fails. The report lists every step played, the failed one with its error.
+fails, then its `finally` steps. The report lists every step played, the
+failed one with its error.
 [Examples/](Examples/) holds plans that the tests check.
 
 ```json
@@ -452,6 +453,9 @@ fails. The report lists every step played, the failed one with its error.
   "commands": [
     {"id": "email", "action": "type", "selector": {"type": "textField", "identifier": "login.email"}, "text": "a@b.c"},
     {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 10, "reportsChanges": true}
+  ],
+  "finally": [
+    {"action": "clearLocation"}
   ]
 }
 ```
@@ -467,8 +471,17 @@ fails. The report lists every step played, the failed one with its error.
 - `failureContext` (`none`) says what a failed step adds as its `context`:
   `tree`, `screenshot` or `none`. See [Reports](#reports). A step's own
   `failureContext` overrides it.
+- `finally` lists steps played after the commands, whether they succeed or
+  fail, such as a `clearLocation`, an `appearance` or an `orientation` that
+  undoes a change the device keeps. Each finally step plays, even after one
+  fails, and also when a step cannot run at all, such as when the
+  connection to the runner breaks. The report lists their results in
+  `finally`, and the run succeeds only when they do. A run that the CLI's
+  process does not finish, such as one stopped with Ctrl-C, plays no
+  finally steps.
 - A step's `id` names its result and files. A step without one gets its
-  position and action, for example `3-tap`. Two steps with one id, or a step
+  position and action, for example `3-tap`, and a finally step
+  `finally-1-clearLocation`. Two steps with one id, or a step
   with the id of a step the plan starts with (`launch`, `activate`, `target`,
   `idle-waits`),
   fail the plan before it runs.

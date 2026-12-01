@@ -16,20 +16,20 @@ public struct StepRunner: Sendable {
         self.artifacts = artifacts
     }
 
-    /// The results up to and including the first failed step. A step's file
-    /// is written as `NN-<id>.<extension>`, NN its position among the steps
-    /// after the prologue, as default ids count, and 00 in the prologue. Its
-    /// result carries the path. The journal names the steps' run by the time
-    /// it started, and records each step as written, before its variables
-    /// are filled.
-    public func run(_ planned: PlanRun) throws -> [StepResult] {
+    /// The results of the steps up to and including the first failed one,
+    /// then of every finally step. A step's file is written as
+    /// `NN-<id>.<extension>`, NN its position among the steps after the
+    /// prologue, as default ids count, and 00 in the prologue. Its result
+    /// carries the path. The journal names the steps' run by the time it
+    /// started, and records each step as written, before its variables are
+    /// filled.
+    public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
         let run = Timestamp.directoryName(Date())
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         var session = self.session
         var app: String?
-        var results: [StepResult] = []
         var position = 0
-        for written in planned.steps {
+        func play(_ written: Step) throws -> StepResult {
             if !written.isPrologue { position += 1 }
             let name = String(
                 format: "%02d-%@", written.isPrologue ? 0 : position,
@@ -67,10 +67,10 @@ public struct StepRunner: Sendable {
             if case .artifact(let artifact) = result.output, let data = artifact.data {
                 let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
                 try data.write(to: file)
-                var written = artifact
-                written.data = nil
-                written.path = file.path
-                result.output = .artifact(written)
+                var stored = artifact
+                stored.data = nil
+                stored.path = file.path
+                result.output = .artifact(stored)
             }
             if let app { diagnose(&result, app: app, session: &session) }
             try session.journal.append(
@@ -78,11 +78,11 @@ public struct StepRunner: Sendable {
                     written, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
                     logOffset: app.flatMap { session.logOffsets[$0] }))
-            results.append(result)
-            if result.status == .failed { break }
+            return result
         }
+        let played = try planned.play(play)
         try store.save(session)
-        return results
+        return played
     }
 
     private func runner(_ step: Step) throws -> StepResult {
@@ -240,23 +240,36 @@ public struct Report: Codable, Sendable {
     public var succeeded: Bool
     public var artifacts: String
     public var results: [StepResult]
+    /// The results of the finally steps, nil when the run has none.
+    public var finally: [StepResult]?
     public var videos: [String]
 
-    public init(device: String, artifacts: URL, results: [StepResult], videos: [URL]) {
+    public init(device: String, artifacts: URL, results: [StepResult], finally: [StepResult] = [], videos: [URL]) {
         self.device = device
         self.artifacts = artifacts.path
         self.results = results
+        self.finally = finally.isEmpty ? nil : finally
         self.videos = videos.map(\.path)
-        succeeded = results.allSatisfy { $0.status == .ok }
+        succeeded = (results + finally).allSatisfy { $0.status == .ok }
     }
+
+    /// The results of the steps, then of the finally steps.
+    public var allResults: [StepResult] { results + (finally ?? []) }
 
     /// The report for an agent: each tree as compact text.
     public func compacted(_ filter: TreeFilter = TreeFilter()) -> Report {
-        var report = self
-        for index in report.results.indices {
-            if case .tree(let tree)? = report.results[index].output {
-                report.results[index].output = .compactTree(CompactTree.text(tree, filter: filter))
+        func compact(_ results: inout [StepResult]) {
+            for index in results.indices {
+                if case .tree(let tree)? = results[index].output {
+                    results[index].output = .compactTree(CompactTree.text(tree, filter: filter))
+                }
             }
+        }
+        var report = self
+        compact(&report.results)
+        if var finally = report.finally {
+            compact(&finally)
+            report.finally = finally
         }
         return report
     }

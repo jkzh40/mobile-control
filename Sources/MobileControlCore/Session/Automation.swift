@@ -56,29 +56,31 @@ public struct Automation: Sendable {
         let running = try session()
         if running == nil, video == nil, !planned.steps.contains(where: \.command.needsSession) {
             let directory = artifacts ?? Self.newArtifactsDirectory()
+            let played = try planned.play { StepRunner.location(try planned.playing($0), on: device) }
             return Report(
-                device: device.identifier, artifacts: directory,
-                results: try planned.steps.map { StepRunner.location(try planned.playing($0), on: device) },
+                device: device.identifier, artifacts: directory, results: played.results, finally: played.finally,
                 videos: [])
         }
         return try withSession(options: options) { session in
             let directory = artifacts ?? session.newRunDirectory()
-            let (results, videos) = try recording(video, session, into: directory) {
+            let (played, videos) = try recording(video, session, into: directory) {
                 try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned)
             }
-            return Report(device: device.identifier, artifacts: directory, results: results, videos: videos)
+            return Report(
+                device: device.identifier, artifacts: directory, results: played.results, finally: played.finally,
+                videos: videos)
         }
     }
 
     /// Runs body, recording the screen around it when request is set.
-    private func recording(
-        _ request: FrameRequest?, _ session: SessionRecord, into directory: URL, _ body: () throws -> [StepResult]
-    ) throws -> ([StepResult], [URL]) {
+    private func recording<T>(
+        _ request: FrameRequest?, _ session: SessionRecord, into directory: URL, _ body: () throws -> T
+    ) throws -> (T, [URL]) {
         guard let request else { return (try body(), []) }
         let file = directory.appending(path: "recording.mp4")
         let recorder = try StreamRecorder(session: session, file: file, request: request)
         try session.journal.append(.recording(.recordingStarted, file: file))
-        let results: [StepResult]
+        let results: T
         do {
             results = try body()
         } catch {

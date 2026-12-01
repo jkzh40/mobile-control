@@ -92,12 +92,15 @@ public struct Plan: Codable, Sendable, Equatable {
     /// otherwise.
     public var failureContext: FailureContext
     public var commands: [Step]
+    /// Steps played after the commands, whether they succeed or fail, such
+    /// as a clearLocation that undoes a location.
+    public var finally: [Step]
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
         launchEnvironment: [String: String] = [:], waitsForIdle: Bool = true,
         reportsChanges: Bool = fileReportsChanges, failureContext: FailureContext = fileFailureContext,
-        commands: [Step]
+        commands: [Step], finally: [Step] = []
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.initialState = initialState
@@ -107,11 +110,12 @@ public struct Plan: Codable, Sendable, Equatable {
         self.reportsChanges = reportsChanges
         self.failureContext = failureContext
         self.commands = commands
+        self.finally = finally
     }
 
     enum Key: String, CodingKey, CaseIterable {
         case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
-        case reportsChanges, failureContext, commands
+        case reportsChanges, failureContext, commands, finally
     }
 
     public init(from decoder: any Decoder) throws {
@@ -131,6 +135,7 @@ public struct Plan: Codable, Sendable, Equatable {
         failureContext =
             try c.decodeIfPresent(FailureContext.self, forKey: .failureContext) ?? Self.fileFailureContext
         commands = try c.decode([Step].self, forKey: .commands)
+        finally = try c.decodeIfPresent([Step].self, forKey: .finally) ?? []
         do {
             try checkIds()
         } catch let error as CommandError {
@@ -142,7 +147,7 @@ public struct Plan: Codable, Sendable, Equatable {
     /// the prologue's: results, files and the journal are named by it.
     public func checkIds() throws {
         var seen = Set<String>()
-        for case let id? in steps.map(\.id) where !seen.insert(id).inserted {
+        for case let id? in (steps + finallySteps).map(\.id) where !seen.insert(id).inserted {
             throw CommandError("two steps have the id \(id)")
         }
     }
@@ -158,6 +163,7 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(reportsChanges, forKey: .reportsChanges)
         try c.encode(failureContext, forKey: .failureContext)
         try c.encode(commands, forKey: .commands)
+        if !finally.isEmpty { try c.encode(finally, forKey: .finally) }
     }
 
     /// The steps that start the app as initialState says, then run commands.
@@ -191,12 +197,19 @@ public struct Plan: Codable, Sendable, Equatable {
             case .none: Step(id: "target", .target(bundleIdentifier: bundleIdentifier), isPrologue: true)
             }
         let idleWaits = Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)
-        let numbered = commands.enumerated().map { index, step in
+        return [start, idleWaits] + numbered(commands, prefix: "")
+    }
+
+    /// The finally steps as the runner plays them. Steps without an id get
+    /// `finally-` and their position among them.
+    public var finallySteps: [Step] { numbered(finally, prefix: "finally-") }
+
+    private func numbered(_ steps: [Step], prefix: String) -> [Step] {
+        steps.enumerated().map { index, step in
             Step(
-                id: step.id ?? "\(index + 1)-\(step.command.action)", step.command,
+                id: step.id ?? "\(prefix)\(index + 1)-\(step.command.action)", step.command,
                 reportsChanges: step.reportsChanges ?? reportsChanges,
                 failureContext: step.failureContext ?? failureContext)
         }
-        return [start, idleWaits] + numbered
     }
 }
