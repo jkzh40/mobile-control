@@ -96,6 +96,10 @@ final class MCPTools {
                     "type": .string("array"), "items": .object(["type": .string("string")]),
                     "description": .string("Arguments for initialState launch."),
                 ]),
+                "launchEnvironment": .object([
+                    "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
+                    "description": .string("Environment variables for initialState launch."),
+                ]),
                 "waitsForIdle": boolean(
                     "False stops XCTest waiting for the app to idle around each action. Use it while the app animates."),
                 "reportsChanges": boolean("False leaves out each action's changes. Defaults to true."),
@@ -284,6 +288,7 @@ final class MCPTools {
                     bundleIdentifier: try required(arguments, "bundleIdentifier"),
                     initialState: try arguments["initialState"]?.decode(InitialState.self) ?? .activate,
                     launchArguments: try arguments["launchArguments"]?.decode([String].self) ?? [],
+                    launchEnvironment: try arguments["launchEnvironment"]?.decode([String: String].self) ?? [:],
                     waitsForIdle: arguments["waitsForIdle"] != .bool(false),
                     reportsChanges: arguments["reportsChanges"] != .bool(false),
                     commands: try (arguments["steps"] ?? .array([])).decode([Step].self))
