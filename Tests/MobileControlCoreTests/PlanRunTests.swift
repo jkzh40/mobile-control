@@ -74,4 +74,52 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(results[0].attempts, ["attempt 1", "attempt 2"])
         XCTAssertNil(results[1].attempts)
     }
+
+    private func write(_ json: String, to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: file)
+    }
+
+    /// A called plan's steps play in place, named under the call, with the
+    /// call's values for its variables and the caller's for the rest.
+    func testACalledPlansStepsPlayInPlaceUnderTheCallsId() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write(
+            #"""
+            {"version": 8, "bundleIdentifier": "a", "commands": [
+              {"id": "email", "action": "type", "text": "${EMAIL}"},
+              {"id": "password", "action": "type", "text": "${PASSWORD}"}]}
+            """#, to: root.appending(path: "flows/login.json"))
+        let main = root.appending(path: "main.json")
+        try write(
+            #"""
+            {"version": 8, "bundleIdentifier": "a", "initialState": "none", "commands": [
+              {"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${USER}"}}]}
+            """#, to: main)
+
+        let planned = try Plan.read(main).run(variables: ["USER": "ada", "PASSWORD": "pw", "HOME": "/"], file: main)
+
+        XCTAssertEqual(
+            planned.steps.map(\.id), ["target", "idle-waits", "login/activate", "login/email", "login/password"])
+        XCTAssertEqual(planned.steps[3].command, .type(nil, text: "${USER}"), "the journal keeps the caller's name")
+        XCTAssertEqual(try planned.playing(planned.steps[3]).command, .type(nil, text: "ada"))
+        XCTAssertEqual(try planned.playing(planned.steps[4]).command, .type(nil, text: "pw"))
+        XCTAssertEqual(planned.variables, ["USER": "ada", "PASSWORD": "pw"])
+    }
+
+    func testAPlanThatRunsItselfFailsBeforeItRuns() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (name, other) in [("a", "b"), ("b", "a")] {
+            try write(
+                #"{"version": 8, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
+                to: root.appending(path: "\(name).json"))
+        }
+        let a = root.appending(path: "a.json")
+
+        XCTAssertThrowsError(try Plan.read(a).run(variables: [:], file: a)) {
+            XCTAssertTrue("\($0)".contains("runs itself"), "\($0)")
+        }
+    }
 }

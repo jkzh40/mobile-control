@@ -112,13 +112,14 @@ mobile-control journal [--since N] [--follow]       # the session in short, or n
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
 mobile-control journal mark start login | mark stop login   # name a range of the journal
 mobile-control run plan.json [--var EMAIL=a@b.c]   # or - for a plan on standard input
-mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]'
+mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
 - `steps` runs a JSON array of steps, as a plan's `commands` are written,
   with the shortcuts' flags. It is the counterpart of MCP `run_steps`, and the
   CLI's way to `assert`, `doubleTap`, `gesture`, `pause`, `launch`,
-  `activate`, `target`, `terminate` and `idleWaits`, which have no shortcut.
+  `activate`, `target`, `terminate`, `idleWaits` and `runPlan`, which have
+  no shortcut.
 - Before its action, a shortcut brings the app forward, launching it when it
   is not running. `--fresh-launch` terminates and launches it, and
   `--current-state` leaves it as it is.
@@ -541,6 +542,7 @@ failed one with its error.
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
 | `waitScreen` | `text`, `gone`, `minimumScore` (0.8), `quiet` (0.3), `longest` (2), `timeout` (10), and the reading fields | Wait on the screen's pixels. Fails at `timeout` |
+| `runPlan` | `path`, `variables` | Play another plan's steps in place. See [Plans that run plans](#plans-that-run-plans) |
 
 The reading fields say how Apple Vision reads the screen: `fast` (false),
 `languages`, `minimumTextHeight` (0.006 of the height), `controls` (true),
@@ -591,8 +593,9 @@ iPad's Settings by the text on the screen.
 ### Variables
 
 `${NAME}` in a plan's strings is a variable. `run --var NAME=value` gives
-its value, or else the environment does. MCP `run_plan` takes `variables`
-over the server's environment.
+its value, or else the environment does. `steps` takes `--var` too, and MCP
+`run_plan` and `run_steps` take `variables` over the server's environment.
+Shortcuts take their strings as given.
 
 ```json
 {"action": "type", "selector": {"type": "secureTextField", "identifier": "login.password"}, "text": "${PASSWORD}"}
@@ -608,10 +611,42 @@ PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=per
   an option such as `orientation` takes none.
 - A plan that uses a variable without a value fails before it runs.
 - The journal records each step as the plan wrote it, with `${NAME}`, so
-  an export of the plan's run keeps the variables. Steps from shortcuts,
-  `steps` and MCP `run_steps` take no variables, and an export keeps the
-  literal values they typed. A result can still show a value: the tree after
-  a `type` shows the typed text, unless the field is secure.
+  an export of the plan's run keeps the variables. An export keeps the
+  literal values that shortcuts and literal steps typed. A result can still
+  show a value: the tree after a `type` shows the typed text, unless the
+  field is secure.
+
+### Plans that run plans
+
+A `runPlan` step plays another plan file's steps in its place, in the same
+session, so that a flow such as a login lives in one file:
+
+```json
+{"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${EMAIL}"}}
+```
+
+- `path` resolves against the calling plan's directory, or the current one
+  for `steps` and standard input.
+- The called plan's `initialState` plays as its first step, then its
+  commands. The caller's idle waits hold: the called plan's `waitsForIdle`
+  does not apply. Its `reportsChanges` and `failureContext` apply to its
+  steps. A called plan on another app leaves the caller's later steps on
+  that app, as a `launch` step does.
+- Each called step's id gets the call's id and a slash before it, such as
+  `login/submit`. Its files are named by that id, the slash a dash:
+  `NN-login-submit.png`.
+- The call's `variables` give the called plan's variables their values,
+  which may name the caller's variables. A variable the call does not give
+  takes the run's value.
+- A plan that runs itself, directly or through others, fails before any
+  step runs. So does a called plan with `finally` steps: give them to the
+  plan that calls it. A `runPlan` step takes no `optional` or `retry`, and a
+  finally step does not run a plan.
+- The journal records the called steps, not the `runPlan` step, so an
+  export is flat.
+
+[Examples/login-workflow.json](Examples/login-workflow.json) runs
+[Examples/flows/login.json](Examples/flows/login.json).
 
 ### Assertions
 
@@ -703,12 +738,14 @@ The output is shaped for a model:
 - `run_steps` reports each action's `changes` unless `reportsChanges` is
   false, and returns trees as compact text unless `treeFormat` is `json`. A
   failed step's `context` is the tree unless `failureContext` says
-  otherwise. A context screenshot comes back as a JPEG.
+  otherwise. A context screenshot comes back as a JPEG. `variables` fill
+  the steps' `${NAME}`.
 - `run_plan` runs a plan file as CLI `run` does, with `variables` for its
-  `${NAME}`, and returns `succeeded`, the step count, the `failed` step with
-  its error and context, and the last step's `changes`. The full report goes to `report.json` in the run's
-  directory, and `report` gives its path. `verbose` returns every result,
-  as `run_steps` does.
+  `${NAME}`, and returns `succeeded`, the count of steps played with the
+  finally steps, the first `failed` step with its error and context, and the
+  last command's `changes`. The full report goes to `report.json` in the
+  run's directory, and `report` gives its path. `verbose` returns every
+  result, as `run_steps` does.
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of
   [Vision](#vision), with the same fields and defaults. With `overlay`, the
   first three add the screenshot with their boxes, as a JPEG.

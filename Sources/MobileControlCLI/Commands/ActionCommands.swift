@@ -24,13 +24,15 @@ struct RunCommand: ParsableCommand {
             ? try Plan.decode(
                 FileHandle.standardInput.readDataToEndOfFile(), source: "standard input", referencesIn: absolute("."))
             : try Plan.read(absolute(plan))
-        try execution.run(try decoded.run(variables: try variables.values()))
+        try execution.run(
+            try decoded.run(variables: try variables.values(), file: plan == "-" ? nil : absolute(plan)))
     }
 }
 
 struct StepsCommand: ParsableCommand {
     static let actionsWithoutShortcut: Set<String> = [
-        "activate", "assert", "doubleTap", "gesture", "idleWaits", "launch", "pause", "target", "terminate",
+        "activate", "assert", "doubleTap", "gesture", "idleWaits", "launch", "pause", "runPlan", "target",
+        "terminate",
     ]
 
     static let configuration = CommandConfiguration(
@@ -38,7 +40,8 @@ struct StepsCommand: ParsableCommand {
         discussion: """
             Takes a JSON array of steps, each {"action": ..., fields}, as a plan's commands are written. It is \
             the counterpart of the MCP tool run_steps. These actions have no shortcut: \
-            \(actionsWithoutShortcut.sorted().joined(separator: ", ")).
+            \(actionsWithoutShortcut.sorted().joined(separator: ", ")). ${NAME} in the steps' strings takes \
+            the value of --var NAME=value, or else of the environment.
             """)
 
     @OptionGroup var target: TargetOptions
@@ -46,6 +49,7 @@ struct StepsCommand: ParsableCommand {
     @Argument(help: #"A JSON array of steps, such as '[{"action": "doubleTap", "selector": {"ref": "e12"}}]'."#)
     var steps: String
 
+    @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws {
@@ -56,8 +60,7 @@ struct StepsCommand: ParsableCommand {
             throw MobileControlError.message("cannot read the steps: \(error)")
         }
         let plan = target.plan(decoded).resolvingReferences(relativeTo: absolute("."))
-        try plan.checkIds()
-        try execution.run(plan.steps)
+        try execution.run(try plan.run(variables: try variables.values()))
     }
 }
 

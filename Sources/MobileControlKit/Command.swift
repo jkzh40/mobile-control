@@ -71,6 +71,18 @@ public struct Gesture: Sendable, Equatable {
     public var seconds: Double { touches.compactMap { $0.last?.t }.max() ?? 0 }
 }
 
+/// Another plan file, whose steps a plan plays in place of the call.
+public struct PlanCall: Sendable, Equatable {
+    public var path: String
+    /// Values for the called plan's variables, which may name the caller's.
+    public var variables: [String: String]
+
+    public init(path: String, variables: [String: String] = [:]) {
+        self.path = path
+        self.variables = variables
+    }
+}
+
 /// One action the runner performs. In JSON, an object whose `action` names the
 /// case and whose other keys are its fields.
 public enum Command: Sendable, Equatable {
@@ -137,6 +149,9 @@ public enum Command: Sendable, Equatable {
     /// Waits on the frames stream until the screen settles or shows text, on
     /// the Mac.
     case waitScreen(ScreenWait)
+    /// Plays another plan's steps. The Mac replaces it with them before the
+    /// run, so neither the runner nor the journal sees it.
+    case runPlan(PlanCall)
 
     public var action: String {
         switch self {
@@ -178,6 +193,7 @@ public enum Command: Sendable, Equatable {
         case .find: "find"
         case .compare: "compare"
         case .waitScreen: "waitScreen"
+        case .runPlan: "runPlan"
         }
     }
 
@@ -185,7 +201,7 @@ public enum Command: Sendable, Equatable {
     /// a screen selector finds its target on the Mac.
     public var runsOnHost: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation, .see, .find, .compare, .waitScreen: true
+        case .location, .locationRoute, .clearLocation, .see, .find, .compare, .waitScreen, .runPlan: true
         default: selector?.screen != nil
         }
     }
@@ -220,7 +236,7 @@ public enum Command: Sendable, Equatable {
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit, .see, .find, .compare,
-            .waitScreen:
+            .waitScreen, .runPlan:
             false
         }
     }
@@ -241,6 +257,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, selected, hittable
+        case path, variables
     }
 
     static let readingFields: Set<Key> = [
@@ -270,6 +287,7 @@ extension Command: Codable {
         ]),
         "compare": [.reference, .region, .space, .minimumScore, .overlay],
         "waitScreen": readingFields.union([.text, .gone, .minimumScore, .quiet, .longest, .timeout]),
+        "runPlan": [.path, .variables],
     ]
 
     public static var actions: Set<String> { Set(fields.keys) }
@@ -458,6 +476,11 @@ extension Command: Codable {
             try optional(.timeout, &wait.timeout)
             wait.reading = try reading()
             self = .waitScreen(try validated(wait, ScreenWait.validate))
+        case "runPlan":
+            self = .runPlan(
+                PlanCall(
+                    path: try c.decode(String.self, forKey: .path),
+                    variables: try c.decodeIfPresent([String: String].self, forKey: .variables) ?? [:]))
         default: preconditionFailure("Command.fields lists \(action), which has no case")
         }
         do {
@@ -569,6 +592,9 @@ extension Command: Codable {
             try c.encode(wait.longest, forKey: .longest)
             try c.encode(wait.timeout, forKey: .timeout)
             try encode(wait.reading)
+        case .runPlan(let call):
+            try c.encode(call.path, forKey: .path)
+            try c.encode(call.variables, forKey: .variables)
         case .terminate, .screenshot, .describe, .audit, .clearLocation: break
         }
         func encode(_ reading: ScreenReading) throws {

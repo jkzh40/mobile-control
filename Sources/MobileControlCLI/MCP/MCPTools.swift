@@ -92,6 +92,9 @@ final class MCPTools {
             Read: screenshot, which returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit.
             Screen, read with Apple Vision on the Mac: see, find, compare and waitScreen take the fields of the \
             see, find, compare and wait_for_screen tools.
+            Plan: runPlan (path, variables) plays another plan file's start step and commands in place, their ids \
+            prefixed with the step's. ${NAME} in a step's strings takes its value from variables or the server's \
+            environment.
             Each result has status, appState and output. An action also has changes: added lines, changed \
             attributes by ref, moved groups and removed refs. appExited, crash and logErrors report a crash and \
             new log errors. A failed step has context: the interactive tree and the elements closest to its \
@@ -127,6 +130,7 @@ final class MCPTools {
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
                     "description": .string("How tree steps come back. Defaults to text."),
                 ]),
+                "variables": variablesProperty,
                 "steps": .object([
                     "type": .string("array"),
                     "items": .object([
@@ -147,12 +151,7 @@ final class MCPTools {
             [
                 "device": deviceProperty,
                 "path": string("The plan file: absolute, or relative to the server's working directory."),
-                "variables": .object([
-                    "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
-                    "description": .string(
-                        "Values for ${NAME} in the plan's strings, over the server's environment. The journal keeps "
-                            + "the names."),
-                ]),
+                "variables": variablesProperty,
                 "verbose": boolean("Return every step's result, as run_steps does."),
             ], required: ["path"]),
         tool(
@@ -359,7 +358,9 @@ final class MCPTools {
                 return try .json(try automation.launcher.stop(record))
             case "run_steps":
                 let request = try arguments.arguments(RunStepsArguments.self)
-                return try run(try request.plan().steps, request.device, treeAsText: request.treeFormat != .json)
+                let planned = try request.plan().run(
+                    variables: ProcessInfo.processInfo.environment.merging(request.variables ?? [:]) { $1 })
+                return try result(of: try reportOf(planned, request.device), treeAsText: request.treeFormat != .json)
             case "run_plan":
                 return try runPlan(try arguments.arguments(RunPlanArguments.self))
             case "screenshot":
@@ -452,8 +453,9 @@ final class MCPTools {
     }
 
     private func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
-        let planned = try Plan.read(absolute(request.path)).run(
-            variables: ProcessInfo.processInfo.environment.merging(request.variables ?? [:]) { $1 })
+        let plan = absolute(request.path)
+        let planned = try Plan.read(plan).run(
+            variables: ProcessInfo.processInfo.environment.merging(request.variables ?? [:]) { $1 }, file: plan)
         let report = try reportOf(planned, request.device)
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(
@@ -656,6 +658,11 @@ final class MCPTools {
 
     private static let deviceProperty = string("Device or simulator name or UDID. Defaults to the configured device.")
     private static let bundleProperty = string("The app's bundle identifier.")
+    private static let variablesProperty = JSONValue.object([
+        "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
+        "description": .string(
+            "Values for ${NAME} in the steps' strings, over the server's environment. The journal keeps the names."),
+    ])
     private static let spaceProperty = JSONValue.object([
         "type": .string("string"), "enum": .array(["points", "pixels", "normalized"].map { .string($0) }),
         "description": .string("What region is in: points (default), pixels of a full screenshot, or normalized."),

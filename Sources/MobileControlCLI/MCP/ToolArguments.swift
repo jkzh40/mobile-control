@@ -74,9 +74,10 @@ struct RunStepsArguments: ToolArguments {
     var reportsChanges: Bool?
     var failureContext: FailureContext?
     var treeFormat: TreeFormat?
+    var variables: [String: String]?
     var steps: [Step]
 
-    func plan() throws -> Plan {
+    func plan() -> Plan {
         var plan = Plan(
             bundleIdentifier: bundleIdentifier, reportsChanges: Plan.interactiveReportsChanges,
             failureContext: Plan.interactiveFailureContext, commands: steps)
@@ -86,13 +87,12 @@ struct RunStepsArguments: ToolArguments {
         if let waitsForIdle { plan.waitsForIdle = waitsForIdle }
         if let reportsChanges { plan.reportsChanges = reportsChanges }
         if let failureContext { plan.failureContext = failureContext }
-        try plan.checkIds()
         return plan
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case device, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
-        case reportsChanges, failureContext, treeFormat, steps
+        case reportsChanges, failureContext, treeFormat, variables, steps
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }

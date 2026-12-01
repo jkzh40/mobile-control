@@ -159,8 +159,8 @@ public struct ScreenWait: Sendable, Equatable {
 }
 
 extension Plan {
-    /// The plan with each relative reference image path resolved against
-    /// directory, the plan file's.
+    /// The plan with each relative reference image path, and the path of
+    /// each plan it runs, resolved against directory, the plan file's.
     public func resolvingReferences(relativeTo directory: URL) -> Plan {
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path
@@ -173,6 +173,9 @@ extension Plan {
             case .compare(var comparison):
                 comparison.reference = resolved(comparison.reference)
                 return .compare(comparison)
+            case .runPlan(var call):
+                call.path = resolved(call.path)
+                return .runPlan(call)
             case let command:
                 guard var selector = command.selector, let image = selector.screen?.image else { return command }
                 selector.screen?.image = resolved(image)

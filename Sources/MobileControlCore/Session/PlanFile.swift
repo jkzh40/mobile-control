@@ -77,11 +77,19 @@ public struct PlanRun: Sendable {
 }
 
 extension Plan {
-    /// The run of the plan's steps with variables. Throws when a step names
-    /// a variable that variables does not hold.
-    public func run(variables: [String: String]) throws -> PlanRun {
-        let steps = self.steps
+    /// The run of the plan's steps, with each runPlan step replaced by the
+    /// steps of the plan it calls, filled from variables. file is the plan's
+    /// own, nil for standard input or steps given inline. Throws before any
+    /// step runs when a plan runs itself, when two steps share an id, or
+    /// when a step names a variable that variables does not hold.
+    public func run(variables: [String: String], file: URL? = nil) throws -> PlanRun {
+        let steps = try Self.expanding(self.steps, calledFrom: file.map { [$0.standardizedFileURL.path] } ?? [])
         let finally = finallySteps
+        do {
+            try Self.checkIds(steps + finally)
+        } catch let error as CommandError {
+            throw MobileControlError.message(error.message)
+        }
         var names = Set<String>()
         for step in steps + finally { names.formUnion(try PlanVariables.names(in: step)) }
         let missing = names.subtracting(variables.keys)
@@ -90,6 +98,36 @@ extension Plan {
                 "the plan uses variables without a value: \(missing.sorted().joined(separator: ", "))")
         }
         return PlanRun(steps: steps, finally: finally, variables: variables.filter { names.contains($0.key) })
+    }
+
+    /// Steps with each runPlan replaced by the called plan's start step and
+    /// commands, its idle waits left to the caller. Each called step's id
+    /// gets the call's id and a slash before it, and its variables take the
+    /// call's values, which may name the caller's variables. chain lists the
+    /// plan files that led here.
+    private static func expanding(_ steps: [Step], calledFrom chain: [String]) throws -> [Step] {
+        try steps.flatMap { step -> [Step] in
+            guard case .runPlan(let call) = step.command else { return [step] }
+            let file = URL(fileURLWithPath: call.path).standardizedFileURL
+            if chain.contains(file.path) {
+                throw MobileControlError.message(
+                    "a plan runs itself: \((chain + [file.path]).joined(separator: " runs "))")
+            }
+            let plan = try read(file)
+            guard plan.finally.isEmpty else {
+                throw MobileControlError.message(
+                    "\(file.path) has finally steps, which a called plan cannot have: give them to the plan that calls it"
+                )
+            }
+            var start = plan.startStep
+            start.isPrologue = false
+            let prefix = step.id ?? step.command.action
+            return try expanding([start] + plan.commandSteps, calledFrom: chain + [file.path]).map { called in
+                var filled = try PlanVariables.fill(called, from: call.variables)
+                filled.id = "\(prefix)/\(called.id ?? called.command.action)"
+                return filled
+            }
+        }
     }
 
     /// directory is the plan file's, or the current one for standard input.

@@ -271,8 +271,8 @@ final class ExampleTests: XCTestCase {
     func testEveryExamplePlanDecodes() throws {
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Examples").standardizedFileURL
-        let files = try FileManager.default.contentsOfDirectory(at: examples, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" }
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: examples, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "json" }
         XCTAssertFalse(files.isEmpty)
         for file in files {
             XCTAssertNoThrow(try JSONDecoder().decode(Plan.self, from: Data(contentsOf: file)), file.lastPathComponent)

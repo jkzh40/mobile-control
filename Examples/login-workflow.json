@@ -1,7 +1,7 @@
 {
   "version": 8,
   "bundleIdentifier": "com.example.app",
-  "initialState": "launch",
+  "initialState": "none",
   "failureContext": "screenshot",
   "commands": [
     {
@@ -11,40 +11,12 @@
       "longitude": -97.7431
     },
     {
-      "id": "wait-for-email",
-      "action": "wait",
-      "selector": {
-        "type": "textField",
-        "identifier": "login.email"
-      },
-      "timeout": 10
-    },
-    {
-      "id": "enter-email",
-      "action": "type",
-      "selector": {
-        "type": "textField",
-        "identifier": "login.email"
-      },
-      "text": "${EMAIL}"
-    },
-    {
-      "id": "enter-password",
-      "action": "type",
-      "selector": {
-        "type": "secureTextField",
-        "identifier": "login.password"
-      },
-      "text": "${PASSWORD}"
-    },
-    {
-      "id": "submit",
-      "action": "tap",
-      "selector": {
-        "type": "button",
-        "identifier": "login.submit"
-      },
-      "reportsChanges": true
+      "id": "login",
+      "action": "runPlan",
+      "path": "flows/login.json",
+      "variables": {
+        "EMAIL": "${EMAIL}"
+      }
     },
     {
       "id": "wait-for-dashboard",

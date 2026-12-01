@@ -42,6 +42,10 @@ public struct Step: Codable, Sendable, Equatable {
         retry = try container.decodeIfPresent(Retry.self, forKey: .retry)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
         isPrologue = false
+        if optional, case .runPlan = command {
+            throw DecodingError.dataCorruptedError(
+                forKey: .optional, in: container, debugDescription: "a runPlan step is not optional")
+        }
         if retry != nil, !Retry.actions.contains(command.action) {
             throw DecodingError.dataCorruptedError(
                 forKey: .retry, in: container,
@@ -195,6 +199,10 @@ public struct Plan: Codable, Sendable, Equatable {
             try c.decodeIfPresent(FailureContext.self, forKey: .failureContext) ?? Self.fileFailureContext
         commands = try c.decode([Step].self, forKey: .commands)
         finally = try c.decodeIfPresent([Step].self, forKey: .finally) ?? []
+        if finally.contains(where: { if case .runPlan = $0.command { true } else { false } }) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .finally, in: c, debugDescription: "a finally step does not run a plan")
+        }
         do {
             try checkIds()
         } catch let error as CommandError {
@@ -204,9 +212,11 @@ public struct Plan: Codable, Sendable, Equatable {
 
     /// Throws when two steps the plan plays share an id, its own or one of
     /// the prologue's: results, files and the journal are named by it.
-    public func checkIds() throws {
+    public func checkIds() throws { try Self.checkIds(steps + finallySteps) }
+
+    public static func checkIds(_ steps: [Step]) throws {
         var seen = Set<String>()
-        for case let id? in (steps + finallySteps).map(\.id) where !seen.insert(id).inserted {
+        for case let id? in steps.map(\.id) where !seen.insert(id).inserted {
             throw CommandError("two steps have the id \(id)")
         }
     }
@@ -243,21 +253,26 @@ public struct Plan: Codable, Sendable, Equatable {
     /// commands, and steps without reportsChanges or failureContext get the
     /// plan's. The prologue reports no changes and no failure context.
     public var steps: [Step] {
-        let start: Step =
-            switch initialState {
-            case .launch:
-                Step(
-                    id: "launch",
-                    .launch(
-                        Launch(
-                            bundleIdentifier: bundleIdentifier, arguments: launchArguments,
-                            environment: launchEnvironment)), isPrologue: true)
-            case .activate: Step(id: "activate", .activate(bundleIdentifier: bundleIdentifier), isPrologue: true)
-            case .none: Step(id: "target", .target(bundleIdentifier: bundleIdentifier), isPrologue: true)
-            }
-        let idleWaits = Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)
-        return [start, idleWaits] + numbered(commands, prefix: "")
+        [startStep, Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)] + commandSteps
     }
+
+    /// The prologue's step that starts the app as initialState says.
+    public var startStep: Step {
+        switch initialState {
+        case .launch:
+            Step(
+                id: "launch",
+                .launch(
+                    Launch(
+                        bundleIdentifier: bundleIdentifier, arguments: launchArguments, environment: launchEnvironment)
+                ), isPrologue: true)
+        case .activate: Step(id: "activate", .activate(bundleIdentifier: bundleIdentifier), isPrologue: true)
+        case .none: Step(id: "target", .target(bundleIdentifier: bundleIdentifier), isPrologue: true)
+        }
+    }
+
+    /// The commands as the runner plays them, numbered as steps says.
+    public var commandSteps: [Step] { numbered(commands, prefix: "") }
 
     /// The finally steps as the runner plays them. Steps without an id get
     /// `finally-` and their position among them.
