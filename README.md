@@ -296,7 +296,9 @@ a file, and the MCP tools return it as a JPEG.
 - `see` reports what Apple Vision read: `{"kind": "seen", "seen": {...}}`.
   It fails when the analysis fails.
 - `find` reports its matches, ranked by score, and fails when nothing
-  matches.
+  matches. A text scores 1 when it equals the query, 0.92 when it holds the
+  query's words, and less for part of the query's words or a close spelling.
+  `waitScreen` scores text the same way.
 - `compare` reports its scores, and fails below `minimumScore`, as an
   assertion for a screen without a tree.
 - `waitScreen` reports the scene that ended the wait, and fails at

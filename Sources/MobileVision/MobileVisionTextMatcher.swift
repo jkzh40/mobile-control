@@ -7,18 +7,30 @@ public enum MobileVisionTextMatcher {
         guard !query.isEmpty, !candidate.isEmpty else { return 0 }
 
         if query == candidate { return 1 }
-        if candidate.contains(query) { return 0.92 }
-        if query.contains(candidate) { return 0.82 }
+        let queryWords = query.split(separator: " ")
+        let candidateWords = candidate.split(separator: " ")
+        // Containment counts whole words, so that OCR noise such as "E•:", read
+        // as "e", does not match every query with an e in it.
+        if contains(candidateWords, queryWords) { return 0.92 }
+        let part = contains(queryWords, candidateWords) ? 0.82 * Double(candidate.count) / Double(query.count) : 0
 
-        let queryTokens = Set(query.split(separator: " ").map(String.init))
-        let candidateTokens = Set(candidate.split(separator: " ").map(String.init))
+        let queryTokens = Set(queryWords.map(String.init))
+        let candidateTokens = Set(candidateWords.map(String.init))
         let union = queryTokens.union(candidateTokens)
         let tokenScore =
             union.isEmpty ? 0 : Double(queryTokens.intersection(candidateTokens).count) / Double(union.count)
 
         let maximumLength = max(query.count, candidate.count)
         let editScore = maximumLength == 0 ? 0 : 1 - Double(levenshtein(query, candidate)) / Double(maximumLength)
-        return max(tokenScore * 0.9, editScore * 0.8)
+        return max(part, tokenScore * 0.9, editScore * 0.8)
+    }
+
+    /// Whether words holds part as consecutive words.
+    private static func contains(_ words: [Substring], _ part: [Substring]) -> Bool {
+        guard part.count <= words.count else { return false }
+        return (0...(words.count - part.count)).contains { start in
+            words[start..<(start + part.count)].elementsEqual(part)
+        }
     }
 
     static func normalize(_ input: String) -> String {

@@ -35,6 +35,17 @@ final class MobileVisionTests: XCTestCase {
         XCTAssertLessThan(MobileVisionTextMatcher.score(query: "settings", candidate: "Continue"), 0.45)
     }
 
+    /// Fails if containment goes back to characters, where OCR noise read as
+    /// "e" or "x" matches any query holding that letter.
+    func testTextMatcherContainsWholeWordsOnly() {
+        for (query, candidate) in [("Zzyzx Qwerty", "E•:"), ("Zzyzx Qwerty", "x"), ("Continue", "ti")] {
+            XCTAssertLessThan(MobileVisionTextMatcher.score(query: query, candidate: candidate), 0.45, candidate)
+        }
+        XCTAssertLessThan(MobileVisionTextMatcher.score(query: "art", candidate: "Start"), 0.92)
+        XCTAssertEqual(MobileVisionTextMatcher.score(query: "in", candidate: "Sign In"), 0.92)
+        XCTAssertEqual(MobileVisionTextMatcher.score(query: "continue", candidate: "Continue"), 1)
+    }
+
     /// Agents parse see, find and compare results. Their frames and points
     /// are Kit's, so a change to Kit's coding would change this output too.
     func testAnElementsJSONKeepsItsShape() throws {
