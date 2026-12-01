@@ -227,6 +227,23 @@ final class MCPTools {
                 "timeout": number("Seconds to wait. Defaults to 10."),
             ]) { $1 }, readOnly: true),
         tool(
+            "watch",
+            """
+            Watch the screen for seconds or until scenes: each time its pixels change and settle, Apple Vision \
+            reads the newest frame. Returns each scene's time in seconds, its text and controls with frames in \
+            pixels, and its frame's file, then the watch's totals. Use it to follow a sequence, such as an \
+            animation, a game round or a carousel, that wait_for_screen would see one scene of.
+            """,
+            [
+                "device": deviceProperty,
+                "seconds": number("Seconds to watch, up to \(Int(WatchArguments.longestSeconds))."),
+                "scenes": integer("The most scenes to take, up to \(WatchArguments.mostScenes)."),
+                "quiet": number("Seconds without a change that count as settled. Defaults to 0.3."),
+                "longest": number("Seconds of change after which the newest frame is taken anyway. Defaults to 2."),
+                "images": boolean(
+                    "Also return up to \(MCPTools.watchImages) frames, spread over the scenes, as scaled JPEGs."),
+            ], required: ["seconds", "scenes"], readOnly: true),
+        tool(
             "compare",
             """
             Compare a region of the screen with a reference image scaled to fill it. Returns score, the grey and \
@@ -332,6 +349,8 @@ final class MCPTools {
                 return try screenStep(try CommandArguments(name, from: arguments, app: true))
             case "wait_for_screen":
                 return try screenStep(try CommandArguments("waitScreen", from: arguments, app: false))
+            case "watch":
+                return try watch(try arguments.arguments(WatchArguments.self))
             case "location":
                 return try location(arguments)
             case "start_recording":
@@ -410,6 +429,71 @@ final class MCPTools {
         var result = ToolResult.text(path)
         result.addImage(image, mimeType: "image/jpeg")
         return result
+    }
+
+    /// The most frames watch returns as images: each costs the model far more
+    /// than a scene's text.
+    static let watchImages = 4
+
+    /// A scene as a model reads it: text and controls as label @x,y,widthxheight
+    /// in pixels.
+    private struct CompactScene: Encodable {
+        let time: Double
+        let sequence: Int
+        let settled: Bool
+        let file: String
+        let text: [String]
+        let controls: [String]
+
+        init(_ scene: ScreenScene) {
+            time = (scene.time * 100).rounded() / 100
+            sequence = scene.sequence
+            settled = scene.provenance.settled
+            file = scene.file
+            let elements = scene.analysis?.elements ?? []
+            func line(_ element: MobileVisionElement) -> String {
+                let f = element.frame
+                let box = "@\(Int(f.x)),\(Int(f.y)),\(Int(f.width))x\(Int(f.height))"
+                return element.label.map { "\($0) \(box)" } ?? box
+            }
+            text = elements.filter { $0.kind == .text }.map(line)
+            controls = elements.filter { $0.kind == .control }.map(line)
+        }
+    }
+
+    private func watch(_ request: WatchArguments) throws -> ToolResult {
+        let thresholds = try request.thresholds()
+        let automation = try automation(request.device)
+        try ensureSession(automation)
+        guard let session = try automation.session() else {
+            return .text("\(automation.device.name) has no session", isError: true)
+        }
+        let scenes = Locked<[ScreenScene]>([])
+        let totals = try ScreenWatcher.watch(
+            session: session, request: try FrameRequest(), thresholds: thresholds,
+            analyzer: MobileVisionAnalyzer(ScreenReading()), directory: session.newRunDirectory(),
+            seconds: request.seconds, scenes: request.scenes
+        ) { scene in scenes.modify { $0.append(scene) } }
+        let taken = scenes.get()
+        struct Reply: Encodable {
+            let scenes: [CompactScene]
+            let totals: WatchTotals
+        }
+        var result = try ToolResult.json(Reply(scenes: taken.map(CompactScene.init), totals: totals))
+        if request.images == true {
+            for scene in Self.spread(taken, most: Self.watchImages) {
+                result.addImage(
+                    try ModelImage.jpeg(png: try Data(contentsOf: URL(fileURLWithPath: scene.file))),
+                    mimeType: "image/jpeg")
+            }
+        }
+        return result
+    }
+
+    /// Up to most items, evenly spaced, with the first and the last.
+    static func spread<T>(_ items: [T], most: Int) -> [T] {
+        guard items.count > most, most > 1 else { return Array(items.prefix(most)) }
+        return (0..<most).map { items[$0 * (items.count - 1) / (most - 1)] }
     }
 
     private func location(_ arguments: JSONValue) throws -> ToolResult {

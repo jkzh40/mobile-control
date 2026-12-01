@@ -120,7 +120,8 @@ public final class ScreenWatcher: @unchecked Sendable {
         let started = ProcessInfo.processInfo.systemUptime
         let analysis = try analyzer?.analyze(imageAt: file)
         return ScreenScene(
-            sequence: frame.header.sequence, orientation: frame.header.orientation, file: file.path,
+            sequence: frame.header.sequence, time: frame.arrival - self.started, orientation: frame.header.orientation,
+            file: file.path,
             analysis: analysis,
             provenance: ScreenScene.Provenance(
                 firstSequence: decision.firstSequence, coalesced: decision.coalesced,
@@ -200,6 +201,32 @@ enum ScreenExpectation: Sendable {
 }
 
 extension ScreenWatcher {
+    /// Watches for seconds, or until limit scenes, passing each to onScene.
+    /// Returns the totals. Throws when the stream or onScene failed.
+    public static func watch(
+        session: SessionRecord, request: FrameRequest, thresholds: ChangeGate.Thresholds = .init(),
+        analyzer: MobileVisionAnalyzer?, directory: URL, seconds: TimeInterval, scenes limit: Int?,
+        onScene: @escaping @Sendable (ScreenScene) throws -> Void
+    ) throws -> WatchTotals {
+        let taken = Locked(0)
+        let done = DispatchSemaphore(value: 0)
+        let watcher = try ScreenWatcher(
+            session: session, request: request, thresholds: thresholds, analyzer: analyzer, directory: directory
+        ) { scene in
+            try onScene(scene)
+            if taken.modify({ count in
+                count += 1
+                return count
+            }) == limit {
+                done.signal()
+            }
+        }
+        watcher.run(until: done, timeout: seconds)
+        let totals = watcher.totals
+        if let failure = watcher.failure { throw MobileControlError.message("\(failure) (\(totals))") }
+        return totals
+    }
+
     /// The first scene that meets expectation. Throws at timeout.
     static func wait(
         for expectation: ScreenExpectation, session: SessionRecord, request: FrameRequest,

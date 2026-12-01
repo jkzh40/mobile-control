@@ -247,25 +247,13 @@ struct WatchCommand: ParsableCommand {
         let analyzer = noAnalysis ? nil : MobileVisionAnalyzer(vision.reading)
         let limit = scenes
         try destination.automation().withSession(options: session.options()) { record in
-            let directory = output.map(absolute) ?? record.newRunDirectory()
-            let printed = Locked(0)
-            let done = DispatchSemaphore(value: 0)
-            let watcher = try ScreenWatcher(
+            let totals = try ScreenWatcher.watch(
                 session: record, request: request, thresholds: try change.thresholds(), analyzer: analyzer,
-                directory: directory
+                directory: output.map(absolute) ?? record.newRunDirectory(), seconds: seconds, scenes: limit
             ) { scene in
                 FileHandle.standardOutput.write(try JSONEncoder.compact.encode(scene) + Data("\n".utf8))
-                if printed.modify({ count in
-                    count += 1
-                    return count
-                }) == limit {
-                    done.signal()
-                }
             }
-            watcher.run(until: done, timeout: seconds)
-            FileHandle.standardOutput.write(
-                try JSONEncoder.compact.encode(["totals": watcher.totals]) + Data("\n".utf8))
-            if let failure = watcher.failure { throw MobileControlError.message(failure) }
+            FileHandle.standardOutput.write(try JSONEncoder.compact.encode(["totals": totals]) + Data("\n".utf8))
         }
     }
 }

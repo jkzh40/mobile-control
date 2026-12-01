@@ -425,7 +425,8 @@ changes, `wait-stable` and `wait`, for screens the tree does not describe.
   `text`, or no longer shows it with `gone`, and fails at `timeout`. It
   watches the stream at the default quality and rate.
 - `watch` is not a step: it prints scenes until `--seconds` or `--scenes`,
-  then a line of `totals`.
+  then a line of `totals`. A watch that fails gives its totals in the error.
+  MCP `watch` returns the scenes compacted.
 - The totals tell a still screen from an unchanged one: frames `received`,
   frames `superseded` by a newer one before the gate looked, frames
   `unchanged` from the last scene, `scenes` and `seconds`. The runner sends
@@ -625,7 +626,7 @@ What XCTest does with the timeline:
 `mobile-control mcp` serves the tools over the Model Context Protocol on
 standard input and output: `list_devices`, `list_apps`, `start_session`,
 `stop_session`, `run_steps`, `screenshot`, `tree`, `element_at`, `see`,
-`find`, `compare`, `wait_for_screen`, `location`, `start_recording`,
+`find`, `compare`, `wait_for_screen`, `watch`, `location`, `start_recording`,
 `stop_recording`, `clip_video` and `journal`.
 A tool that drives a device uses the device's session, and starts one when
 the device has none. As in [Sessions](#sessions), whoever starts a session
@@ -650,6 +651,11 @@ The output is shaped for a model:
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of
   [Vision](#vision), with the same fields and defaults. With `overlay`, the
   first three add the screenshot with their boxes, as a JPEG.
+- `watch` follows the screen as CLI `watch` does, for `seconds` (up to 60) or
+  `scenes` (up to 20), both required. Each scene comes back as its `time`,
+  its `text` and `controls` as `label @x,y,widthxheight` in pixels, and its
+  frame's file, then the totals. `images` adds up to 4 frames spread over
+  the scenes, as JPEGs.
 - `journal` takes the CLI's options as `since`, `exportPlan`, `run`,
   `lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or
   `{"stop": name}` starts or stops a mark.

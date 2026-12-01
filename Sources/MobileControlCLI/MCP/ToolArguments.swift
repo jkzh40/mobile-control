@@ -153,6 +153,38 @@ struct ClipArguments: ToolArguments {
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 
+/// A watch through MCP blocks the call, so it is bounded: a client waits for
+/// the reply, and each scene costs the model its text.
+struct WatchArguments: ToolArguments {
+    static let longestSeconds = 60.0
+    static let mostScenes = 20
+    var device: String?
+    var seconds: Double
+    var scenes: Int
+    var quiet: Double?
+    var longest: Double?
+    var images: Bool?
+
+    func thresholds() throws -> ChangeGate.Thresholds {
+        guard seconds > 0, seconds <= Self.longestSeconds else {
+            throw MobileControlError.message("seconds runs above 0 to \(Int(Self.longestSeconds))")
+        }
+        guard (1...Self.mostScenes).contains(scenes) else {
+            throw MobileControlError.message("scenes runs from 1 to \(Self.mostScenes)")
+        }
+        var thresholds = ChangeGate.Thresholds()
+        if let quiet { thresholds.settle = quiet }
+        if let longest { thresholds.longest = longest }
+        guard thresholds.settle > 0, thresholds.longest >= thresholds.settle else {
+            throw MobileControlError.message("quiet must be above 0 and up to longest")
+        }
+        return thresholds
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, seconds, scenes, quiet, longest, images }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
 struct JournalArguments: ToolArguments {
     struct Mark: Decodable {
         var edge: JournalMark.Edge

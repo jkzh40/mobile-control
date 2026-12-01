@@ -218,6 +218,8 @@ public struct ScreenScene: Codable, Equatable, Sendable {
     }
 
     public let sequence: Int
+    /// Seconds from the start of the watch to the frame's arrival.
+    public let time: Double
     public let orientation: ScreenOrientation
     /// The frame, a JPEG tagged with its orientation.
     public let file: String
@@ -227,10 +229,11 @@ public struct ScreenScene: Codable, Equatable, Sendable {
     public var totals: WatchTotals?
 
     public init(
-        sequence: Int, orientation: ScreenOrientation, file: String, analysis: MobileVisionResult?,
+        sequence: Int, time: Double, orientation: ScreenOrientation, file: String, analysis: MobileVisionResult?,
         provenance: Provenance
     ) {
         self.sequence = sequence
+        self.time = time
         self.orientation = orientation
         self.file = file
         self.analysis = analysis
