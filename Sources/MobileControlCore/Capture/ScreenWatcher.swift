@@ -52,10 +52,18 @@ public final class ScreenWatcher: @unchecked Sendable {
     /// Why the watch ended: nil while it runs and after stop.
     public var failure: String? { condition.withLock { workerFailure } ?? stream?.failure }
 
-    public var ended: Bool { stream?.ended ?? true }
+    var ended: Bool { stream?.ended ?? true }
+
+    /// Watches until done is signalled, timeout passes or the stream ends,
+    /// then stops. failure tells why a watch ended early.
+    public func run(until done: DispatchSemaphore, timeout: TimeInterval) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while done.wait(timeout: .now() + 0.1) == .timedOut, Date() < deadline, !ended {}
+        stop()
+    }
 
     /// Ends the stream and waits for the scene being taken.
-    public func stop() {
+    func stop() {
         stream?.stop()
         condition.withLock {
             stopped = true
@@ -194,9 +202,7 @@ extension ScreenWatcher {
             found.set(scene)
             done.signal()
         }
-        let deadline = Date().addingTimeInterval(timeout)
-        while done.wait(timeout: .now() + 0.1) == .timedOut, Date() < deadline, !watcher.ended {}
-        watcher.stop()
+        watcher.run(until: done, timeout: timeout)
         if let scene = found.get() { return scene }
         if let failure = watcher.failure { throw MobileControlError.message(failure) }
         throw MobileControlError.message("the screen did not \(expectation.failure) within \(timeout) s")

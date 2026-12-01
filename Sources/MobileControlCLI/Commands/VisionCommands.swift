@@ -262,9 +262,7 @@ struct WatchCommand: ParsableCommand {
                     done.signal()
                 }
             }
-            let deadline = Date().addingTimeInterval(seconds)
-            while done.wait(timeout: .now() + 0.1) == .timedOut, Date() < deadline, !watcher.ended {}
-            watcher.stop()
+            watcher.run(until: done, timeout: seconds)
             if let failure = watcher.failure { throw MobileControlError.message(failure) }
         }
     }

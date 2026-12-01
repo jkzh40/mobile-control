@@ -141,6 +141,15 @@ public enum JournalExport {
         return (Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands), skipped)
     }
 
+    /// Writes the plan of entries to file. Returns the lines that report it:
+    /// the file and its step count, then each step skipped.
+    public static func writePlan(_ entries: [JournalEntry], to file: URL) throws -> [String] {
+        let (plan, skipped) = plan(entries)
+        guard let plan else { throw MobileControlError.message("the journal has no step that succeeded") }
+        try JSONEncoder.prettyPrinted.encode(plan).write(to: file)
+        return ["wrote \(file.path): \(plan.commands.count) steps"] + skipped.map { "skipped \($0)" }
+    }
+
     private static func replayable(_ command: Command, result: StepResult) -> Command? {
         guard command.selector?.ref != nil else { return command }
         guard case .element(let element)? = result.output else { return nil }

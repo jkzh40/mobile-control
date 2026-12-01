@@ -93,6 +93,14 @@ public struct ScreenRecorder: Sendable {
 
 /// Cuts a part of a video without re-encoding it.
 public enum VideoClip {
+    /// The clip's file when none is given: the recording's name with the
+    /// times, next to it.
+    public static func defaultFile(for source: URL, from start: Double, to end: Double) -> URL {
+        source.deletingLastPathComponent().appending(
+            path: "\(source.deletingPathExtension().lastPathComponent)-"
+                + String(format: "%.1fs-%.1fs.mp4", start, end))
+    }
+
     /// Writes the part of source from start to end seconds to destination, an .mp4.
     public static func cut(_ source: URL, from start: Double, to end: Double, into destination: URL) throws {
         guard start >= 0, end > start else { throw MobileControlError.message("a clip runs from 0 or more to later") }

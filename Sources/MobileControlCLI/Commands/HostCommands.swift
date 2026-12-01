@@ -119,13 +119,10 @@ struct ClipCommand: ParsableCommand {
 
     func run() throws {
         let source = absolute(video)
-        let name = "\(source.deletingPathExtension().lastPathComponent)-\(Self.text(from))-\(Self.text(to)).mp4"
-        let file = output.map(absolute) ?? source.deletingLastPathComponent().appending(path: name)
+        let file = output.map(absolute) ?? VideoClip.defaultFile(for: source, from: from, to: to)
         try VideoClip.cut(source, from: from, to: to, into: file)
         print(file.path)
     }
-
-    private static func text(_ seconds: Double) -> String { String(format: "%.1fs", seconds) }
 }
 
 struct JournalCommand: ParsableCommand {
@@ -157,11 +154,7 @@ struct JournalCommand: ParsableCommand {
         }
         let entries = try journal.entries()
         guard let exportPlan else { return print(JournalExport.summary(entries, lastSteps: lastSteps)) }
-        let (plan, skipped) = JournalExport.plan(entries)
-        guard let plan else { throw MobileControlError.message("the journal has no step that succeeded") }
-        try JSONEncoder.prettyPrinted.encode(plan).write(to: absolute(exportPlan))
-        print("wrote \(absolute(exportPlan).path): \(plan.commands.count) steps")
-        for step in skipped { print("skipped \(step)") }
+        for line in try JournalExport.writePlan(entries, to: absolute(exportPlan)) { print(line) }
     }
 }
 

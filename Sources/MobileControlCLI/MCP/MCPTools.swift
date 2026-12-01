@@ -319,7 +319,7 @@ final class MCPTools {
                     quality: try arguments["quality"]?.decode(Double.self) ?? FrameRequest.defaultQuality,
                     framesPerSecond: try arguments["fps"]?.decode(Double.self) ?? FrameRequest.defaultFramesPerSecond)
                 let file = try automation.defaultRecordingFile()
-                if try automation.session() == nil { try start(automation, options: SessionOptions()) }
+                try ensureSession(automation)
                 let worker = try RecordWorkerCommand.arguments(
                     device: automation.device.identifier, file: file, request: request)
                 return try .json(try automation.startRecording(into: file, worker: worker, options: SessionOptions()))
@@ -333,9 +333,7 @@ final class MCPTools {
                 let source = URL(fileURLWithPath: try required(arguments, "video"))
                 let from = try number(arguments, "from")
                 let to = try number(arguments, "to")
-                let clip = source.deletingLastPathComponent().appending(
-                    path: "\(source.deletingPathExtension().lastPathComponent)-"
-                        + String(format: "%.1fs-%.1fs.mp4", from, to))
+                let clip = VideoClip.defaultFile(for: source, from: from, to: to)
                 try VideoClip.cut(source, from: from, to: to, into: clip)
                 return .text(clip.path)
             case "journal":
@@ -440,12 +438,7 @@ final class MCPTools {
             let lastSteps = try arguments["lastSteps"]?.decode(Int.self) ?? 30
             return .text(JournalExport.summary(entries, lastSteps: lastSteps))
         }
-        let (plan, skipped) = JournalExport.plan(entries)
-        guard let plan else { return .text("the journal has no step that succeeded", isError: true) }
-        try JSONEncoder.prettyPrinted.encode(plan).write(to: URL(fileURLWithPath: path))
-        return .text(
-            ([("wrote \(path): \(plan.commands.count) steps")] + skipped.map { "skipped \($0)" })
-                .joined(separator: "\n"))
+        return .text(try JournalExport.writePlan(entries, to: URL(fileURLWithPath: path)).joined(separator: "\n"))
     }
 
     /// Runs the tool's arguments, but for device and bundleIdentifier, as a
@@ -481,8 +474,13 @@ final class MCPTools {
     /// Runs steps in the device's session, starting one that lasts until shutdown.
     private func reportOf(_ steps: [Step], _ arguments: JSONValue) throws -> Report {
         let automation = try automation(arguments)
-        if try automation.session() == nil { try start(automation, options: SessionOptions()) }
+        try ensureSession(automation)
         return try automation.run(steps, options: SessionOptions())
+    }
+
+    /// Starts a session that lasts until shutdown when the device has none.
+    private func ensureSession(_ automation: Automation) throws {
+        if try automation.session() == nil { try start(automation, options: SessionOptions()) }
     }
 
     @discardableResult
