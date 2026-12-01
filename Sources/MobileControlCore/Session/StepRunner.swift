@@ -53,7 +53,9 @@ public struct StepRunner: Sendable {
             if !step.command.needsSession {
                 return Self.onDevice(step, on: session.device) { session.installedApps[$0] = nil }
             }
-            if step.command.runsOnHost { return screen(step, session: session, name: names[index]) }
+            if step.command.runsOnHost {
+                return screen(step, session: session, name: names[index], planned: planned)
+            }
             return try runner(step)
         }
         func finish(_ index: Int, _ written: Step, _ result: StepResult) throws -> StepResult {
@@ -65,15 +67,22 @@ public struct StepRunner: Sendable {
             {
                 // The tree does not describe what a screen selector looks for.
                 let screenSelector = step.command.selector?.screen != nil
-                result.context = context(screenSelector ? .screenshot : mode, after: step, name: name)
+                result.context = context(
+                    screenSelector ? .screenshot : mode, after: step, name: name, planned: planned)
             }
-            if case .artifact(let artifact) = result.output, let data = artifact.data {
-                let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
-                try data.write(to: file)
-                var stored = artifact
-                stored.data = nil
-                stored.path = file.path
-                result.output = .artifact(stored)
+            if case .artifact(var artifact) = result.output, artifact.data != nil {
+                do {
+                    artifact = try hidingSecrets(artifact, of: planned)
+                    let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
+                    try artifact.data?.write(to: file)
+                    artifact.data = nil
+                    artifact.path = file.path
+                    result.output = .artifact(artifact)
+                } catch let error as SecretsShow {
+                    result.output = nil
+                    result.status = .failed
+                    result.error = error.localizedDescription
+                }
             }
             if let app { diagnose(&result, app: app, session: &session) }
             result = try planned.redacting(result)
@@ -101,22 +110,57 @@ public struct StepRunner: Sendable {
     /// named name with a suffix when mode asks for one or the tree shows
     /// nothing. Nil when the runner cannot read it, which the step's own
     /// error explains.
-    private func context(_ mode: FailureContext, after step: Step, name: String) -> FailureDetails? {
+    private func context(_ mode: FailureContext, after step: Step, name: String, planned: PlanRun)
+        -> FailureDetails?
+    {
         do {
             if mode == .tree, case .tree(let tree)? = try runner(Step(.tree(maxDepth: nil))).output,
                 let details = FailureDetails(tree: tree, selector: step.command.selector)
             {
                 return details
             }
-            guard case .artifact(let artifact)? = try runner(Step(.screenshot)).output, let data = artifact.data
+            guard case .artifact(let captured)? = try runner(Step(.screenshot)).output, captured.data != nil
             else { return nil }
+            let artifact = try hidingSecrets(captured, of: planned)
             let file = artifacts.appending(path: "\(name)-context.\(artifact.fileExtension)")
-            try data.write(to: file)
+            try artifact.data?.write(to: file)
             return FailureDetails(screenshot: file.path)
         } catch {
             note("cannot read the screen after \(step.id ?? step.command.action) failed: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// artifact with the secrets' values hidden: a screenshot with the
+    /// elements that hold them filled, from a tree read now, or a text with
+    /// them replaced by ${NAME}. Throws SecretsShow when the tree cannot be
+    /// read, so that no file shows a value.
+    private func hidingSecrets(_ artifact: Artifact, of planned: PlanRun) throws -> Artifact {
+        let secrets = planned.secretValues
+        guard !secrets.isEmpty, let data = artifact.data else { return artifact }
+        var hidden = artifact
+        switch artifact.fileExtension {
+        case "png":
+            let tree: ElementNode
+            do {
+                let read = try runner(Step(.tree(maxDepth: nil)))
+                guard read.status == .ok, case .tree(let node)? = read.output else {
+                    throw MobileControlError.message(read.error ?? "no tree")
+                }
+                tree = node
+            } catch {
+                throw SecretsShow(reason: error.localizedDescription)
+            }
+            let frames = SecretMask.frames(in: tree, holding: secrets.map(\.value))
+            if !frames.isEmpty {
+                hidden.data = try SecretMask.png(data, covering: frames, scale: artifact.scale ?? 1)
+            }
+        case "txt":
+            hidden.data = Data(planned.redacting(String(decoding: data, as: UTF8.self)).utf8)
+        default:
+            throw SecretsShow(reason: "a .\(artifact.fileExtension) file has no way to hide them")
+        }
+        return hidden
     }
 
     /// The failed result of a launch or activate of an app the device does
@@ -144,13 +188,16 @@ public struct StepRunner: Sendable {
     /// A screen step, whose files are named name and a suffix. It reports
     /// the app's state as the runner's last step found it, and the changes
     /// of its action at a match.
-    private func screen(_ step: Step, session: SessionRecord, name: String) -> StepResult {
+    private func screen(_ step: Step, session: SessionRecord, name: String, planned: PlanRun) -> StepResult {
         var last: StepResult?
         var action: StepResult?
         let steps = ScreenSteps(
             session: session, file: { artifacts.appending(path: name + $0) },
             runner: { inner in
-                let result = try runner(Step(id: step.id, inner.command, reportsChanges: inner.reportsChanges))
+                var result = try runner(Step(id: step.id, inner.command, reportsChanges: inner.reportsChanges))
+                if case .artifact(let artifact)? = result.output {
+                    result.output = .artifact(try hidingSecrets(artifact, of: planned))
+                }
                 last = result
                 if inner.command != .screenshot { action = result }
                 return result
@@ -287,4 +334,10 @@ extension Command {
         default: false
         }
     }
+}
+
+/// A file that could show a secret's value, which the step does not write.
+struct SecretsShow: LocalizedError {
+    let reason: String
+    var errorDescription: String? { "the step's file could show a secret, so it is not written: \(reason)" }
 }

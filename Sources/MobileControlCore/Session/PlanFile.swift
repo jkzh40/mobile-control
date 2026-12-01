@@ -85,17 +85,25 @@ public struct PlanRun: Sendable {
         return try PlanVariables.fill(step, from: variables)
     }
 
-    /// result with each secret's value in its strings replaced by ${NAME},
-    /// the longest value first, so that one holding another goes whole.
+    /// The secrets' values that are not empty, which no result or file shows.
+    var secretValues: [(name: String, value: String)] {
+        secrets.sorted().compactMap { name in variables?[name].flatMap { $0.isEmpty ? nil : (name, $0) } }
+    }
+
+    /// text with each secret's value replaced by ${NAME}, the longest value
+    /// first, so that one holding another goes whole.
+    func redacting(_ text: String) -> String {
+        secretValues.sorted { $0.value.count > $1.value.count }.reduce(text) {
+            $0.replacingOccurrences(of: $1.value, with: "${\($1.name)}")
+        }
+    }
+
+    /// result with each secret's value in its strings replaced by ${NAME}.
     func redacting(_ result: StepResult) throws -> StepResult {
-        let replacements = secrets.compactMap { name in
-            variables?[name].flatMap { $0.isEmpty ? nil : ($0, "${\(name)}") }
-        }.sorted { $0.0.count > $1.0.count }
-        guard !replacements.isEmpty else { return result }
+        guard !secretValues.isEmpty else { return result }
         func redact(_ value: Any) -> Any {
             switch value {
-            case let string as String:
-                replacements.reduce(string) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+            case let string as String: redacting(string)
             case let array as [Any]: array.map(redact)
             case let object as [String: Any]: object.mapValues(redact)
             default: value
