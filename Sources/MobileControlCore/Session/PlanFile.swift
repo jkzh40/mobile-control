@@ -23,16 +23,19 @@ public struct PlanRun: Sendable {
     /// exited. finish completes the result of the last attempt. When attempt
     /// or finish throws, the finally steps still play before the first error
     /// propagates, so that a broken connection does not leave a location or
-    /// an appearance set.
+    /// an appearance set. When stopRequested returns a signal before a step,
+    /// or before a retry, no more steps play: the finally steps play, then
+    /// play throws RunStopped.
     func play(
         attempt: (_ index: Int, Step) throws -> StepResult,
-        finish: (_ index: Int, Step, StepResult) throws -> StepResult = { $2 }
+        finish: (_ index: Int, Step, StepResult) throws -> StepResult = { $2 },
+        stopRequested: () -> Int32? = StopRequest.signal.get
     ) throws -> (results: [StepResult], finally: [StepResult]) {
         func play(_ index: Int, _ step: Step) throws -> StepResult {
             var result = try attempt(index, step)
             var errors: [String] = []
             while result.status == .failed, result.performed != true, result.appExited != true,
-                errors.count < step.retry?.times ?? 0
+                errors.count < step.retry?.times ?? 0, stopRequested() == nil
             {
                 errors.append(result.error ?? "\(step.command.action) failed")
                 Thread.sleep(forTimeInterval: step.retry?.delay ?? 0)
@@ -46,6 +49,9 @@ public struct PlanRun: Sendable {
         var failure: (any Error)?
         do {
             for (index, step) in steps.enumerated() {
+                if let signal = stopRequested() {
+                    throw RunStopped(signal: signal, before: step.id ?? step.command.action)
+                }
                 let result = try play(index, step)
                 results.append(result)
                 if result.status == .failed { break }

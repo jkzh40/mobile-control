@@ -38,6 +38,26 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(played, ["ok", "fails", "undo-fails", "undo"])
     }
 
+    /// Fails if a run stopped by a signal skips its finally steps, or plays
+    /// on past the step boundary.
+    func testASignalStopsTheRunAtTheNextStepAndPlaysTheFinallySteps() throws {
+        let planned = PlanRun(
+            steps: [Step(id: "rotate", .screenshot), Step(id: "next", .screenshot)],
+            finally: [Step(id: "undo", .clearLocation)])
+        var played: [String] = []
+        var signal: Int32?
+
+        XCTAssertThrowsError(
+            try planned.play(
+                attempt: { _, step in
+                    played.append(step.id ?? "")
+                    if step.id == "rotate" { signal = SIGTERM }
+                    return result(step, .ok)
+                }, stopRequested: { signal })
+        ) { XCTAssertEqual(($0 as? RunStopped)?.before, "next") }
+        XCTAssertEqual(played, ["rotate", "undo"])
+    }
+
     /// Fails if optional is ignored, which stops the plan at a sheet that
     /// shows only sometimes.
     func testAnOptionalStepThatFailsDoesNotStopThePlan() throws {

@@ -553,8 +553,7 @@ final class MCPTools {
         let clear = try arguments["clear"]?.decode(Bool.self) == true
         let action = clear ? "clearLocation" : arguments["waypoints"] != nil ? "locationRoute" : "location"
         let request = try CommandArguments(action, from: arguments, app: false, except: ["clear"])
-        let report = try automation(request.device).run(
-            PlanRun(steps: [Step(id: action, request.command)]), options: SessionOptions())
+        let report = try play(PlanRun(steps: [Step(id: action, request.command)]), on: automation(request.device))
         return try .json(report, isError: !report.succeeded)
     }
 
@@ -618,7 +617,12 @@ final class MCPTools {
     private func reportOf(_ planned: PlanRun, _ device: String?) throws -> Report {
         let automation = try automation(device)
         try ensureSession(automation)
-        return try automation.run(planned, options: SessionOptions())
+        return try play(planned, on: automation)
+    }
+
+    /// A signal during the run ends the server once the sessions it started stop.
+    private func play(_ planned: PlanRun, on automation: Automation) throws -> Report {
+        try StopSignals.during(beforeEnding: shutdown) { try automation.run(planned, options: SessionOptions()) }
     }
 
     /// The device's session, or one started that lasts until shutdown.

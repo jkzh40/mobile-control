@@ -492,9 +492,12 @@ failed one with its error.
   undoes a change the device keeps. Each finally step plays, even after one
   fails, and also when a step cannot run at all, such as when the
   connection to the runner breaks. The report lists their results in
-  `finally`, and the run succeeds only when they do. A run that the CLI's
-  process does not finish, such as one stopped with Ctrl-C, plays no
-  finally steps.
+  `finally`, and the run succeeds only when they do.
+- Ctrl-C (SIGINT) or SIGTERM during a run of the CLI or the MCP server
+  stops it at the next step: the step that plays finishes, the finally
+  steps play, a session the run started stops, and the process ends with
+  the signal. A second signal ends the process at once. A process killed
+  another way plays no finally steps.
 - `"optional": true` on a step reports its failure as `skipped`, with its
   error, and the plan goes on: for a sheet or a prompt that shows only
   sometimes. A step whose app exited still fails.

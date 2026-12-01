@@ -104,8 +104,10 @@ struct ExecutionOptions: ParsableArguments {
     private func execute(_ planned: PlanRun, on automation: Automation, artifacts: URL?) throws -> Report {
         var planned = planned
         if screenshot { planned.steps.append(Step(id: "final", .screenshot)) }
-        return try automation.run(
-            planned, options: session.options(), video: video ? try videoRequest() : nil, artifacts: artifacts)
+        let video = video ? try videoRequest() : nil
+        return try StopSignals.during {
+            try automation.run(planned, options: session.options(), video: video, artifacts: artifacts)
+        }
     }
 }
 
