@@ -3,7 +3,7 @@ import MobileControlKit
 
 public struct JournalEntry: Codable, Sendable, Equatable {
     public enum Event: String, Codable, Sendable {
-        case sessionStarted, step, recordingStarted, recordingStopped, sessionStopped
+        case sessionStarted, step, recordingStarted, recordingStopped, markStarted, markStopped, sessionStopped
     }
 
     /// The journal's schema, which a session's start records. A journal
@@ -18,6 +18,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// The app a step acted on.
     public var bundleIdentifier: String?
     public var step: Step?
+    /// The run the step was in: one call that plays steps, named by the
+    /// time it started.
+    public var run: String?
     /// Whether the step was in the prologue that sets up the app for a run.
     public var prologue: Bool?
     public var result: StepResult?
@@ -28,6 +31,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// The device logs a session wrote when it stopped, and their errors.
     public var logs: [String]?
     public var logErrors: [LogLine]?
+    /// The name of the mark that starts or stops.
+    public var mark: String?
 
     public init(time: Date = Date(), event: Event) {
         self.time = time
@@ -43,10 +48,11 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     }
 
     static func step(
-        _ step: Step, result: StepResult, bundleIdentifier: String?, log: URL?, logOffset: UInt64?
+        _ step: Step, result: StepResult, run: String, bundleIdentifier: String?, log: URL?, logOffset: UInt64?
     ) -> JournalEntry {
         var entry = JournalEntry(event: .step)
         entry.step = step
+        entry.run = run
         entry.prologue = step.isPrologue ? true : nil
         entry.result = result
         entry.bundleIdentifier = bundleIdentifier
@@ -66,6 +72,70 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         entry.logs = logs.isEmpty ? nil : logs
         entry.logErrors = logErrors.isEmpty ? nil : logErrors
         return entry
+    }
+}
+
+/// An entry with its sequence number, its line in the journal, counted
+/// from 1.
+public struct NumberedEntry: Encodable, Sendable {
+    public let seq: Int
+    public let entry: JournalEntry
+
+    public init(seq: Int, entry: JournalEntry) {
+        self.seq = seq
+        self.entry = entry
+    }
+
+    enum Key: String, CodingKey { case seq }
+
+    public func encode(to encoder: any Encoder) throws {
+        try entry.encode(to: encoder)
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encode(seq, forKey: .seq)
+    }
+}
+
+/// A named range of a journal's entries, from the entry after its start to
+/// the entry before its stop, or to the end while it is open. Marks nest,
+/// and do not overlap partly.
+public struct JournalMark: Equatable, Sendable {
+    public enum Edge: String, CaseIterable, Sendable { case start, stop }
+
+    public var name: String
+    /// The sequence numbers of the start and stop entries.
+    public var start: Int
+    public var stop: Int?
+
+    /// The marks of entries, in the order they started.
+    public static func marks(_ entries: [JournalEntry]) -> [JournalMark] {
+        var marks: [JournalMark] = []
+        var open: [Int] = []
+        for (index, entry) in entries.enumerated() {
+            guard let name = entry.mark else { continue }
+            if entry.event == .markStarted {
+                open.append(marks.count)
+                marks.append(JournalMark(name: name, start: index + 1))
+            } else if entry.event == .markStopped, let at = open.lastIndex(where: { marks[$0].name == name }) {
+                marks[open.remove(at: at)].stop = index + 1
+            }
+        }
+        return marks
+    }
+
+    /// Throws when entries do not let edge be appended: a start of a mark
+    /// that is open, a stop of one that is not, or a stop of one that has a
+    /// mark open inside it.
+    static func check(_ edge: Edge, _ name: String, in entries: [JournalEntry]) throws {
+        let open = marks(entries).filter { $0.stop == nil }.map(\.name)
+        switch edge {
+        case .start:
+            if open.contains(name) { throw MobileControlError.message("the mark \(name) is open") }
+        case .stop:
+            guard open.contains(name) else { throw MobileControlError.message("no mark \(name) is open") }
+            if let inner = open.last, inner != name {
+                throw MobileControlError.message("stop the mark \(inner) first: marks nest and do not overlap")
+            }
+        }
     }
 }
 
@@ -89,10 +159,13 @@ public struct SessionJournal: Sendable {
         try handle.write(contentsOf: line)
     }
 
-    /// The entries, in order. Throws for a journal of another schema.
+    /// The entries, in order: entry n is on line n + 1. A last line without
+    /// its newline is being written, and is left out. Throws for a journal
+    /// of another schema.
     public func entries() throws -> [JournalEntry] {
         guard let data = FileManager.default.contents(atPath: file.path) else { return [] }
-        let entries = try data.split(separator: 0x0A).enumerated().map { index, line in
+        let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).dropLast()
+        let entries = try lines.enumerated().map { index, line in
             do {
                 return try Self.decoder.decode(JournalEntry.self, from: Data(line))
             } catch {
@@ -105,6 +178,17 @@ public struct SessionJournal: Sendable {
             )
         }
         return entries
+    }
+
+    /// Appends the start or stop of a mark. Returns the mark entry's
+    /// sequence number.
+    public func mark(_ edge: JournalMark.Edge, _ name: String) throws -> Int {
+        let entries = try entries()
+        try JournalMark.check(edge, name, in: entries)
+        var entry = JournalEntry(event: edge == .start ? .markStarted : .markStopped)
+        entry.mark = name
+        try append(entry)
+        return entries.count + 1
     }
 
     static var encoder: JSONEncoder {
@@ -129,121 +213,10 @@ public struct SessionJournal: Sendable {
         }
         return decoder
     }
-}
 
-/// A journal as a plan to replay, and as a summary to read.
-public enum JournalExport {
-    public static let defaultLastSteps = 30
-
-    /// The steps that succeeded, as a plan on the first app a step acted on.
-    /// A ref becomes the selector the runner found its element by. A tap on
-    /// an element with neither an identifier nor a label becomes a tap at its
-    /// centre. skipped lists the steps that cannot replay, and the steps whose
-    /// selector needs an index, which rows added above can shift.
-    public static func plan(_ entries: [JournalEntry]) -> (plan: Plan?, skipped: [String]) {
-        var commands: [Step] = []
-        var skipped: [String] = []
-        var bundleIdentifier: String?
-        for entry in entries where entry.event == .step {
-            guard let step = entry.step, let result = entry.result, result.status == .ok else { continue }
-            bundleIdentifier = bundleIdentifier ?? entry.bundleIdentifier
-            if let command = replayable(step.command, result: result) {
-                commands.append(Step(command))
-                if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
-                    skipped.append(
-                        "\(result.id): kept, but found by index \(index) among equal elements; check that it replays on the same one"
-                    )
-                }
-            } else {
-                skipped.append("\(result.id): \(step.command.action) on a ref whose element has no identifier or label")
-            }
-        }
-        guard let bundleIdentifier else { return (nil, skipped) }
-        return (Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands), skipped)
-    }
-
-    /// Writes the plan of entries to file. Returns the lines that report it:
-    /// the file and its step count, then each step skipped.
-    public static func writePlan(_ entries: [JournalEntry], to file: URL) throws -> [String] {
-        let (plan, skipped) = plan(entries)
-        guard let plan else { throw MobileControlError.message("the journal has no step that succeeded") }
-        try JSONEncoder.prettyPrinted.encode(plan).write(to: file)
-        return ["wrote \(file.path): \(plan.commands.count) steps"] + skipped.map { "skipped \($0)" }
-    }
-
-    private static func replayable(_ command: Command, result: StepResult) -> Command? {
-        guard command.selector?.ref != nil else { return command }
-        if let selector = result.resolvedSelector { return command.replacingSelector(with: selector) }
-        if case .tap = command, case .element(let element)? = result.output, let frame = element.frame {
-            return .tapAt(frame.center, space: .points)
-        }
-        return nil
-    }
-
-    /// The session in short: its device and start, the step count, every
-    /// failure, crash and recording, the most frequent log errors, and the
-    /// last steps other than the prologues that succeeded.
-    public static func summary(_ entries: [JournalEntry], lastSteps: Int = defaultLastSteps, logErrors: Int = 10)
-        -> String
-    {
-        var lines: [String] = []
-        let time = DateFormatter()
-        time.locale = Locale(identifier: "en_US_POSIX")
-        time.dateFormat = "HH:mm:ss.SSS"
-        if let start = entries.first(where: { $0.event == .sessionStarted }), let device = start.device {
-            lines.append(
-                "session on \(device.name) (\(device.identifier)) from \(ISO8601DateFormatter().string(from: start.time))"
-            )
-            if let directory = start.directory { lines.append("files: \(directory)") }
-        }
-        let steps = entries.filter { $0.event == .step }
-        let failed = steps.filter { $0.result?.status == .failed }
-        lines.append("\(steps.count) steps, \(failed.count) failed")
-        var notable: [String] = []
-        for entry in steps {
-            guard let result = entry.result else { continue }
-            let at = time.string(from: entry.time)
-            if result.status == .failed { notable.append("\(at) failed \(describe(entry)): \(result.error ?? "")") }
-            if let crash = result.crash {
-                notable.append(
-                    "\(at) crash \(crash.process) \([crash.exception, crash.signal].compactMap { $0 }.joined(separator: " ")) \(crash.file)"
-                )
-            } else if result.appExited == true {
-                notable.append("\(at) the app exited")
-            }
-        }
-        for entry in entries where entry.event == .recordingStarted || entry.event == .recordingStopped {
-            notable.append("\(time.string(from: entry.time)) \(entry.event.rawValue) \(entry.file ?? "")")
-        }
-        if !notable.isEmpty { lines += ["", "notable:"] + notable }
-        let errors = LogLine.folded(
-            steps.flatMap { $0.result?.logErrors ?? [] } + entries.flatMap { $0.logErrors ?? [] })
-        if !errors.isEmpty {
-            let total = errors.reduce(0) { $0 + ($1.count ?? 1) }
-            lines += ["", "log errors: \(total) lines, \(errors.count) distinct; the most frequent:"]
-            for line in errors.sorted(by: { ($0.count ?? 1) > ($1.count ?? 1) }).prefix(logErrors) {
-                let message = line.message.count > 200 ? line.message.prefix(199) + "…" : line.message
-                lines.append("\(line.count ?? 1)× \(line.level.lowercased()) \(message)")
-            }
-        }
-        lines += ["", "last steps:"]
-        let shown = steps.filter { $0.prologue != true || $0.result?.status != .ok }
-        for entry in shown.suffix(lastSteps) {
-            guard let result = entry.result else { continue }
-            lines.append(
-                "\(time.string(from: entry.time)) \(result.status.rawValue) \(describe(entry)) "
-                    + String(format: "%.2f s", result.seconds))
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    private static func describe(_ entry: JournalEntry) -> String {
-        guard let step = entry.step else { return "" }
-        var text = step.command.action
-        if let selector = step.command.selector { text += " " + selector.description }
-        if case .element(let element)? = entry.result?.output, step.command.selector?.ref != nil {
-            text += " (\(element.type ?? "") \(element.identifier.map { "#\($0)" } ?? "") \(element.label ?? ""))"
-        }
-        return text
+    /// The JSON line of an entry and its sequence number, as the journal
+    /// writes entries.
+    public static func line(_ entry: NumberedEntry) throws -> String {
+        String(decoding: try encoder.encode(entry), as: UTF8.self)
     }
 }

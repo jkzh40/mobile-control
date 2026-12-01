@@ -1,0 +1,55 @@
+{
+  "version": 6,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "none",
+  "launchArguments": [],
+  "launchEnvironment": {},
+  "waitsForIdle": true,
+  "reportsChanges": false,
+  "commands": [
+    {
+      "action": "activate",
+      "bundleIdentifier": "com.apple.Preferences"
+    },
+    {
+      "action": "swipe",
+      "direction": "up",
+      "selector": {
+        "identifier": "com.apple.settings.general.airDrop",
+        "type": "button"
+      }
+    },
+    {
+      "action": "swipe",
+      "direction": "down",
+      "selector": {
+        "identifier": "com.apple.settings.general.airDrop",
+        "type": "button"
+      }
+    },
+    {
+      "action": "tap",
+      "selector": {
+        "identifier": "com.apple.settings.general.about",
+        "type": "button"
+      },
+      "timeout": 5
+    },
+    {
+      "action": "waitGone",
+      "selector": {
+        "identifier": "com.apple.settings.general.deviceStorage",
+        "type": "button"
+      },
+      "timeout": 5
+    },
+    {
+      "action": "tap",
+      "selector": {
+        "identifier": "com.apple.settings.general",
+        "type": "button"
+      },
+      "timeout": 5
+    }
+  ]
+}

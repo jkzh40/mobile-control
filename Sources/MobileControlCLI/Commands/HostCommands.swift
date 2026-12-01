@@ -127,36 +127,110 @@ struct ClipCommand: ParsableCommand {
 
 struct JournalCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "journal", abstract: "Summarize a session's journal, or export it as a plan.",
-        discussion: "Reads the running session's journal, or the one --file names.")
+        commandName: "journal", abstract: "Summarize a session's journal, follow it, or export it as a plan.",
+        discussion: """
+            Reads the running session's journal, or the one --file names. Each entry's sequence number is its \
+            line in journal.jsonl. --run, --last-run and --mark choose the steps --export-plan writes.
+            """,
+        subcommands: [Mark.self])
 
     @OptionGroup var destination: DestinationOptions
 
     @Option(help: "A journal.jsonl file, of a session that has ended.")
     var file: String?
 
-    @Option(help: "Write the steps that succeeded as a plan to this file.")
+    @Option(help: "Write the steps whose action ran as a plan to this file.")
     var exportPlan: String?
+
+    @Option(name: .customLong("run"), help: "Export the steps of this run.")
+    var runId: String?
+
+    @Flag(help: "Export the steps of the last run.")
+    var lastRun = false
+
+    @Option(help: "Export the steps inside the last mark of this name.")
+    var mark: String?
+
+    @Flag(help: "Keep read-only steps in the plan: tree, screenshot, describe, exists, elementAt and see.")
+    var keepReads = false
+
+    @Option(help: "Summarize, or follow, only the entries after this sequence number.")
+    var since: Int?
+
+    @Flag(help: "Print each new entry as a JSON line until the session stops.")
+    var follow = false
 
     @Option(help: "The most recent steps to list.")
     var lastSteps = JournalExport.defaultLastSteps
 
-    func run() throws {
-        let journal: SessionJournal
-        if let file {
-            journal = SessionJournal(file: absolute(file))
-        } else {
-            let automation = try destination.automation()
-            guard let session = try automation.session() else {
-                throw MobileControlError.message("\(automation.device.name) has no session; pass --file")
-            }
-            journal = session.journal
+    func validate() throws {
+        if exportPlan == nil, runId != nil || lastRun || mark != nil || keepReads {
+            throw ValidationError("--run, --last-run, --mark and --keep-reads go with --export-plan")
         }
+        if follow, exportPlan != nil { throw ValidationError("--follow does not export a plan") }
+        if let since, since < 0 { throw ValidationError("--since is a sequence number, 0 or more") }
+    }
+
+    func run() throws {
+        let journal = try JournalCommand.journal(file: file, destination: destination)
+        if follow { return try JournalCommand.follow(journal, since: since) }
         let entries = try journal.entries()
-        guard let exportPlan else { return print(JournalExport.summary(entries, lastSteps: lastSteps)) }
-        for line in try JournalExport.writePlan(entries, to: absolute(exportPlan)) { print(line) }
+        guard let exportPlan else {
+            return print(JournalExport.summary(entries, since: since ?? 0, lastSteps: lastSteps))
+        }
+        let range = try JournalRange(run: runId, lastRun: lastRun, mark: mark)
+        for line in try JournalExport.writePlan(entries, range: range, keepsReads: keepReads, to: absolute(exportPlan))
+        {
+            print(line)
+        }
+    }
+
+    static func journal(file: String?, destination: DestinationOptions) throws -> SessionJournal {
+        if let file { return SessionJournal(file: absolute(file)) }
+        let automation = try destination.automation()
+        guard let session = try automation.session() else {
+            throw MobileControlError.message("\(automation.device.name) has no session; pass --file")
+        }
+        return session.journal
+    }
+
+    /// How often --follow reads the journal again.
+    private static let followInterval = 0.5
+
+    /// Prints the entries after since, or from now, as they arrive, until
+    /// the session stops.
+    private static func follow(_ journal: SessionJournal, since: Int?) throws {
+        var printed = try since ?? journal.entries().count
+        while true {
+            let entries = try journal.entries()
+            for (index, entry) in entries.enumerated().dropFirst(printed) {
+                print(try SessionJournal.line(NumberedEntry(seq: index + 1, entry: entry)))
+                if entry.event == .sessionStopped { return }
+            }
+            printed = max(printed, entries.count)
+            fflush(stdout)
+            Thread.sleep(forTimeInterval: followInterval)
+        }
+    }
+
+    struct Mark: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Start or stop a named range of the running session's journal.",
+            discussion: "Marks nest, and do not overlap partly. journal --export-plan --mark exports one.")
+
+        @OptionGroup var destination: DestinationOptions
+
+        @Argument(help: "start or stop.") var edge: JournalMark.Edge
+        @Argument(help: "The mark's name.") var name: String
+
+        func run() throws {
+            let seq = try JournalCommand.journal(file: nil, destination: destination).mark(edge, name)
+            print("#\(seq) mark \(edge.rawValue) \(name)")
+        }
     }
 }
+
+extension JournalMark.Edge: ExpressibleByArgument {}
 
 /// How a stream of frames is captured. Shared by every command that streams.
 struct FrameOptions: ParsableArguments {

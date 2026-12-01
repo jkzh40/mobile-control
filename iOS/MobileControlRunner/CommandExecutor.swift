@@ -56,6 +56,7 @@ final class CommandExecutor {
         resolvedSelector = nil
         issues.begin()
         var result: StepResult
+        var ran = false
         do {
             // An action at a ref finds its element in a snapshot, which is
             // also the baseline of its changes.
@@ -67,6 +68,7 @@ final class CommandExecutor {
                 baseline = lastEntries
             }
             let output = try perform(step.command, refTree: refTree)
+            ran = true
             let issues = issues.end()
             result = StepResult(
                 id: id, action: action, status: issues.isEmpty ? .ok : .failed,
@@ -109,6 +111,7 @@ final class CommandExecutor {
         } else {
             self.watched = nil
         }
+        if ran, result.status == .failed { result.performed = true }
         result.seconds = Date().timeIntervalSince(started)
         return result
     }

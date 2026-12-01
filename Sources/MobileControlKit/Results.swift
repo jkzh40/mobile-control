@@ -328,6 +328,9 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// Wall time of the step on the runner.
     public var seconds: Double
     public var error: String?
+    /// True on a failed step whose action ran: a tap whose changes cannot
+    /// be read, or an action during which XCTest reported an issue.
+    public var performed: Bool?
     public var output: Output?
     /// For a step on a ref, the selector the runner found its element by.
     public var resolvedSelector: ElementSelector?

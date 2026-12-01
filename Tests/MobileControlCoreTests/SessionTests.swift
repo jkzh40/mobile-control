@@ -106,7 +106,7 @@ extension SessionTests {
         XCTAssertEqual(found.matches.first?.element.frame.x ?? 0, 150, accuracy: 2)
         XCTAssertLessThan(comparison.score, 0.8)
         XCTAssertEqual(runner.received.map(\.command.action), ["target", "screenshot", "screenshot"])
-        let plan = JournalExport.plan(try session.journal.entries()).plan
+        let plan = try JournalExport.plan(try session.journal.entries()).plan
         XCTAssertEqual(plan?.commands.map(\.command.action), ["target", "find"])
     }
 

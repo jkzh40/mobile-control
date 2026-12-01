@@ -107,7 +107,9 @@ mobile-control find <bundle-id> --text Continue     # or --reference icon.png [-
 mobile-control compare <bundle-id> --reference slot.png --region 20 30 64 64 [--minimum-score 0.8]
 mobile-control record start [--quality 0.6] [--fps 60] | stop   # the screen, on demand
 mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
-mobile-control journal [--export-plan plan.json]    # the session in short, or as a plan
+mobile-control journal [--since N] [--follow]       # the session in short, or new entries
+mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
+mobile-control journal mark start login | mark stop login   # name a range of the journal
 mobile-control run plan.json                        # or - for a plan on standard input
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]'
 ```
@@ -203,6 +205,8 @@ Each step's result has its `status`, `seconds`, `error` when it failed, its
   given, and MCP tools unless `reportsChanges` is false. A plan file reports
   them only when it or the step sets `reportsChanges`, since a replay checks
   its steps' results and the changes cost snapshots after each action.
+- `performed`: true on a failed step whose action ran, such as a tap whose
+  changes cannot be read.
 - `appExited`: the app stopped since the previous step, or during this one,
   without a step that stops it. The step fails. When the exit came before the
   step, the step did not run. The runner tracks the app's process, since
@@ -275,21 +279,53 @@ for the interface orientation, at once.
 ### Journal
 
 Each session writes `journal.jsonl` in its directory: a timestamped line per
-step with its result, the app, and how far the app's log ran, and a line per
-session start and stop and recording start and stop. It is the session's
-record for review.
+step with its result, its run, the app, and how far the app's log ran, and a
+line per session start and stop, recording start and stop, and mark start
+and stop. It is the session's record for review. An entry's sequence number
+is its line, counted from 1.
 
-- `journal` summarizes the running session, or the one `--file` names: its
-  failures, crashes and recordings, the most frequent log errors, and the
-  last steps.
-- `journal --export-plan plan.json` writes the steps that succeeded as a
-  plan. A ref becomes the step's `resolvedSelector`. A tap on an element
-  with neither an identifier nor a label becomes a tap at its centre, and
-  other steps on such an element are left out and listed. A step whose
-  selector needs an index is kept and listed: elements added before it shift
-  the index.
 - A session's start records the journal's `schema`, 2. `journal` reads only
   journals of its own schema.
+- A run is one call that plays steps: a shortcut, `steps`, `run` or an MCP
+  tool. Its id is the time it started, such as `20261201-130108-460`.
+- `journal` summarizes the running session, or the one `--file` names: its
+  failures, crashes, recordings and marks, its last runs, the most frequent
+  log errors, and the last steps, each with its sequence number. The last
+  line is `next: N`. `--since N` summarizes the entries after N, so an
+  agent reads each entry once.
+- `journal --follow` prints each new entry as a JSON line with its `seq`,
+  until the session stops. `--since N` starts after entry N.
+- `journal mark start <name>` and `journal mark stop <name>` name the
+  entries between them. Marks nest, and do not overlap partly: a stop of a
+  mark that is not open, or that has a mark open inside it, fails.
+
+```sh
+mobile-control journal mark start login
+mobile-control tap com.example.app --ref e12
+mobile-control journal mark stop login
+mobile-control journal --export-plan login.json --mark login
+```
+
+`journal --export-plan plan.json` writes the steps whose action ran as a
+plan, with `initialState` `none` on the first app a step acted on.
+[Examples/exported-general-about.json](Examples/exported-general-about.json)
+is one, exported from a session with ref steps on an iPad's Settings.
+
+- `--mark <name>` exports the steps inside the last mark of that name,
+  `--run <id>` the steps of a run, and `--last-run` those of the last run.
+- A step that failed after its action ran, such as a tap whose changes
+  cannot be read, has `performed: true` and is kept. A step that failed
+  before it acted is left out and listed.
+- A prologue step stays when it changes what the replay has: an `activate`
+  of an app that is not in front, a `target` of another app, `idleWaits` set
+  the other way, and every `launch`.
+- Read-only steps are left out: `tree`, `screenshot`, `describe`, `exists`,
+  `elementAt` and `see`. `--keep-reads` keeps them.
+- A ref becomes the step's `resolvedSelector`. A tap on an element with
+  neither an identifier nor a label becomes a tap at its centre, and other
+  steps on such an element are left out and listed. A step whose selector
+  needs an index is kept and listed: elements added before it shift the
+  index.
 
 ## Vision
 
@@ -313,8 +349,8 @@ a file, and the MCP tools return it as a JPEG.
   `timeout`. See [Watching the screen](#watching-the-screen).
 - A region is in `space`: points (the default), pixels of the upright
   screenshot, or normalized from 0 to 1 across it.
-- The journal records these steps with their outputs, and an exported plan
-  keeps them.
+- The journal records these steps with their outputs. An exported plan
+  keeps `find`, `compare` and `waitScreen`, and `see` with `--keep-reads`.
 
 - `find --reference` finds an image anywhere on the screen, at 0.75 to 1.5
   times its size (`--scale-min`, `--scale-max`), in about 0.5 s on an 11-inch
@@ -513,6 +549,9 @@ The output is shaped for a model:
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of
   [Vision](#vision), with the same fields and defaults. With `overlay`, the
   first three add the screenshot with their boxes, as a JPEG.
+- `journal` takes the CLI's options as `since`, `exportPlan`, `run`,
+  `lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or
+  `{"stop": name}` starts or stops a mark.
 - Screenshots come back as JPEG, scaled to 1024 px on the long edge
   (`maxSize`), and `screenshot` crops to a `ref` or a `region` in points. The
   full PNG stays in the session directory.

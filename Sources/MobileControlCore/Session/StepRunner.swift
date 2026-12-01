@@ -19,8 +19,10 @@ public struct StepRunner: Sendable {
     /// The results up to and including the first failed step. A step's file
     /// is written as `NN-<id>.<extension>`, NN its position among the steps
     /// after the prologue, as default ids count, and 00 in the prologue. Its
-    /// result carries the path.
+    /// result carries the path. The journal names the steps' run by the time
+    /// it started.
     public func run(_ steps: [Step]) throws -> [StepResult] {
+        let run = Timestamp.directoryName(Date())
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         var session = self.session
         var app: String?
@@ -58,7 +60,7 @@ public struct StepRunner: Sendable {
             if let app { diagnose(&result, app: app, session: &session) }
             try session.journal.append(
                 .step(
-                    step, result: result, bundleIdentifier: app,
+                    step, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
                     logOffset: app.flatMap { session.logOffsets[$0] }))
             results.append(result)

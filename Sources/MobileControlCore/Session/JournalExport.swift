@@ -1,0 +1,267 @@
+import Foundation
+import MobileControlKit
+
+/// Which entries of a journal an export covers.
+public enum JournalRange: Equatable, Sendable {
+    case all
+    /// The steps of one run.
+    case run(String)
+    /// The steps of the run of the last step.
+    case lastRun
+    /// The entries inside the last mark of a name.
+    case mark(String)
+
+    /// The range at most one of run, lastRun and mark names, or all.
+    public init(run: String?, lastRun: Bool, mark: String?) throws {
+        switch (run, lastRun, mark) {
+        case (nil, false, nil): self = .all
+        case (let run?, false, nil): self = .run(run)
+        case (nil, true, nil): self = .lastRun
+        case (nil, false, let mark?): self = .mark(mark)
+        default: throw MobileControlError.message("give one of a run, the last run and a mark")
+        }
+    }
+
+    /// The positions of entries in the range. Throws when the run or the
+    /// mark is not in entries.
+    func positions(in entries: [JournalEntry]) throws -> [Int] {
+        switch self {
+        case .all:
+            return Array(entries.indices)
+        case .run(let run):
+            let positions = entries.indices.filter { entries[$0].run == run }
+            if positions.isEmpty { throw MobileControlError.message("the journal has no run \(run)") }
+            return positions
+        case .lastRun:
+            guard let run = entries.last(where: { $0.run != nil })?.run else {
+                throw MobileControlError.message("the journal has no run")
+            }
+            return try JournalRange.run(run).positions(in: entries)
+        case .mark(let name):
+            guard let mark = JournalMark.marks(entries).last(where: { $0.name == name }) else {
+                throw MobileControlError.message("the journal has no mark \(name)")
+            }
+            return Array(mark.start..<((mark.stop ?? entries.count + 1) - 1))
+        }
+    }
+}
+
+/// A journal as a plan to replay, and as a summary to read.
+public enum JournalExport {
+    public static let defaultLastSteps = 30
+
+    /// A plan of a journal's steps, and what it left out.
+    public struct Export: Sendable {
+        public var plan: Plan?
+        /// The steps that cannot replay, and the kept steps a person should
+        /// check, each with its reason.
+        public var skipped: [String]
+        /// Read-only steps and prologue steps that repeat the app's state.
+        public var readsLeftOut = 0
+        public var prologueLeftOut = 0
+    }
+
+    /// The steps of range whose action ran, as a plan on the first app a
+    /// step acted on.
+    ///
+    /// - A ref becomes the selector the runner found its element by. A tap
+    ///   on an element with neither an identifier nor a label becomes a tap
+    ///   at its centre.
+    /// - A prologue step stays when it changes what the replay has: an
+    ///   activate of an app that is not in front, a target of another app,
+    ///   idle waits set the other way, and every launch.
+    /// - Read-only steps stay only with keepsReads.
+    /// - skipped lists the steps that failed before they acted, that cannot
+    ///   replay, or whose selector needs an index, which elements added
+    ///   before it shift.
+    public static func plan(_ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false) throws
+        -> Export
+    {
+        var export = Export(skipped: [])
+        var commands: [Step] = []
+        var bundleIdentifier: String?
+        var named: String?
+        var inFront: String?
+        var idleWaits = true
+        for position in try range.positions(in: entries) {
+            let entry = entries[position]
+            guard entry.event == .step, let step = entry.step, let result = entry.result else { continue }
+            bundleIdentifier = bundleIdentifier ?? entry.bundleIdentifier
+            named = named ?? bundleIdentifier
+            defer {
+                switch step.command {
+                case .launch, .activate:
+                    named = step.command.bundleIdentifier
+                    inFront = step.command.bundleIdentifier
+                case .target(let app): named = app
+                case .idleWaits(let enabled): idleWaits = enabled
+                default: break
+                }
+                if result.appState != .runningForeground || result.appExited == true { inFront = nil }
+            }
+            guard result.status == .ok || result.performed == true else {
+                export.skipped.append("\(result.id): \(step.command.action) failed before it acted")
+                continue
+            }
+            if entry.prologue == true, repeats(step.command, named: named, inFront: inFront, idleWaits: idleWaits) {
+                export.prologueLeftOut += 1
+                continue
+            }
+            if !keepsReads, onlyReads(step.command) {
+                export.readsLeftOut += 1
+                continue
+            }
+            guard let command = replayable(step.command, result: result) else {
+                export.skipped.append(
+                    "\(result.id): \(step.command.action) on a ref whose element has no identifier or label")
+                continue
+            }
+            commands.append(Step(command))
+            if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
+                export.skipped.append(
+                    "\(result.id): kept, but found by index \(index) among equal elements; check that it replays on the same one"
+                )
+            }
+        }
+        if let bundleIdentifier {
+            export.plan = Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands)
+        }
+        return export
+    }
+
+    /// Writes the plan of range to file. Returns the lines that report it:
+    /// the file, its step count and the steps left out, then each step
+    /// skipped.
+    public static func writePlan(
+        _ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false, to file: URL
+    ) throws -> [String] {
+        let export = try plan(entries, range: range, keepsReads: keepsReads)
+        guard let plan = export.plan else { throw MobileControlError.message("the journal has no step in the range") }
+        try JSONEncoder.prettyPrinted.encode(plan).write(to: file)
+        return [
+            "wrote \(file.path): \(plan.commands.count) steps; left out \(export.readsLeftOut) read-only steps and "
+                + "\(export.prologueLeftOut) prologue steps that repeat the app's state"
+        ] + export.skipped.map { "skipped \($0)" }
+    }
+
+    /// Whether a prologue step sets what the replay already has.
+    private static func repeats(_ command: Command, named: String?, inFront: String?, idleWaits: Bool) -> Bool {
+        switch command {
+        case .activate(let app): inFront == app
+        case .target(let app): named == app
+        case .idleWaits(let enabled): enabled == idleWaits
+        default: false
+        }
+    }
+
+    /// Whether a step only reads the app or the screen, so that a replay
+    /// needs it for nothing.
+    private static func onlyReads(_ command: Command) -> Bool {
+        switch command {
+        case .tree, .screenshot, .describe, .exists, .elementAt, .see: true
+        default: false
+        }
+    }
+
+    private static func replayable(_ command: Command, result: StepResult) -> Command? {
+        guard command.selector?.ref != nil else { return command }
+        if let selector = result.resolvedSelector { return command.replacingSelector(with: selector) }
+        if case .tap = command, case .element(let element)? = result.output, let frame = element.frame {
+            return .tapAt(frame.center, space: .points)
+        }
+        return nil
+    }
+
+    /// The entries after the first since, in short: the session's device
+    /// and start when since is 0, the step count, every failure, crash,
+    /// recording and mark, the runs, the most frequent log errors, and the
+    /// last steps other than the prologues that succeeded. Each event shows
+    /// its sequence number. The last line is the cursor of the next call.
+    public static func summary(
+        _ entries: [JournalEntry], since: Int = 0, lastSteps: Int = defaultLastSteps, logErrors: Int = 10
+    ) -> String {
+        var lines: [String] = []
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "en_US_POSIX")
+        time.dateFormat = "HH:mm:ss.SSS"
+        if since == 0, let start = entries.first(where: { $0.event == .sessionStarted }), let device = start.device {
+            lines.append(
+                "session on \(device.name) (\(device.identifier)) from \(ISO8601DateFormatter().string(from: start.time))"
+            )
+            if let directory = start.directory { lines.append("files: \(directory)") }
+        }
+        let numbered = entries.enumerated().dropFirst(since).map { (seq: $0.offset + 1, entry: $0.element) }
+        func at(_ item: (seq: Int, entry: JournalEntry)) -> String {
+            "#\(item.seq) \(time.string(from: item.entry.time))"
+        }
+        let steps = numbered.filter { $0.entry.event == .step }
+        let failed = steps.filter { $0.entry.result?.status == .failed }
+        lines.append("\(steps.count) steps, \(failed.count) failed" + (since > 0 ? " after #\(since)" : ""))
+        var notable: [String] = []
+        for item in numbered {
+            let entry = item.entry
+            switch entry.event {
+            case .step:
+                guard let result = entry.result else { continue }
+                if result.status == .failed {
+                    notable.append("\(at(item)) failed \(describe(entry)): \(result.error ?? "")")
+                }
+                if let crash = result.crash {
+                    notable.append(
+                        "\(at(item)) crash \(crash.process) \([crash.exception, crash.signal].compactMap { $0 }.joined(separator: " ")) \(crash.file)"
+                    )
+                } else if result.appExited == true {
+                    notable.append("\(at(item)) the app exited")
+                }
+            case .recordingStarted, .recordingStopped:
+                notable.append("\(at(item)) \(entry.event.rawValue) \(entry.file ?? "")")
+            case .markStarted, .markStopped:
+                notable.append("\(at(item)) \(entry.event.rawValue) \(entry.mark ?? "")")
+            case .sessionStarted, .sessionStopped:
+                break
+            }
+        }
+        if !notable.isEmpty { lines += ["", "notable:"] + notable }
+        var runs: [(run: String, steps: Int, failed: Int)] = []
+        for item in steps {
+            guard let run = item.entry.run else { continue }
+            if runs.last?.run != run { runs.append((run, 0, 0)) }
+            runs[runs.count - 1].steps += 1
+            if item.entry.result?.status == .failed { runs[runs.count - 1].failed += 1 }
+        }
+        if !runs.isEmpty {
+            lines += ["", "runs: \(runs.count); the last:"]
+            lines += runs.suffix(5).map { "\($0.run): \($0.steps) steps, \($0.failed) failed" }
+        }
+        let errors = LogLine.folded(
+            steps.flatMap { $0.entry.result?.logErrors ?? [] } + numbered.flatMap { $0.entry.logErrors ?? [] })
+        if !errors.isEmpty {
+            let total = errors.reduce(0) { $0 + ($1.count ?? 1) }
+            lines += ["", "log errors: \(total) lines, \(errors.count) distinct; the most frequent:"]
+            for line in errors.sorted(by: { ($0.count ?? 1) > ($1.count ?? 1) }).prefix(logErrors) {
+                let message = line.message.count > 200 ? line.message.prefix(199) + "…" : line.message
+                lines.append("\(line.count ?? 1)× \(line.level.lowercased()) \(message)")
+            }
+        }
+        lines += ["", "last steps:"]
+        let shown = steps.filter { $0.entry.prologue != true || $0.entry.result?.status != .ok }
+        for item in shown.suffix(lastSteps) {
+            guard let result = item.entry.result else { continue }
+            lines.append(
+                "\(at(item)) \(result.status.rawValue) \(describe(item.entry)) "
+                    + String(format: "%.2f s", result.seconds))
+        }
+        lines += ["", "next: \(max(since, entries.count))"]
+        return lines.joined(separator: "\n")
+    }
+
+    private static func describe(_ entry: JournalEntry) -> String {
+        guard let step = entry.step else { return "" }
+        var text = step.command.action
+        if let selector = step.command.selector { text += " " + selector.description }
+        if step.command.selector?.ref != nil, let resolved = entry.result?.resolvedSelector {
+            text += " (\(resolved.description))"
+        }
+        return text
+    }
+}

@@ -30,7 +30,9 @@ final class MCPTools {
         6. Wait with waitStable or wait, not pause.
         7. On a screen the tree does not describe, such as a game or a map, read it with see, find text or an \
         icon with find, wait with wait_for_screen, and act with tapAt in pixels at a match's center.
-        8. Call journal at the end for a summary of the session, or a plan that replays it.
+        8. Call journal for a summary of the session, with since set to the last call's next for what is new.
+        9. To replay a flow, call journal with mark {"start": name} before it and {"stop": name} after it, then \
+        with exportPlan and marked.
         A tool starts the device's session when it has none. The sessions the server started stop when it exits.
         """
 
@@ -262,12 +264,25 @@ final class MCPTools {
         tool(
             "journal",
             """
-            Summarize the device's session: failures, crashes, the most frequent log errors and the last steps. \
-            exportPlan writes the steps that succeeded as a plan that replays them.
+            Summarize the device's session: failures, crashes, marks, runs, the most frequent log errors and the \
+            last steps. Each entry shows its sequence number, and the summary ends with next, the cursor for since. \
+            exportPlan writes the steps whose action ran as a plan that replays them, without read-only steps and \
+            prologue steps that repeat the app's state. run, lastRun or marked limits it to one run or mark. \
+            mark starts or stops a named range of the journal, and does nothing else.
             """,
             [
                 "device": deviceProperty, "exportPlan": string("A path for the plan."),
+                "run": string("Export the steps of this run, as the summary names it."),
+                "lastRun": boolean("Export the steps of the last run."),
+                "marked": string("Export the steps inside the last mark of this name."),
+                "keepReads": boolean("Keep tree, screenshot, describe, exists, elementAt and see steps in the plan."),
+                "since": integer("Summarize only the entries after this sequence number: the last call's next."),
                 "lastSteps": integer("The most recent steps to list. Defaults to 30."),
+                "mark": .object([
+                    "type": .string("object"),
+                    "description": .string(
+                        "{\"start\": name} or {\"stop\": name}. Marks nest, and do not overlap partly."),
+                ]),
             ]),
     ]
 
@@ -409,12 +424,31 @@ final class MCPTools {
         guard let session = try automation.session() else {
             return .text("\(automation.device.name) has no session", isError: true)
         }
-        let entries = try session.journal.entries()
-        guard let path = request.exportPlan else {
-            return .text(
-                JournalExport.summary(entries, lastSteps: request.lastSteps ?? JournalExport.defaultLastSteps))
+        if let mark = request.mark {
+            let others: [Any?] = [
+                request.exportPlan, request.run, request.lastRun, request.marked, request.keepReads, request.since,
+                request.lastSteps,
+            ]
+            guard others.allSatisfy({ $0 == nil }) else {
+                return .text("mark goes with no argument other than device", isError: true)
+            }
+            let seq = try session.journal.mark(mark.edge, mark.name)
+            return .text("#\(seq) mark \(mark.edge.rawValue) \(mark.name)")
         }
-        return .text(try JournalExport.writePlan(entries, to: URL(fileURLWithPath: path)).joined(separator: "\n"))
+        let entries = try session.journal.entries()
+        let range = try JournalRange(run: request.run, lastRun: request.lastRun ?? false, mark: request.marked)
+        guard let path = request.exportPlan else {
+            guard range == .all, request.keepReads == nil else {
+                return .text("run, lastRun, marked and keepReads go with exportPlan", isError: true)
+            }
+            return .text(
+                JournalExport.summary(
+                    entries, since: request.since ?? 0, lastSteps: request.lastSteps ?? JournalExport.defaultLastSteps))
+        }
+        return .text(
+            try JournalExport.writePlan(
+                entries, range: range, keepsReads: request.keepReads ?? false, to: URL(fileURLWithPath: path)
+            ).joined(separator: "\n"))
     }
 
     private func screenStep(_ request: CommandArguments) throws -> ToolResult {

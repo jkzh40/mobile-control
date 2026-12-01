@@ -151,11 +151,37 @@ struct ClipArguments: ToolArguments {
 }
 
 struct JournalArguments: ToolArguments {
+    /// The start or the stop of a mark, by name.
+    struct Mark: Decodable {
+        var edge: JournalMark.Edge
+        var name: String
+
+        init(from decoder: any Decoder) throws {
+            try decoder.rejectUnknownKeys(Set(JournalMark.Edge.allCases.map(\.rawValue)), in: "a mark")
+            let container = try decoder.singleValueContainer()
+            let edges = try container.decode([String: String].self)
+            guard edges.count == 1, let (key, name) = edges.first, let edge = JournalMark.Edge(rawValue: key) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container, debugDescription: "a mark is {\"start\": name} or {\"stop\": name}")
+            }
+            self.edge = edge
+            self.name = name
+        }
+    }
+
     var device: String?
     var exportPlan: String?
+    var run: String?
+    var lastRun: Bool?
+    var marked: String?
+    var keepReads: Bool?
+    var since: Int?
     var lastSteps: Int?
+    var mark: Mark?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case device, exportPlan, lastSteps }
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, exportPlan, run, lastRun, marked, keepReads, since, lastSteps, mark
+    }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 

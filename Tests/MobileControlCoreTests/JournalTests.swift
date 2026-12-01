@@ -5,9 +5,35 @@ import XCTest
 @testable import MobileControlCore
 
 final class JournalTests: XCTestCase {
-    private func entry(_ step: Step, _ result: StepResult, app: String = "com.example.app") -> JournalEntry {
-        .step(step, result: result, bundleIdentifier: app, log: nil, logOffset: nil)
+    private func entry(
+        _ step: Step, _ result: StepResult, app: String = "com.example.app", run: String = "run-1"
+    ) -> JournalEntry {
+        .step(step, result: result, run: run, bundleIdentifier: app, log: nil, logOffset: nil)
     }
+
+    private func ok(
+        _ command: Command, prologue: Bool = false, run: String = "run-1",
+        appState: AppState = .runningForeground
+    ) -> JournalEntry {
+        var result = StepResult(id: command.action, action: command.action, status: .ok, seconds: 0, output: nil)
+        result.appState = appState
+        return entry(Step(id: command.action, command, isPrologue: prologue), result, run: run)
+    }
+
+    private func prologue(run: String) -> [JournalEntry] {
+        [
+            ok(.activate(bundleIdentifier: "com.example.app"), prologue: true, run: run),
+            ok(.idleWaits(enabled: true), prologue: true, run: run),
+        ]
+    }
+
+    private func mark(_ event: JournalEntry.Event, _ name: String) -> JournalEntry {
+        var entry = JournalEntry(event: event)
+        entry.mark = name
+        return entry
+    }
+
+    private func tap(_ identifier: String) -> Command { .tap(ElementQuery(ElementSelector(identifier: identifier))) }
 
     private func onRef(
         _ command: Command, _ output: Output?, resolved: ElementSelector?, status: StepResult.Status = .ok
@@ -20,7 +46,7 @@ final class JournalTests: XCTestCase {
 
     /// Refs live only in their session, so a replay names each element by
     /// the selector the runner found it by.
-    func testAnExportedPlanReplacesRefsWithTheResolvedSelectorsAndLeavesOutFailedSteps() {
+    func testAnExportedPlanReplacesRefsWithTheResolvedSelectorsAndLeavesOutFailedSteps() throws {
         let ref = ElementQuery(ElementSelector(ref: "e1"))
         let save = ElementSelector(type: .button, identifier: "save")
         let row = ElementSelector(type: .cell, label: "Row")
@@ -45,7 +71,8 @@ final class JournalTests: XCTestCase {
                 StepResult(id: "missing", action: "tap", status: .failed, seconds: 5, error: "no element", output: nil)),
         ]
 
-        let (plan, skipped) = JournalExport.plan(entries)
+        let export = try JournalExport.plan(entries, keepsReads: true)
+        let (plan, skipped) = (export.plan, export.skipped)
 
         XCTAssertEqual(plan?.bundleIdentifier, "com.example.app")
         XCTAssertEqual(
@@ -60,16 +87,104 @@ final class JournalTests: XCTestCase {
                 .tapAt(Point(x: 25, y: 40), space: .points),
             ])
         XCTAssertEqual(
-            skipped.map { $0.prefix { $0 != ":" } }, ["doubleTap", "press"],
-            "the index is listed, as is the unnamed press")
+            skipped.map { $0.prefix { $0 != ":" } }, ["doubleTap", "press", "missing"],
+            "the index is listed, as are the unnamed press and the tap that failed")
     }
 
     func testAJournalOfAnotherSchemaFailsToRead() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: file) }
-        try Data(#"{"time":"2026-01-01T00:00:00.000Z","event":"sessionStarted"}"#.utf8).write(to: file)
+        try Data((#"{"time":"2026-01-01T00:00:00.000Z","event":"sessionStarted"}"# + "\n").utf8).write(to: file)
 
         XCTAssertThrowsError(try SessionJournal(file: file).entries())
+    }
+
+    /// A tap that ran, but whose changes could not be read, changed the app,
+    /// so the replay needs it.
+    func testAFailedStepWhoseActionRanIsExported() throws {
+        var ran = StepResult(
+            id: "tap", action: "tap", status: .failed, seconds: 1, error: "the screen cannot be read", output: nil)
+        ran.performed = true
+        let entries = [
+            entry(Step(tap("save")), ran),
+            entry(
+                Step(tap("gone")),
+                StepResult(id: "missing", action: "tap", status: .failed, seconds: 5, error: "no element", output: nil)),
+        ]
+
+        let export = try JournalExport.plan(entries)
+
+        XCTAssertEqual(export.plan?.commands.map(\.command), [tap("save")])
+        XCTAssertEqual(export.skipped, ["missing: tap failed before it acted"])
+    }
+
+    /// Each call starts with an activate. Only one that brings the app back
+    /// to the front, after the home button, replays.
+    func testAnExportedPlanKeepsOnlyPrologueStepsThatChangeTheAppsStateAndNoReads() throws {
+        let entries =
+            prologue(run: "a") + [ok(tap("one"), run: "a"), ok(.tree(maxDepth: nil), run: "a")]
+            + prologue(run: "b") + [ok(.button(.home), run: "b", appState: .runningBackgroundSuspended)]
+            + prologue(run: "c") + [ok(tap("two"), run: "c"), ok(.idleWaits(enabled: false), prologue: true, run: "c")]
+
+        let export = try JournalExport.plan(entries)
+
+        XCTAssertEqual(
+            export.plan?.commands.map(\.command),
+            [
+                .activate(bundleIdentifier: "com.example.app"), tap("one"), .button(.home),
+                .activate(bundleIdentifier: "com.example.app"), tap("two"), .idleWaits(enabled: false),
+            ])
+        XCTAssertEqual(export.readsLeftOut, 1)
+        XCTAssertEqual(
+            try JournalExport.plan(entries, range: .lastRun).plan?.commands.map(\.command),
+            [.activate(bundleIdentifier: "com.example.app"), tap("two"), .idleWaits(enabled: false)])
+    }
+
+    func testAnExportWithAMarkLeavesOutTheStepsBeforeAndAfterIt() throws {
+        let entries = [
+            ok(tap("before")), mark(.markStarted, "flow"), ok(tap("one")), mark(.markStarted, "inner"),
+            ok(tap("two")), mark(.markStopped, "inner"), mark(.markStopped, "flow"), ok(tap("after")),
+        ]
+
+        let export = try JournalExport.plan(entries, range: .mark("flow"))
+
+        XCTAssertEqual(export.plan?.commands.map(\.command), [tap("one"), tap("two")])
+    }
+
+    func testAMarkStopsOnlyWhenItIsTheInnermostOpenOne() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let journal = SessionJournal(file: file)
+        _ = try journal.mark(.start, "outer")
+        _ = try journal.mark(.start, "inner")
+
+        XCTAssertThrowsError(try journal.mark(.stop, "outer"), "the marks would overlap")
+        XCTAssertThrowsError(try journal.mark(.stop, "other"), "no such mark is open")
+        XCTAssertNoThrow(try journal.mark(.stop, "inner"))
+        XCTAssertNoThrow(try journal.mark(.stop, "outer"))
+    }
+
+    /// An agent reads what happened since its last call: the cursor a
+    /// summary returns leaves out every entry the summary showed.
+    func testTwoSummariesWithTheReturnedCursorNeverRepeatAnEntry() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let journal = SessionJournal(file: file)
+        func next(_ summary: String) throws -> Int {
+            try XCTUnwrap(summary.split(separator: "\n").last.flatMap { Int($0.dropFirst("next: ".count)) })
+        }
+        func shown(_ summary: String) -> Set<Substring> {
+            Set(summary.split(separator: "\n").compactMap { $0.hasPrefix("#") ? $0.prefix { $0 != " " } : nil })
+        }
+        try journal.append(ok(tap("one")))
+        try journal.append(ok(tap("two")))
+        let first = JournalExport.summary(try journal.entries())
+        try journal.append(ok(tap("three")))
+        let second = JournalExport.summary(try journal.entries(), since: try next(first))
+
+        XCTAssertEqual(shown(first), ["#1", "#2"])
+        XCTAssertEqual(shown(second), ["#3"])
+        XCTAssertEqual(try next(second), 3)
     }
 
     func testTheSummaryListsCrashesAndFoldsRepeatedLogErrors() {
