@@ -104,11 +104,14 @@ struct TargetOptions: ParsableArguments {
         if freshLaunch, currentState { throw ValidationError("--fresh-launch and --current-state exclude each other") }
     }
 
-    func steps(_ commands: Command...) -> [Step] {
-        Plan.steps(
-            commands, on: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate,
-            reportsChanges: noChanges ? false : Plan.interactiveReportsChanges)
+    /// The plan that starts the app as the flags say and runs steps.
+    func plan(_ steps: [Step]) -> Plan {
+        Plan(
+            bundleIdentifier: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate,
+            reportsChanges: noChanges ? false : Plan.interactiveReportsChanges, commands: steps)
     }
+
+    func steps(_ commands: Command...) -> [Step] { plan(commands.map { Step($0) }).steps }
 }
 
 struct SelectorOptions: ParsableArguments {

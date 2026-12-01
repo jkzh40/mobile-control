@@ -86,7 +86,7 @@ mobile-control wait-screen [--text Continue [--gone]] [--quiet 0.3] [--timeout 1
 mobile-control watch [--seconds 30] [--scenes N] [--no-analysis]                     # a JSON line per scene
 mobile-control exists <bundle-id> --type searchField
 mobile-control press <bundle-id> --label Photo --seconds 2
-mobile-control swipe <bundle-id> up
+mobile-control swipe <bundle-id> up [--ref e12]     # the app, or an element
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control orientation <bundle-id> landscapeLeft
 mobile-control home                                  # System, over whichever app is in front
@@ -108,9 +108,14 @@ mobile-control compare <bundle-id> --reference slot.png --region 20 30 64 64 [--
 mobile-control record start [--quality 0.6] [--fps 60] | stop   # the screen, on demand
 mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
 mobile-control journal [--export-plan plan.json]    # the session in short, or as a plan
-mobile-control run plan.json
+mobile-control run plan.json                        # or - for a plan on standard input
+mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]'
 ```
 
+- `steps` runs a JSON array of steps, as a plan's `commands` are written,
+  with the shortcuts' flags. It is the counterpart of MCP `run_steps`, and the
+  CLI's way to `doubleTap`, `gesture`, `pause`, `launch`, `activate`,
+  `target`, `terminate` and `idleWaits`, which have no shortcut.
 - Before its action, a shortcut brings the app forward, launching it when it
   is not running. `--fresh-launch` terminates and launches it, and
   `--current-state` leaves it as it is.

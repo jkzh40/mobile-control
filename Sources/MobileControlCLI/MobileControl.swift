@@ -8,7 +8,8 @@ struct MobileControl: ParsableCommand {
         version: "1.0.0",
         subcommands: [
             DevicesCommand.self, ActivateDeviceCommand.self, AppsCommand.self, ConfigureCommand.self,
-            BuildCommand.self, SessionCommand.self, RunCommand.self, TreeCommand.self, TapCommand.self,
+            BuildCommand.self, SessionCommand.self, RunCommand.self, StepsCommand.self, TreeCommand.self,
+            TapCommand.self,
             TapAtCommand.self, ElementAtCommand.self, TypeCommand.self, KeyCommand.self, WaitCommand.self,
             ExistsCommand.self,
             PressCommand.self, HomeCommand.self, ButtonCommand.self, OpenURLCommand.self, SiriCommand.self,

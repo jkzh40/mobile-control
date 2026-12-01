@@ -4,22 +4,63 @@ import MobileControlCore
 import MobileControlKit
 
 struct RunCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "run", abstract: "Run a JSON plan.")
+    static let configuration = CommandConfiguration(
+        commandName: "run", abstract: "Run a JSON plan.",
+        discussion: "Reads the plan from standard input when the file is -. Its references then resolve from here.")
 
-    @Argument(help: "The plan file.")
+    @Argument(help: "The plan file, or - for standard input.")
     var plan: String
 
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws {
-        let url = absolute(plan)
+        let source = plan == "-" ? "standard input" : absolute(plan).path
+        let directory = plan == "-" ? absolute(".") : absolute(plan).deletingLastPathComponent()
         let decoded: Plan
         do {
-            decoded = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: url))
+            let data =
+                plan == "-"
+                ? FileHandle.standardInput.readDataToEndOfFile() : try Data(contentsOf: absolute(plan))
+            decoded = try JSONDecoder().decode(Plan.self, from: data)
         } catch {
-            throw MobileControlError.message("cannot read the plan \(url.path): \(error)")
+            throw MobileControlError.message("cannot read the plan from \(source): \(error)")
         }
-        try execution.run(decoded.resolvingReferences(relativeTo: url.deletingLastPathComponent()).steps)
+        try execution.run(decoded.resolvingReferences(relativeTo: directory).steps)
+    }
+}
+
+struct StepsCommand: ParsableCommand {
+    /// The actions that have no shortcut of their own, which run only as
+    /// steps, here or in a plan.
+    static let actionsWithoutShortcut: Set<String> = [
+        "activate", "doubleTap", "gesture", "idleWaits", "launch", "pause", "target", "terminate",
+    ]
+
+    static let configuration = CommandConfiguration(
+        commandName: "steps", abstract: "Run steps given as JSON on an app.",
+        discussion: """
+            Takes a JSON array of steps, each {"action": ..., fields}, as a plan's commands are written. It is \
+            the counterpart of the MCP tool run_steps. These actions have no shortcut: \
+            \(actionsWithoutShortcut.sorted().joined(separator: ", ")).
+            """)
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument(help: #"A JSON array of steps, such as '[{"action": "doubleTap", "selector": {"ref": "e12"}}]'."#)
+    var steps: String
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws {
+        let decoded: [Step]
+        do {
+            decoded = try JSONDecoder().decode([Step].self, from: Data(steps.utf8))
+        } catch {
+            throw MobileControlError.message("cannot read the steps: \(error)")
+        }
+        let plan = target.plan(decoded).resolvingReferences(relativeTo: absolute("."))
+        try plan.checkIds()
+        try execution.run(plan.steps)
     }
 }
 
@@ -160,16 +201,18 @@ struct TypeCommand: ParsableCommand {
 }
 
 struct SwipeCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "swipe", abstract: "Swipe the app.")
+    static let configuration = CommandConfiguration(
+        commandName: "swipe", abstract: "Swipe the app, or with an element option, the element.")
 
     @OptionGroup var target: TargetOptions
 
     @Argument(help: "up, down, left or right.")
     var direction: SwipeDirection
 
+    @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.swipe(direction, on: nil))) }
+    func run() throws { try execution.run(target.steps(.swipe(direction, on: selection.optionalQuery?.selector))) }
 }
 
 struct DragCommand: ParsableCommand {
