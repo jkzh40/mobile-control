@@ -481,6 +481,11 @@ stops it: the server stops the sessions it started when its input closes,
 and leaves running the ones it found. `stop_session` stops the device's
 session whoever started it.
 
+Each tool's arguments decode into one type: a step's command, an inline plan
+for `run_steps`, or a request for the others. A key the tool does not take
+fails the call. An argument left out takes the default of the command, the
+plan or the CLI.
+
 The output is shaped for a model:
 
 - Results are compact JSON.

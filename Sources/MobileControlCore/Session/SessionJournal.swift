@@ -120,6 +120,9 @@ public struct SessionJournal: Sendable {
 
 /// A journal as a plan to replay, and as a summary to read.
 public enum JournalExport {
+    /// The recent steps a summary lists when its caller does not say.
+    public static let defaultLastSteps = 30
+
     /// The steps that succeeded, as a plan on the first app a step acted on.
     /// A ref becomes the identifier, or else the label, its element had when
     /// the step ran. A tap on an element with neither becomes a tap at its
@@ -165,7 +168,9 @@ public enum JournalExport {
     /// The session in short: its device and start, the step count, every
     /// failure, crash and recording, the most frequent log errors, and the
     /// last steps other than the prologues that succeeded.
-    public static func summary(_ entries: [JournalEntry], lastSteps: Int = 30, logErrors: Int = 10) -> String {
+    public static func summary(_ entries: [JournalEntry], lastSteps: Int = defaultLastSteps, logErrors: Int = 10)
+        -> String
+    {
         var lines: [String] = []
         let time = DateFormatter()
         time.locale = Locale(identifier: "en_US_POSIX")

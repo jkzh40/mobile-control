@@ -252,6 +252,12 @@ extension Command: Codable {
         "waitScreen": readingFields.union([.text, .gone, .minimumScore, .quiet, .longest, .timeout]),
     ]
 
+    /// Every action, by the name a step's `action` gives it.
+    public static var actions: Set<String> { Set(fields.keys) }
+
+    /// The keys a step of action reads besides `action`. Nil for an unknown action.
+    public static func fieldNames(of action: String) -> Set<String>? { fields[action].map { Set($0.map(\.rawValue)) } }
+
     public init(from decoder: any Decoder) throws { try self.init(from: decoder, alongside: []) }
 
     /// Decodes the command from an object that may also hold the keys in

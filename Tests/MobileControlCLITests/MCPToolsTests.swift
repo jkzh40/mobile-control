@@ -1,0 +1,64 @@
+import Foundation
+import MobileControlKit
+import XCTest
+
+@testable import MobileControlCLI
+
+final class MCPToolsTests: XCTestCase {
+    /// The keys each tool's call decodes. A tool missing here fails the schema test.
+    private func decodedKeys(_ tool: String) -> Set<String>? {
+        switch tool {
+        case "list_devices": QueryArguments.keys
+        case "list_apps": AppsArguments.keys
+        case "start_session": SessionArguments.keys
+        case "stop_session", "stop_recording": DeviceArguments.keys
+        case "run_steps": RunStepsArguments.keys
+        case "screenshot": ScreenshotArguments.keys
+        case "tree": TreeArguments.keys
+        case "element_at": CommandArguments.keys("elementAt", app: true)
+        case "see", "find", "compare": CommandArguments.keys(tool, app: true)
+        case "wait_for_screen": CommandArguments.keys("waitScreen", app: false)
+        case "location":
+            CommandArguments.keys("location", "locationRoute", "clearLocation", app: false).union(["clear"])
+        case "start_recording": RecordingArguments.keys
+        case "clip_video": ClipArguments.keys
+        case "journal": JournalArguments.keys
+        default: nil
+        }
+    }
+
+    /// Fails when a field is added to a tool's schema or to the type its call
+    /// decodes, but not to both.
+    func testEachToolsSchemaListsTheKeysItsCallDecodes() throws {
+        for definition in MCPTools.definitions {
+            let name = try XCTUnwrap(definition["name"]?.string)
+            guard case .object(let properties)? = definition["inputSchema"]?["properties"] else {
+                return XCTFail("\(name) has no properties")
+            }
+            XCTAssertEqual(Set(properties.keys), decodedKeys(name), name)
+        }
+    }
+
+    /// Fails when an action is added without telling the model about it.
+    func testTheRunStepsDescriptionNamesEveryAction() throws {
+        let runSteps = try XCTUnwrap(MCPTools.definitions.first { $0["name"]?.string == "run_steps" })
+        let description = try XCTUnwrap(runSteps["description"]?.string)
+        let words = Set(description.split { !$0.isLetter }.map(String.init))
+        XCTAssertEqual(Command.actions.subtracting(words), [])
+    }
+
+    /// Fails if a tool's arguments go back to being read one by one, which
+    /// drops a misspelt key and uses the default.
+    func testAToolRejectsAKeyItDoesNotDecode() {
+        let tools = MCPTools(projectRoot: nil)
+        for (tool, arguments) in [
+            ("journal", JSONValue.object(["lastStep": .number(5)])),
+            ("wait_for_screen", .object(["bundleIdentifier": .string("com.example.app")])),
+        ] {
+            let result = tools.call(tool, arguments: arguments)
+            XCTAssertTrue(result.isError, tool)
+            let text = result.content.first?["text"]?.string ?? ""
+            XCTAssertTrue(text.contains("unknown key"), "\(tool): \(text)")
+        }
+    }
+}

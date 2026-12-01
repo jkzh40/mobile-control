@@ -139,7 +139,7 @@ struct JournalCommand: ParsableCommand {
     var exportPlan: String?
 
     @Option(help: "The most recent steps to list.")
-    var lastSteps = 30
+    var lastSteps = JournalExport.defaultLastSteps
 
     func run() throws {
         let journal: SessionJournal

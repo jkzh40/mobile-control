@@ -1,0 +1,191 @@
+import Foundation
+import MobileControlCore
+import MobileControlKit
+
+/// A tool's arguments as one type. keys lists every key it decodes, and an
+/// argument outside them fails the call, so that a typo does not fall back to
+/// a default. A nil field takes the default of the Core or Kit type it feeds.
+protocol ToolArguments: Decodable {
+    static var keys: Set<String> { get }
+}
+
+/// Decodes T after rejecting the keys T does not decode.
+private struct Strict<T: ToolArguments>: Decodable {
+    let value: T
+
+    init(from decoder: any Decoder) throws {
+        try decoder.rejectUnknownKeys(T.keys, in: "the tool's arguments")
+        value = try T(from: decoder)
+    }
+}
+
+extension JSONValue {
+    func arguments<T: ToolArguments>(_ type: T.Type) throws -> T { try decode(Strict<T>.self).value }
+}
+
+struct QueryArguments: ToolArguments {
+    var query: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case query }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct DeviceArguments: ToolArguments {
+    var device: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct AppsArguments: ToolArguments {
+    var device: String?
+    var query: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, query }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct SessionArguments: ToolArguments {
+    var device: String?
+    var deviceLog: Bool?
+
+    var options: SessionOptions {
+        var options = SessionOptions()
+        if let deviceLog { options.recordsDeviceLog = deviceLog }
+        return options
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, deviceLog }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+enum TreeFormat: String, Decodable {
+    case text, json
+}
+
+/// A plan given inline. Without initialState, waitsForIdle or reportsChanges
+/// it takes a shortcut's: activate, idle waits on, and changes reported.
+struct RunStepsArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String
+    var initialState: InitialState?
+    var launchArguments: [String]?
+    var launchEnvironment: [String: String]?
+    var waitsForIdle: Bool?
+    var reportsChanges: Bool?
+    var treeFormat: TreeFormat?
+    var steps: [Step]
+
+    func plan() throws -> Plan {
+        var plan = Plan(
+            bundleIdentifier: bundleIdentifier, reportsChanges: Plan.interactiveReportsChanges, commands: steps)
+        if let initialState { plan.initialState = initialState }
+        if let launchArguments { plan.launchArguments = launchArguments }
+        if let launchEnvironment { plan.launchEnvironment = launchEnvironment }
+        if let waitsForIdle { plan.waitsForIdle = waitsForIdle }
+        if let reportsChanges { plan.reportsChanges = reportsChanges }
+        try plan.checkIds()
+        return plan
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
+        case reportsChanges, treeFormat, steps
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct ScreenshotArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String
+    var maxSize: Int?
+    var ref: String?
+    var region: Frame?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, bundleIdentifier, maxSize, ref, region }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct TreeArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String
+    var maxDepth: Int?
+    var interactiveOnly: Bool?
+    var root: String?
+    var maxElements: Int?
+    var format: TreeFormat?
+
+    var filter: TreeFilter {
+        var filter = TreeFilter(root: root, maxElements: maxElements)
+        if let interactiveOnly { filter.interactiveOnly = interactiveOnly }
+        return filter
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, bundleIdentifier, maxDepth, interactiveOnly, root, maxElements, format
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct RecordingArguments: ToolArguments {
+    var device: String?
+    var quality: Double?
+    var fps: Double?
+
+    func request() throws -> FrameRequest {
+        try FrameRequest(
+            quality: quality ?? FrameRequest.defaultQuality, framesPerSecond: fps ?? FrameRequest.defaultFramesPerSecond
+        )
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, quality, fps }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct ClipArguments: ToolArguments {
+    var video: String
+    var from: Double
+    var to: Double
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case video, from, to }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct JournalArguments: ToolArguments {
+    var device: String?
+    var exportPlan: String?
+    var lastSteps: Int?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, exportPlan, lastSteps }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+/// A tool that runs one command: its arguments are the command's fields,
+/// the device, and for an app's tool, the bundle identifier, which brings the
+/// app forward first.
+struct CommandArguments {
+    static let envelope: Set<String> = ["device", "bundleIdentifier"]
+
+    var device: String?
+    var bundleIdentifier: String?
+    var command: Command
+
+    /// Decodes the arguments, less the envelope and except, as a step of
+    /// action. Without app, a bundleIdentifier is an unknown key.
+    init(_ action: String, from arguments: JSONValue, app: Bool, except: Set<String> = []) throws {
+        guard case .object(var fields) = arguments else {
+            throw MobileControlError.message("the tool's arguments are an object")
+        }
+        device = try fields.removeValue(forKey: "device")?.decode(String.self)
+        if app { bundleIdentifier = try fields.removeValue(forKey: "bundleIdentifier")?.decode(String.self) }
+        for key in except { fields[key] = nil }
+        fields["action"] = .string(action)
+        command = try JSONValue.object(fields).decode(Command.self)
+    }
+
+    /// The keys a tool of these actions decodes.
+    static func keys(_ actions: String..., app: Bool) -> Set<String> {
+        let fields = actions.map { Command.fieldNames(of: $0) ?? [] }.reduce(Set(), { $0.union($1) })
+        return fields.union(app ? envelope : ["device"])
+    }
+}

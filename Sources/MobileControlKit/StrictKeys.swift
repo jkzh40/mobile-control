@@ -12,7 +12,7 @@ struct AnyKey: CodingKey {
 extension Decoder {
     /// Throws when the object holds a key outside allowed, so that a typo
     /// fails instead of falling back to a default.
-    func rejectUnknownKeys(_ allowed: Set<String>, in what: String) throws {
+    public func rejectUnknownKeys(_ allowed: Set<String>, in what: String) throws {
         let unknown = try container(keyedBy: AnyKey.self).allKeys.map(\.stringValue).filter { !allowed.contains($0) }
         guard let first = unknown.sorted().first else { return }
         let known = allowed.isEmpty ? "it takes no fields" : "it takes \(allowed.sorted().joined(separator: ", "))"

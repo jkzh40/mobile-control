@@ -29,6 +29,7 @@ let package = Package(
         .testTarget(name: "MobileControlKitTests", dependencies: ["MobileControlKit"]),
         .testTarget(
             name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit", "MobileVision"]),
+        .testTarget(name: "MobileControlCLITests", dependencies: ["MobileControlCLI", "MobileControlKit"]),
         .testTarget(name: "MobileVisionTests", dependencies: ["MobileVision", "MobileControlKit"]),
     ]
 )

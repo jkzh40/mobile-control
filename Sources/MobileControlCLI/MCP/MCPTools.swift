@@ -80,6 +80,8 @@ final class MCPTools {
             App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
             terminate. idleWaits (enabled).
             Read: screenshot, which returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit.
+            Screen, read with Apple Vision on the Mac: see, find, compare and waitScreen take the fields of the \
+            see, find, compare and wait_for_screen tools.
             Each result has status, appState and output. An action also has changes: added lines, changed \
             attributes by ref, moved groups and removed refs. appExited, crash and logErrors report a crash and \
             new log errors.
@@ -273,72 +275,60 @@ final class MCPTools {
         do {
             switch name {
             case "list_devices":
-                return try .json(DeviceDiscovery.matching(arguments["query"]?.string, in: try DeviceDiscovery.list()))
+                let query = try arguments.arguments(QueryArguments.self).query
+                return try .json(DeviceDiscovery.matching(query, in: try DeviceDiscovery.list()))
             case "list_apps":
-                return try .json(try automation(arguments).installedApps(matching: arguments["query"]?.string))
+                let request = try arguments.arguments(AppsArguments.self)
+                return try .json(try automation(request.device).installedApps(matching: request.query))
             case "start_session":
-                return try .json(
-                    try start(
-                        automation(arguments),
-                        options: SessionOptions(recordsDeviceLog: arguments["deviceLog"] == .bool(true))))
+                let request = try arguments.arguments(SessionArguments.self)
+                return try .json(try start(automation(request.device), options: request.options))
             case "stop_session":
-                let automation = try automation(arguments)
+                let automation = try automation(try arguments.arguments(DeviceArguments.self).device)
                 guard let record = try automation.session() else {
                     return .text("\(automation.device.name) has no session", isError: true)
                 }
                 started.removeAll { $0.record.device.identifier == record.device.identifier }
                 return try .json(try automation.launcher.stop(record))
             case "run_steps":
-                let plan = Plan(
-                    bundleIdentifier: try required(arguments, "bundleIdentifier"),
-                    initialState: try arguments["initialState"]?.decode(InitialState.self) ?? .activate,
-                    launchArguments: try arguments["launchArguments"]?.decode([String].self) ?? [],
-                    launchEnvironment: try arguments["launchEnvironment"]?.decode([String: String].self) ?? [:],
-                    waitsForIdle: arguments["waitsForIdle"] != .bool(false),
-                    reportsChanges: try arguments["reportsChanges"]?.decode(Bool.self)
-                        ?? Plan.interactiveReportsChanges,
-                    commands: try (arguments["steps"] ?? .array([])).decode([Step].self))
-                try plan.checkIds()
-                return try run(plan.steps, arguments, treeAsText: arguments["treeFormat"]?.string != "json")
+                let request = try arguments.arguments(RunStepsArguments.self)
+                return try run(try request.plan().steps, request.device, treeAsText: request.treeFormat != .json)
             case "screenshot":
-                return try screenshot(arguments)
+                return try screenshot(try arguments.arguments(ScreenshotArguments.self))
             case "tree":
-                return try tree(arguments)
+                return try tree(try arguments.arguments(TreeArguments.self))
             case "element_at":
-                let point = Point(x: try number(arguments, "x"), y: try number(arguments, "y"))
-                let space = try arguments["space"]?.decode(CoordinateSpace.self) ?? .points
-                return try run(steps(arguments, .elementAt(point, space: space)), arguments)
+                let request = try CommandArguments("elementAt", from: arguments, app: true)
+                return try run(try steps(request), request.device)
             case "see", "find", "compare":
-                return try screenStep(name, arguments)
+                return try screenStep(try CommandArguments(name, from: arguments, app: true))
             case "wait_for_screen":
-                return try screenStep("waitScreen", arguments)
+                return try screenStep(try CommandArguments("waitScreen", from: arguments, app: false))
             case "location":
                 return try location(arguments)
             case "start_recording":
-                let automation = try automation(arguments)
-                let request = try FrameRequest(
-                    quality: try arguments["quality"]?.decode(Double.self) ?? FrameRequest.defaultQuality,
-                    framesPerSecond: try arguments["fps"]?.decode(Double.self) ?? FrameRequest.defaultFramesPerSecond)
+                let request = try arguments.arguments(RecordingArguments.self)
+                let automation = try automation(request.device)
+                let frames = try request.request()
                 let file = try automation.defaultRecordingFile()
                 try ensureSession(automation)
                 let worker = try RecordWorkerCommand.arguments(
-                    device: automation.device.identifier, file: file, request: request)
+                    device: automation.device.identifier, file: file, request: frames)
                 return try .json(try automation.startRecording(into: file, worker: worker, options: SessionOptions()))
             case "stop_recording":
-                let automation = try automation(arguments)
+                let automation = try automation(try arguments.arguments(DeviceArguments.self).device)
                 guard let recording = try ScreenRecorder().recording(for: automation.device.identifier) else {
                     return .text("\(automation.device.name) is not recording", isError: true)
                 }
                 return .text(try automation.stopRecording(recording).path)
             case "clip_video":
-                let source = URL(fileURLWithPath: try required(arguments, "video"))
-                let from = try number(arguments, "from")
-                let to = try number(arguments, "to")
-                let clip = VideoClip.defaultFile(for: source, from: from, to: to)
-                try VideoClip.cut(source, from: from, to: to, into: clip)
+                let request = try arguments.arguments(ClipArguments.self)
+                let source = URL(fileURLWithPath: request.video)
+                let clip = VideoClip.defaultFile(for: source, from: request.from, to: request.to)
+                try VideoClip.cut(source, from: request.from, to: request.to, into: clip)
                 return .text(clip.path)
             case "journal":
-                return try journal(arguments)
+                return try journal(try arguments.arguments(JournalArguments.self))
             default:
                 return .text("no tool \(name)", isError: true)
             }
@@ -368,92 +358,71 @@ final class MCPTools {
 
     // MARK: - Tools
 
-    private func tree(_ arguments: JSONValue) throws -> ToolResult {
-        let depth = try arguments["maxDepth"]?.decode(Int.self)
-        let report = try reportOf(steps(arguments, .tree(maxDepth: depth)), arguments)
+    private func tree(_ request: TreeArguments) throws -> ToolResult {
+        let steps = Plan.steps([.tree(maxDepth: request.maxDepth)], on: request.bundleIdentifier)
+        let report = try reportOf(steps, request.device)
         guard report.succeeded, case .tree(let tree)? = report.results.last?.output else {
             return try .json(report.compacted(), isError: true)
         }
-        if arguments["format"]?.string == "json" { return try .json(tree) }
-        let filter = TreeFilter(
-            interactiveOnly: arguments["interactiveOnly"] == .bool(true), root: arguments["root"]?.string,
-            maxElements: try arguments["maxElements"]?.decode(Int.self))
+        if request.format == .json { return try .json(tree) }
+        let filter = request.filter
         if let root = filter.root, CompactTree.find(root, in: tree) == nil {
             return .text("the tree has no element \(root)", isError: true)
         }
         return .text(CompactTree.text(tree, filter: filter))
     }
 
-    private func screenshot(_ arguments: JSONValue) throws -> ToolResult {
-        let ref = arguments["ref"]?.string
-        let commands: [Command] = (ref.map { [.exists(ElementSelector(ref: $0))] } ?? []) + [.screenshot]
-        let report = try reportOf(
-            Plan.steps(commands, on: try required(arguments, "bundleIdentifier")), arguments)
+    private func screenshot(_ request: ScreenshotArguments) throws -> ToolResult {
+        let commands: [Command] = (request.ref.map { [.exists(ElementSelector(ref: $0))] } ?? []) + [.screenshot]
+        let report = try reportOf(Plan.steps(commands, on: request.bundleIdentifier), request.device)
         guard report.succeeded, case .artifact(let artifact)? = report.results.last?.output,
             let path = artifact.path, let png = FileManager.default.contents(atPath: path)
         else { return try .json(report, isError: true) }
-        var crop = try arguments["region"]?.decode(Frame.self)
-        if let ref {
+        var crop = request.region
+        if let ref = request.ref {
             let found = report.results.dropLast().last?.output
             guard case .element(let element)? = found, element.exists, let frame = element.frame else {
                 return .text("no element \(ref) on the screen", isError: true)
             }
             crop = frame
         }
-        let longEdge = try arguments["maxSize"]?.decode(Int.self) ?? ModelImage.defaultLongEdge
         var result = ToolResult.text(path)
         result.addImage(
-            try ModelImage.jpeg(png: png, crop: crop, scale: artifact.scale ?? 1, longEdge: longEdge),
+            try ModelImage.jpeg(
+                png: png, crop: crop, scale: artifact.scale ?? 1,
+                longEdge: request.maxSize ?? ModelImage.defaultLongEdge),
             mimeType: "image/jpeg")
         return result
     }
 
+    /// clear runs clearLocation, waypoints a locationRoute, and anything else
+    /// a location. The command decodes the rest of the arguments.
     private func location(_ arguments: JSONValue) throws -> ToolResult {
-        let command: Command
-        if arguments["clear"] == .bool(true) {
-            command = .clearLocation
-        } else if let waypoints = arguments["waypoints"] {
-            let updates: LocationRoute.Updates =
-                try arguments["distance"].map { .distance(try $0.decode(Double.self)) }
-                ?? .interval(try arguments["interval"]?.decode(Double.self) ?? 1)
-            command = .locationRoute(
-                try LocationRoute(
-                    waypoints: try waypoints.decode([Coordinate].self), speed: try number(arguments, "speed"),
-                    updates: updates))
-        } else {
-            command = .location(
-                try Coordinate(
-                    latitude: try number(arguments, "latitude"), longitude: try number(arguments, "longitude")))
-        }
-        let report = try automation(arguments).run([Step(id: command.action, command)], options: SessionOptions())
+        let clear = try arguments["clear"]?.decode(Bool.self) == true
+        let action = clear ? "clearLocation" : arguments["waypoints"] != nil ? "locationRoute" : "location"
+        let request = try CommandArguments(action, from: arguments, app: false, except: ["clear"])
+        let report = try automation(request.device).run(
+            [Step(id: action, request.command)], options: SessionOptions())
         return try .json(report, isError: !report.succeeded)
     }
 
-    private func journal(_ arguments: JSONValue) throws -> ToolResult {
-        let automation = try automation(arguments)
+    private func journal(_ request: JournalArguments) throws -> ToolResult {
+        let automation = try automation(request.device)
         guard let session = try automation.session() else {
             return .text("\(automation.device.name) has no session", isError: true)
         }
         let entries = try session.journal.entries()
-        guard let path = arguments["exportPlan"]?.string else {
-            let lastSteps = try arguments["lastSteps"]?.decode(Int.self) ?? 30
-            return .text(JournalExport.summary(entries, lastSteps: lastSteps))
+        guard let path = request.exportPlan else {
+            return .text(
+                JournalExport.summary(entries, lastSteps: request.lastSteps ?? JournalExport.defaultLastSteps))
         }
         return .text(try JournalExport.writePlan(entries, to: URL(fileURLWithPath: path)).joined(separator: "\n"))
     }
 
-    /// Runs the tool's arguments, but for device and bundleIdentifier, as a
-    /// step of action, after the steps that bring the app forward when there
-    /// is an app. The step's decoder supplies every default. Adds the overlay
-    /// as a JPEG.
-    private func screenStep(_ action: String, _ arguments: JSONValue) throws -> ToolResult {
-        guard case .object(var fields) = arguments else { throw MobileControlError.message("the tool needs arguments") }
-        let app = fields.removeValue(forKey: "bundleIdentifier")?.string
-        fields["device"] = nil
-        fields["action"] = .string(action)
-        let command = try JSONValue.object(fields).decode(Command.self)
-        let steps = app == nil ? [Step(command)] : try self.steps(arguments, command)
-        let report = try reportOf(steps, arguments)
+    /// Runs the command, after the steps that bring the app forward when
+    /// there is an app. Adds the overlay as a JPEG.
+    private func screenStep(_ request: CommandArguments) throws -> ToolResult {
+        let report = try reportOf(try steps(request), request.device)
         var result = try ToolResult.json(report.compacted(), isError: !report.succeeded)
         if let overlay = report.results.last?.output?.overlay, let png = FileManager.default.contents(atPath: overlay) {
             result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
@@ -463,18 +432,20 @@ final class MCPTools {
 
     // MARK: - Running
 
-    private func automation(_ arguments: JSONValue) throws -> Automation {
-        try Automation.configured(projectRoot: projectRoot, device: arguments["device"]?.string, team: nil)
+    private func automation(_ device: String?) throws -> Automation {
+        try Automation.configured(projectRoot: projectRoot, device: device, team: nil)
     }
 
-    /// Steps that bring the app forward, run command and report its changes.
-    private func steps(_ arguments: JSONValue, _ command: Command) throws -> [Step] {
-        Plan.steps([command], on: try required(arguments, "bundleIdentifier"))
+    /// The command's steps: the ones that bring its app forward when it has
+    /// one, then the command, which reports its changes.
+    private func steps(_ request: CommandArguments) throws -> [Step] {
+        guard let app = request.bundleIdentifier else { return [Step(request.command)] }
+        return Plan.steps([request.command], on: app)
     }
 
     /// Runs steps in the device's session, starting one that lasts until shutdown.
-    private func reportOf(_ steps: [Step], _ arguments: JSONValue) throws -> Report {
-        let automation = try automation(arguments)
+    private func reportOf(_ steps: [Step], _ device: String?) throws -> Report {
+        let automation = try automation(device)
         try ensureSession(automation)
         return try automation.run(steps, options: SessionOptions())
     }
@@ -492,8 +463,8 @@ final class MCPTools {
     }
 
     /// The report as compact JSON, with each screenshot as a scaled JPEG after it.
-    private func run(_ steps: [Step], _ arguments: JSONValue, treeAsText: Bool = true) throws -> ToolResult {
-        let report = try reportOf(steps, arguments)
+    private func run(_ steps: [Step], _ device: String?, treeAsText: Bool = true) throws -> ToolResult {
+        let report = try reportOf(steps, device)
         var result = try ToolResult.json(treeAsText ? report.compacted() : report, isError: !report.succeeded)
         for case .artifact(let artifact)? in report.results.map(\.output) where artifact.fileExtension == "png" {
             if let path = artifact.path, let png = FileManager.default.contents(atPath: path) {
@@ -501,20 +472,6 @@ final class MCPTools {
             }
         }
         return result
-    }
-
-    private func number(_ arguments: JSONValue, _ key: String) throws -> Double {
-        guard case .number(let value)? = arguments[key] else {
-            throw MobileControlError.message("the tool needs \(key)")
-        }
-        return value
-    }
-
-    private func required(_ arguments: JSONValue, _ key: String) throws -> String {
-        guard let value = arguments[key]?.string, !value.isEmpty else {
-            throw MobileControlError.message("the tool needs \(key)")
-        }
-        return value
     }
 
     // MARK: - Schemas
