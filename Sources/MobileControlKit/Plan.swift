@@ -49,6 +49,13 @@ public enum InitialState: String, Codable, Sendable {
 public struct Plan: Codable, Sendable, Equatable {
     public static let version = 6
 
+    /// Whether steps report what they changed on the screen when nothing
+    /// says. A plan file does not, since a replay checks its steps' results
+    /// and the changes cost snapshots after each action. A shortcut or a tool
+    /// call does, so that its caller need not read the tree again.
+    public static let fileReportsChanges = false
+    public static let interactiveReportsChanges = true
+
     public var bundleIdentifier: String
     public var initialState: InitialState
     public var launchArguments: [String]
@@ -62,8 +69,8 @@ public struct Plan: Codable, Sendable, Equatable {
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
-        launchEnvironment: [String: String] = [:], waitsForIdle: Bool = true, reportsChanges: Bool = false,
-        commands: [Step]
+        launchEnvironment: [String: String] = [:], waitsForIdle: Bool = true,
+        reportsChanges: Bool = fileReportsChanges, commands: [Step]
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.initialState = initialState
@@ -92,7 +99,7 @@ public struct Plan: Codable, Sendable, Equatable {
         launchArguments = try c.decodeIfPresent([String].self, forKey: .launchArguments) ?? []
         launchEnvironment = try c.decodeIfPresent([String: String].self, forKey: .launchEnvironment) ?? [:]
         waitsForIdle = try c.decodeIfPresent(Bool.self, forKey: .waitsForIdle) ?? true
-        reportsChanges = try c.decodeIfPresent(Bool.self, forKey: .reportsChanges) ?? false
+        reportsChanges = try c.decodeIfPresent(Bool.self, forKey: .reportsChanges) ?? Self.fileReportsChanges
         commands = try c.decode([Step].self, forKey: .commands)
         do {
             try checkIds()
@@ -125,7 +132,7 @@ public struct Plan: Codable, Sendable, Equatable {
     /// The steps that start the app as initialState says, then run commands.
     public static func steps(
         _ commands: [Command], on bundleIdentifier: String, initialState: InitialState = .activate,
-        reportsChanges: Bool = false
+        reportsChanges: Bool = interactiveReportsChanges
     ) -> [Step] {
         Plan(
             bundleIdentifier: bundleIdentifier, initialState: initialState, reportsChanges: reportsChanges,

@@ -47,8 +47,12 @@ mobile-control session stop             # prints the session directory and devic
 mobile-control session status
 ```
 
-- A command uses the device's session when it has one. Without one, it starts
-  a session and stops it after, which costs the start each time.
+- Whoever starts a session stops it. `session start` leaves it running for
+  `session stop`. A command uses the device's session when it has one.
+  Without one, it starts a session and stops it after, which costs the start
+  each time. `record start` is the exception: its session goes on after the
+  recording, for `session stop`. The MCP server stops the sessions it started
+  when its input closes. See [MCP server](#mcp-server).
 - A command that names the device by UDID, or uses the configured device,
   finds a running session without listing the devices.
 - A session ends after 30 minutes without a request or a frames stream
@@ -186,8 +190,10 @@ Each step's result has its `status`, `seconds`, `error` when it failed, its
     and identifier.
 
   A report lists at most 120 lines and counts the rest in `omitted`.
-  Shortcuts report changes unless `--no-changes` is given. A plan reports
-  them when it or the step sets `reportsChanges`.
+  Interactive calls report changes: shortcuts unless `--no-changes` is
+  given, and MCP tools unless `reportsChanges` is false. A plan file reports
+  them only when it or the step sets `reportsChanges`, since a replay checks
+  its steps' results and the changes cost snapshots after each action.
 - `appExited`: the app stopped since the previous step, or during this one,
   without a step that stops it. The step fails. When the exit came before the
   step, the step did not run. The runner tracks the app's process, since
@@ -469,8 +475,11 @@ standard input and output: `list_devices`, `list_apps`, `start_session`,
 `stop_session`, `run_steps`, `screenshot`, `tree`, `element_at`, `see`,
 `find`, `compare`, `wait_for_screen`, `location`, `start_recording`,
 `stop_recording`, `clip_video` and `journal`.
-A tool that drives a device starts a session when the device has none, and
-the sessions the server started stop when its input closes.
+A tool that drives a device uses the device's session, and starts one when
+the device has none. As in [Sessions](#sessions), whoever starts a session
+stops it: the server stops the sessions it started when its input closes,
+and leaves running the ones it found. `stop_session` stops the device's
+session whoever started it.
 
 The output is shaped for a model:
 

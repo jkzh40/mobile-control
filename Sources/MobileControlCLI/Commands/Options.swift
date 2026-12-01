@@ -107,7 +107,7 @@ struct TargetOptions: ParsableArguments {
     func steps(_ commands: Command...) -> [Step] {
         Plan.steps(
             commands, on: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate,
-            reportsChanges: !noChanges)
+            reportsChanges: noChanges ? false : Plan.interactiveReportsChanges)
     }
 }
 

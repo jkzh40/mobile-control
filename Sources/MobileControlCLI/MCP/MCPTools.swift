@@ -295,7 +295,8 @@ final class MCPTools {
                     launchArguments: try arguments["launchArguments"]?.decode([String].self) ?? [],
                     launchEnvironment: try arguments["launchEnvironment"]?.decode([String: String].self) ?? [:],
                     waitsForIdle: arguments["waitsForIdle"] != .bool(false),
-                    reportsChanges: arguments["reportsChanges"] != .bool(false),
+                    reportsChanges: try arguments["reportsChanges"]?.decode(Bool.self)
+                        ?? Plan.interactiveReportsChanges,
                     commands: try (arguments["steps"] ?? .array([])).decode([Step].self))
                 try plan.checkIds()
                 return try run(plan.steps, arguments, treeAsText: arguments["treeFormat"]?.string != "json")
@@ -468,7 +469,7 @@ final class MCPTools {
 
     /// Steps that bring the app forward, run command and report its changes.
     private func steps(_ arguments: JSONValue, _ command: Command) throws -> [Step] {
-        Plan.steps([command], on: try required(arguments, "bundleIdentifier"), reportsChanges: true)
+        Plan.steps([command], on: try required(arguments, "bundleIdentifier"))
     }
 
     /// Runs steps in the device's session, starting one that lasts until shutdown.
