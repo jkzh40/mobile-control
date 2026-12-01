@@ -2,8 +2,9 @@
 
 Drives an installed iPhone or iPad app, on a device or a simulator, from the
 Mac: taps, typing, swipes, timed multi-finger gestures, rotation, simulated
-location, screenshots, the accessibility tree, screen OCR, crash reports, app
-logs and screen recordings. The target app needs no source and no re-signing.
+location, screenshots, live frames, screen recordings, the accessibility tree,
+screen OCR, crash reports and app logs. The target app needs no source and no
+re-signing.
 A signed XCUITest runner does the work on the device, and the
 `mobile-control` CLI, or its MCP server, sends it commands.
 
@@ -42,7 +43,7 @@ and serves commands until it is stopped.
 ```sh
 mobile-control session start            # about 4 s when the runner build is reused
 mobile-control tree com.apple.Preferences    # about 0.3 s in a session
-mobile-control session stop             # prints the session directory, videos and device logs
+mobile-control session stop             # prints the session directory and device logs
 mobile-control session status
 ```
 
@@ -50,8 +51,8 @@ mobile-control session status
   a session and stops it after, which costs the start each time.
 - A command that names the device by UDID, or uses the configured device,
   finds a running session without listing the devices.
-- A session ends after 30 minutes without a request (`--idle-timeout`), so a
-  session whose CLI died does not hold the device.
+- A session ends after 30 minutes without a request or a frames stream
+  (`--idle-timeout`), so a session whose CLI died does not hold the device.
 - Each session has a directory under `$XDG_STATE_HOME/mobile-control/sessions`
   (`~/.local/state` by default). It holds the journal, the app logs, and one
   directory of files per command run in the session. It stays after the
@@ -87,11 +88,12 @@ mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
 mobile-control screenshot <bundle-id>
+mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--output DIR]
 mobile-control describe <bundle-id>
 mobile-control audit <bundle-id>
 mobile-control see <bundle-id> [--icons]            # Apple Vision: text and controls
 mobile-control find <bundle-id> --text Continue     # or --reference icon.png
-mobile-control record start | stop                  # the screen, on demand
+mobile-control record start [--quality 0.6] [--fps 60] | stop   # the screen, on demand
 mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
 mobile-control journal [--export-plan plan.json]    # the session in short, or as a plan
 mobile-control run plan.json
@@ -101,7 +103,7 @@ mobile-control run plan.json
   is not running. `--fresh-launch` terminates and launches it, and
   `--current-state` leaves it as it is.
 - `--screenshot` adds a screenshot after the last step. `--video` records the
-  run: see [Recordings](#recordings).
+  run, from frames of `--video-quality`: see [Recordings](#recordings).
 - `--output DIR` chooses the directory for the run's files. The default is a
   new directory in the session's. Each step's file is named
   `NN-<step id>.<extension>`, in step order.
@@ -113,6 +115,8 @@ mobile-control run plan.json
   simulators. An app that supports one orientation on a device stays in it.
 - `see` reads text and rectangular controls in about 0.5 s. `--icons` adds
   contour-based icon candidates, which take seconds more.
+- `frames` reports the stream's rate, gaps and frame sizes. `--output` writes
+  each frame as a JPEG.
 
 ### Trees and refs
 
@@ -200,16 +204,43 @@ which takes up to a minute, and writes each app's lines to
 `logs/<bundle-id>.ndjson`, in the simulator's format. Their errors go to the
 journal. Steps on a device report no `logErrors`.
 
+### Screen capture
+
+The runner captures the screen one way, for screenshots, live frames and
+recordings: it asks XCTest's test daemon for the screen in an encoding, and
+for the interface orientation, at once.
+
+- A capture holds the panel's pixels as the panel is laid out, portrait on
+  every iPhone and iPad. A screenshot's PNG carries an EXIF orientation tag,
+  inserted without re-encoding, so viewers and ImageIO show it upright.
+  `pixels` coordinates, `see`, `find` and the MCP crops are in the upright
+  image.
+- A `screenshot` step writes a lossless PNG: about 0.1 s on the device, half
+  of what `XCUIScreen` takes.
+- A frames stream runs beside the session's steps, on the session's port. The
+  runner captures JPEGs at most `--fps` times a second, at `--quality`, 0.6 and
+  60 by default. Each capture overlaps the send of the frame before, and one
+  frame is in flight, so a slow network slows the stream instead of queueing
+  frames. A capture identical to the previous frame in the same orientation is
+  not sent: a still screen sends nothing.
+- At the defaults an 11-inch iPad Pro streams 53 to 60 fps of 220 KB frames
+  over USB or Wi-Fi, and an iPhone 17 Pro up to 100 fps with `--fps 120`.
+  JPEG 0.6 keeps OCR and template matching as they are on the lossless
+  capture.
+- A session does not reach its idle timeout while a stream runs.
+
 ### Recordings
 
-- `record start` and `record stop` record the screen at any time, without a
-  session: `simctl io recordVideo` on a simulator, `devicectl device capture
-  screen-record` on a device that has it. The iPad Pro (11-inch, 4th
-  generation) on iPadOS 27.2 does not.
-- `--video` on a command records the run. On a simulator it records the run
-  alone, in any session. On a device it records through Xcode for the whole
-  session, so the session must have started with `session start --video`. The
-  video lands in the session directory when the session stops.
+- A recording is an H.264 .mp4 made from the session's frames, each at the
+  time the device captured it, on any device or simulator. The Mac decodes
+  each JPEG in hardware and turns it upright only when the interface is not
+  portrait. The first frame sets the video's size, and a frame of the other
+  aspect is letterboxed into it. The average rate is about 10 Mbit/s for an
+  11-inch iPad Pro.
+- `record start` runs a worker process that records until `record stop`. A
+  device without a session gets one, which goes on after the recording.
+- `--video` on a command records the run into `recording.mp4` in its
+  artifacts directory.
 - `clip` cuts seconds of a recording into a new file, without re-encoding.
   The journal notes when each recording started.
 
@@ -290,8 +321,8 @@ A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
 "index"}`, each optional. `type` is an XCUIElement type name such as
 `button`, `staticText` or `textField`. Prefer a ref from a fresh tree, then an
 identifier, then a label. `space` is `points` (the default), `normalized` (0
-to 1 across the app) or `pixels` (of a full-screen screenshot). Points and
-normalized coordinates follow the app's interface orientation.
+to 1 across the app) or `pixels` (of a full-screen screenshot, upright). Points
+and normalized coordinates follow the app's interface orientation.
 
 ## Timed gestures
 
@@ -342,7 +373,7 @@ The output is shaped for a model:
 
 ## Private XCTest APIs
 
-Four things use undocumented parts of XCUIAutomation.framework, found by
+Five things use undocumented parts of XCUIAutomation.framework, found by
 name at run time in `EventSynthesis.m`. An Xcode that changes them fails the
 step with an error naming what is missing.
 
@@ -353,16 +384,19 @@ step with an error naming what is missing.
 - `XCUIApplication`'s `interfaceOrientation`, for the gesture's event and
   the touch mapping.
 - `XCUIApplication`'s `processID`, to tell that the app exited.
+- Screen capture: `XCTRunnerDaemonSession`'s `requestScreenshotWithRequest:withReply:`
+  with an `XCTScreenshotRequest` and an `XCTImageEncoding`, its
+  `getInterfaceOrientationWithReply:`, and `XCUIScreen`'s `displayID`.
 
 ## Layout
 
 | Path | Holds |
 | --- | --- |
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, element refs and the compact tree |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, the journal, crash reports, app logs and recordings, for the CLI and the MCP server |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, frame streams, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
-| `Sources/MobileVision` | Screenshot OCR and element candidates with Apple Vision |
-| `iOS/MobileControlRunner` | The XCUITest runner: the command server and what each command does |
+| `Sources/MobileVision` | Upright screen images, screenshot OCR and element candidates with Apple Vision |
+| `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |
 

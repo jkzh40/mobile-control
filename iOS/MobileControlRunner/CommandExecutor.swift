@@ -17,6 +17,7 @@ final class CommandExecutor {
     static let changesLimit = 120
 
     private let issues: IssueLog
+    private let screen: ScreenCapture
     private var app: (bundleIdentifier: String, app: XCUIApplication)?
     private var touches: TouchSynthesizer?
     private var refs = ElementRefs()
@@ -24,7 +25,10 @@ final class CommandExecutor {
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
 
-    init(issues: IssueLog) { self.issues = issues }
+    init(issues: IssueLog, screen: ScreenCapture) {
+        self.issues = issues
+        self.screen = screen
+    }
 
     func run(_ step: Step) -> StepResult {
         let id = step.id ?? step.command.action
@@ -262,10 +266,12 @@ final class CommandExecutor {
             XCUIDevice.shared.press(.home)
             return nil
         case .screenshot:
-            let screenshot = XCUIScreen.main.screenshot()
+            let image = try screen.capture(.png)
             return .artifact(
                 Artifact(
-                    fileExtension: "png", data: screenshot.pngRepresentation, scale: Double(screenshot.image.scale)))
+                    fileExtension: "png",
+                    data: try OrientationTag.png(image.data, orientation: image.orientation.exifOrientation),
+                    scale: screen.scale))
         case .describe:
             return .artifact(Artifact(fileExtension: "txt", data: Data(try current().debugDescription.utf8)))
         case .tree(let maxDepth):
@@ -295,7 +301,7 @@ final class CommandExecutor {
 
     private func synthesizer() throws -> TouchSynthesizer {
         if let touches { return touches }
-        let touches = TouchSynthesizer(app: try current())
+        let touches = TouchSynthesizer(app: try current(), screen: screen)
         self.touches = touches
         return touches
     }

@@ -7,9 +7,13 @@ import XCTest
 @MainActor
 final class TouchSynthesizer {
     private let app: XCUIApplication
+    private let screen: ScreenCapture
     private var corners: (orientation: Int, origin: CGPoint, right: CGPoint, down: CGPoint)?
 
-    init(app: XCUIApplication) { self.app = app }
+    init(app: XCUIApplication, screen: ScreenCapture) {
+        self.app = app
+        self.screen = screen
+    }
 
     func coordinate(_ point: MobileControlKit.Point, space: CoordinateSpace) throws -> XCUICoordinate {
         switch space {
@@ -25,11 +29,9 @@ final class TouchSynthesizer {
             }
             return app.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y))
         case .pixels:
-            guard let image = XCUIScreen.main.screenshot().image.cgImage else {
-                throw RunnerError("cannot read the screenshot's size")
-            }
-            let width = Double(image.width)
-            let height = Double(image.height)
+            let size = try pixelSize()
+            let width = Double(size.width)
+            let height = Double(size.height)
             guard (0...width).contains(point.x), (0...height).contains(point.y) else {
                 throw RunnerError("pixel (\(point.x), \(point.y)) is outside the \(width)x\(height) screenshot")
             }
@@ -54,16 +56,23 @@ final class TouchSynthesizer {
         case .points: scale = (1, 1)
         case .normalized: scale = (frame.width, frame.height)
         case .pixels:
-            guard let image = XCUIScreen.main.screenshot().image.cgImage else {
-                throw RunnerError("cannot read the screenshot's size")
-            }
-            scale = (frame.width / Double(image.width), frame.height / Double(image.height))
+            let size = try pixelSize()
+            scale = (frame.width / Double(size.width), frame.height / Double(size.height))
         }
         let mapped = MobileControlKit.Point(x: frame.minX + point.x * scale.x, y: frame.minY + point.y * scale.y)
         guard frame.contains(CGPoint(x: mapped.x, y: mapped.y)) else {
             throw RunnerError("(\(point.x), \(point.y)) in \(space.rawValue) is outside the app")
         }
         return mapped
+    }
+
+    /// The size of an upright screenshot in pixels, in the app's interface orientation.
+    private func pixelSize() throws -> CGSize {
+        let raw = try MCEventSynthesis.interfaceOrientation(of: app).intValue
+        guard let orientation = ScreenOrientation(interfaceOrientation: raw) else {
+            throw RunnerError("XCTest reported interface orientation \(raw)")
+        }
+        return screen.uprightSize(orientation)
     }
 
     func drag(_ drag: Drag) throws {

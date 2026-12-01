@@ -18,15 +18,12 @@ struct SessionCommand: ParsableCommand {
         @OptionGroup var destination: DestinationOptions
         @OptionGroup var session: SessionFlags
 
-        @Flag(help: "Record the screen through Xcode until the session stops. A simulator can use record instead.")
-        var video = false
-
         @Flag(help: "Record a device's log until the session stops, which writes each app's lines.")
         var deviceLog = false
 
         func run() throws {
             let automation = try destination.automation()
-            var options = session.options(recordsVideo: video)
+            var options = session.options()
             options.recordsDeviceLog = deviceLog
             let record = try automation.launcher.start(on: automation.device, options: options)
             try printJSON(record)

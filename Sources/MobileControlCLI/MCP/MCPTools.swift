@@ -43,18 +43,17 @@ final class MCPTools {
             "start_session",
             """
             Start a runner session on the device. Other tools start one when they need it. Start one here only to \
-            record a device's screen or log for the whole session.
+            record a device's log for the whole session.
             """,
             [
                 "device": deviceProperty,
-                "video": boolean("Record the screen through Xcode until stop_session. Devices need it for video."),
                 "deviceLog": boolean(
                     "Record a device's log until stop_session, which writes each app's lines. Simulators stream theirs."
                 ),
             ]),
         tool(
             "stop_session",
-            "Stop the device's session. Returns its directory, Xcode's screen recordings and the device's app logs.",
+            "Stop the device's session. Returns its directory and the device's app logs.",
             ["device": deviceProperty]),
         tool(
             "run_steps",
@@ -185,10 +184,14 @@ final class MCPTools {
         tool(
             "start_recording",
             """
-            Record the screen until stop_recording. Works on simulators, and on devices with devicectl's screen \
-            recording. Other devices record through start_session with video.
+            Record the screen into an H.264 video until stop_recording, on any device or simulator. It records \
+            from the session's frames, starting a session when the device has none.
             """,
-            ["device": deviceProperty]),
+            [
+                "device": deviceProperty,
+                "quality": number("JPEG quality of the frames, above 0 to 1. Defaults to 0.6."),
+                "fps": number("The most frames a second. Defaults to 60."),
+            ]),
         tool("stop_recording", "Stop recording. Returns the video's path.", ["device": deviceProperty]),
         tool(
             "clip_video", "Cut part of a recording, without re-encoding it. Returns the clip's path.",
@@ -219,9 +222,7 @@ final class MCPTools {
                 return try .json(
                     try start(
                         automation(arguments),
-                        options: SessionOptions(
-                            recordsVideo: arguments["video"] == .bool(true),
-                            recordsDeviceLog: arguments["deviceLog"] == .bool(true))))
+                        options: SessionOptions(recordsDeviceLog: arguments["deviceLog"] == .bool(true))))
             case "stop_session":
                 let automation = try automation(arguments)
                 guard let record = try automation.session() else {
@@ -256,8 +257,14 @@ final class MCPTools {
                 return try location(arguments)
             case "start_recording":
                 let automation = try automation(arguments)
-                let directory = try automation.session()?.newRunDirectory() ?? Automation.newArtifactsDirectory()
-                return try .json(try automation.startRecording(into: directory.appending(path: "recording.mp4")))
+                let request = try FrameRequest(
+                    quality: try arguments["quality"]?.decode(Double.self) ?? FrameRequest.defaultQuality,
+                    framesPerSecond: try arguments["fps"]?.decode(Double.self) ?? FrameRequest.defaultFramesPerSecond)
+                let file = try automation.defaultRecordingFile()
+                if try automation.session() == nil { try start(automation, options: SessionOptions()) }
+                let worker = try RecordWorkerCommand.arguments(
+                    device: automation.device.identifier, file: file, request: request)
+                return try .json(try automation.startRecording(into: file, worker: worker, options: SessionOptions()))
             case "stop_recording":
                 let automation = try automation(arguments)
                 guard let recording = try ScreenRecorder().recording(for: automation.device.identifier) else {

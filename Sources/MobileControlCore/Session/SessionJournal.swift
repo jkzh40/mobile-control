@@ -20,7 +20,6 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     public var logOffset: UInt64?
     /// A recording's file.
     public var file: String?
-    public var videos: [String]?
     /// The device logs a session wrote when it stopped, and their errors.
     public var logs: [String]?
     public var logErrors: [LogLine]?
@@ -55,9 +54,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         return entry
     }
 
-    static func sessionStopped(videos: [String], logs: [String], logErrors: [LogLine]) -> JournalEntry {
+    static func sessionStopped(logs: [String], logErrors: [LogLine]) -> JournalEntry {
         var entry = JournalEntry(event: .sessionStopped)
-        entry.videos = videos
         entry.logs = logs.isEmpty ? nil : logs
         entry.logErrors = logErrors.isEmpty ? nil : logErrors
         return entry

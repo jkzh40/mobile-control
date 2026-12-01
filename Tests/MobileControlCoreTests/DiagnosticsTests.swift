@@ -43,8 +43,7 @@ final class DiagnosticsTests: XCTestCase {
         var session = SessionRecord(
             device: DiscoveredDevice(
                 name: "Sim", identifier: "SIM", kind: .simulator, available: true, operatingSystemVersion: "27"),
-            host: "127.0.0.1", port: 1, token: "t", pid: getpid(), directory: directory, recordsVideo: false,
-            started: Date())
+            host: "127.0.0.1", port: 1, token: "t", pid: getpid(), directory: directory, started: Date())
         let log = AppLog.file("app", session: session)
         try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         func event(_ level: String, _ message: String) -> String {

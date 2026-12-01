@@ -2,26 +2,31 @@ import Foundation
 import MobileControlKit
 import Network
 
-/// A request line, and how to answer it on the connection it came from.
+/// A request, and how to answer it on the connection it came from.
 /// reply returns once the connection has taken the response.
 struct Incoming: Sendable {
-    let line: Data
-    let reply: @Sendable (Data) -> Void
+    let body: Request.Body
+    let reply: @Sendable (Response) -> Void
 }
 
-/// Accepts TCP connections and hands their lines to one consumer thread, in
-/// arrival order. The listener and its connections run on their own queue, so
-/// the consumer can block the main thread, where XCUITest runs.
+/// Accepts TCP connections and checks each request's token. It hands frames
+/// requests to the streamer at once, and the others to one consumer thread,
+/// in arrival order. The listener and its connections run on their own
+/// queue, so the consumer can block the main thread, where XCUITest runs.
 final class CommandServer: @unchecked Sendable {
     private let listener: NWListener
+    private let token: String
+    private let streamer: FrameStreamer
     private let queue = DispatchQueue(label: "mobile-control.server")
     private let lock = NSLock()
     private let available = DispatchSemaphore(value: 0)
     private var pending: [Incoming] = []
 
-    init(port: UInt16) throws {
+    init(port: UInt16, token: String, streamer: FrameStreamer) throws {
         guard let port = NWEndpoint.Port(rawValue: port) else { throw RunnerError("port \(port) is not valid") }
         listener = try NWListener(using: .tcp, on: port)
+        self.token = token
+        self.streamer = streamer
     }
 
     /// Returns once the listener is ready, or throws when it fails.
@@ -45,7 +50,7 @@ final class CommandServer: @unchecked Sendable {
 
     func stop() { listener.cancel() }
 
-    /// The next request line, or nil when none arrives within timeout seconds.
+    /// The next request, or nil when none arrives within timeout seconds.
     func next(timeout: TimeInterval) -> Incoming? {
         guard available.wait(timeout: .now() + timeout) == .success else { return nil }
         return lock.withLock { pending.removeFirst() }
@@ -56,18 +61,38 @@ final class CommandServer: @unchecked Sendable {
         receive(on: connection, buffer: Data())
     }
 
+    /// Answers on the server's queue, so it does not wait for the send.
+    private func reject(_ connection: NWConnection, _ message: String) {
+        guard let data = try? LineFraming.encode(Response.rejected(message)) else { return }
+        connection.send(content: data, completion: .idempotent)
+    }
+
     private func receive(on connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, complete, error in
             guard let self else { return }
             var buffer = buffer
             if let data { buffer.append(data) }
             for line in LineFraming.takeLines(from: &buffer) {
-                let incoming = Incoming(line: line) { response in
+                let reply: @Sendable (Response) -> Void = { response in
+                    guard let data = try? LineFraming.encode(response) else { return }
                     let sent = DispatchSemaphore(value: 0)
-                    connection.send(content: response, completion: .contentProcessed { _ in sent.signal() })
+                    connection.send(content: data, completion: .contentProcessed { _ in sent.signal() })
                     sent.wait()
                 }
-                lock.withLock { pending.append(incoming) }
+                guard let request = try? JSONDecoder().decode(Request.self, from: line) else {
+                    reject(connection, "cannot read the request")
+                    continue
+                }
+                guard request.token == token else {
+                    reject(connection, "wrong session token")
+                    continue
+                }
+                if case .frames(let frames) = request.body {
+                    // The streamer owns the connection from here.
+                    streamer.serve(frames, on: connection)
+                    return
+                }
+                lock.withLock { pending.append(Incoming(body: request.body, reply: reply)) }
                 available.signal()
             }
             if complete || error != nil {

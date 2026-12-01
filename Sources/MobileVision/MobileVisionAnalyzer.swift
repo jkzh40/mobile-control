@@ -397,14 +397,7 @@ public struct MobileVisionAnalyzer {
         )
     }
 
-    private func loadImage(at url: URL) throws -> CGImage {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else {
-            throw MobileVisionError.cannotReadImage(url.path)
-        }
-        return image
-    }
+    private func loadImage(at url: URL) throws -> CGImage { try ScreenImage.upright(at: url) }
 
     private func crop(_ image: CGImage, to frame: MobileVisionFrame) -> CGImage? {
         let padding = 2.0

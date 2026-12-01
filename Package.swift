@@ -19,7 +19,7 @@ let package = Package(
         // Screenshot OCR and element candidates with Apple Vision.
         .target(name: "MobileVision"),
         // The session, its runner process and the commands it sends.
-        .target(name: "MobileControlCore", dependencies: ["MobileControlKit"]),
+        .target(name: "MobileControlCore", dependencies: ["MobileControlKit", "MobileVision"]),
         .executableTarget(
             name: "MobileControlCLI",
             dependencies: [
@@ -27,7 +27,8 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]),
         .testTarget(name: "MobileControlKitTests", dependencies: ["MobileControlKit"]),
-        .testTarget(name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit"]),
+        .testTarget(
+            name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit", "MobileVision"]),
         .testTarget(name: "MobileVisionTests", dependencies: ["MobileVision"]),
     ]
 )

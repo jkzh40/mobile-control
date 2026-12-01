@@ -65,10 +65,10 @@ struct LocationCommand: ParsableCommand {
 
 struct RecordCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "record", abstract: "Record the screen on demand, apart from any session.",
+        commandName: "record", abstract: "Record the screen on demand, from the session's frames.",
         discussion: """
-            A simulator records with simctl. A device records with devicectl when it has the capability; \\
-            otherwise start its session with --video to record through Xcode.
+            A worker process records until record stop. A device without a session gets one, which goes on \
+            after the recording.
             """,
         subcommands: [Start.self, Stop.self])
 
@@ -76,15 +76,18 @@ struct RecordCommand: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Start recording.")
 
         @OptionGroup var destination: DestinationOptions
+        @OptionGroup var session: SessionFlags
+        @OptionGroup var frames: FrameOptions
 
         @Option(help: "The .mp4 to write. Defaults to one in the session directory, or the artifacts directory.")
         var output: String?
 
         func run() throws {
             let automation = try destination.automation()
-            let directory = try automation.session()?.newRunDirectory() ?? Automation.newArtifactsDirectory()
-            let file = output.map(absolute) ?? directory.appending(path: "recording.mp4")
-            try printJSON(try automation.startRecording(into: file))
+            let file = try output.map(absolute) ?? automation.defaultRecordingFile()
+            let worker = try RecordWorkerCommand.arguments(
+                device: automation.device.identifier, file: file, request: frames.request())
+            try printJSON(try automation.startRecording(into: file, worker: worker, options: session.options()))
         }
     }
 
@@ -159,5 +162,102 @@ struct JournalCommand: ParsableCommand {
         try JSONEncoder.prettyPrinted.encode(plan).write(to: absolute(exportPlan))
         print("wrote \(absolute(exportPlan).path): \(plan.commands.count) steps")
         for step in skipped { print("skipped \(step)") }
+    }
+}
+
+/// How a stream of frames is captured. Shared by every command that streams.
+struct FrameOptions: ParsableArguments {
+    @Option(help: "JPEG quality of each frame, above 0 to 1.")
+    var quality = FrameRequest.defaultQuality
+
+    @Option(help: "The most frames a second.")
+    var fps = FrameRequest.defaultFramesPerSecond
+
+    func request(count: Int? = nil) throws -> FrameRequest {
+        do {
+            return try FrameRequest(quality: quality, framesPerSecond: fps, count: count)
+        } catch {
+            throw ValidationError(error.localizedDescription)
+        }
+    }
+
+    func validate() throws { _ = try request() }
+}
+
+struct FramesCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "frames", abstract: "Stream the screen's frames and report the stream, or write them as JPEGs.",
+        discussion: """
+            The runner captures the screen beside the session's steps. A frame identical to the one before is not \
+            sent, so a still screen sends none.
+            """)
+
+    @OptionGroup var destination: DestinationOptions
+    @OptionGroup var session: SessionFlags
+    @OptionGroup var frames: FrameOptions
+
+    @Option(help: "Seconds to stream.")
+    var seconds = 5.0
+
+    @Option(help: "Frames to stream before stopping, within --seconds.")
+    var count: Int?
+
+    @Option(help: "A directory to write each frame to, as NNNNNN.jpg.")
+    var output: String?
+
+    func validate() throws {
+        guard seconds > 0 else { throw ValidationError("--seconds must be above 0") }
+    }
+
+    func run() throws {
+        let request = try frames.request(count: count)
+        let summary = try destination.automation().withSession(options: session.options()) { record in
+            try FrameRun.collect(session: record, request: request, seconds: seconds, into: output.map(absolute))
+        }
+        try printJSON(summary)
+        if summary.failure != nil { throw ExitCode.failure }
+    }
+}
+
+/// The process that owns a recording from record start to record stop.
+struct RecordWorkerCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "record-worker", abstract: "Record a session's frames until SIGINT.", shouldDisplay: false)
+
+    @Option var device: String
+    @Option var output: String
+    @OptionGroup var frames: FrameOptions
+
+    /// The command line of a worker for device.
+    static func arguments(device: String, file: URL, request: FrameRequest) throws -> [String] {
+        guard let executable = Bundle.main.executableURL?.path else {
+            throw MobileControlError.message("cannot find the mobile-control executable")
+        }
+        return [
+            executable, configuration.commandName ?? "record-worker", "--device", device, "--output", file.path,
+            "--quality", String(request.quality), "--fps", String(request.framesPerSecond),
+        ]
+    }
+
+    func run() throws {
+        guard let session = try SessionStore().session(for: device) else {
+            throw MobileControlError.message("\(device) has no session to record")
+        }
+        let recorder = try StreamRecorder(session: session, file: absolute(output), request: frames.request())
+        print(ScreenRecorder.startedLine)
+        fflush(stdout)
+        let stopped = DispatchSemaphore(value: 0)
+        var sources: [DispatchSourceSignal] = []
+        for signal in [SIGINT, SIGTERM] {
+            Darwin.signal(signal, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: signal, queue: .global())
+            source.setEventHandler { stopped.signal() }
+            source.resume()
+            sources.append(source)
+        }
+        // The stream also ends when the session stops.
+        while stopped.wait(timeout: .now() + 1) == .timedOut, !recorder.streamEnded {}
+        try printJSON(try recorder.stop())
+        for source in sources { source.cancel() }
     }
 }

@@ -17,6 +17,10 @@
   arguments and MCP messages and calls Core.
 - The runner (`iOS/MobileControlRunner`) owns everything that calls XCTest.
   Private XCTest calls stay in `EventSynthesis.m`, and the README lists them.
+- `ScreenCapture` in the runner is the one way to capture the screen, for
+  screenshots, frames and recordings. Captures hold the panel's pixels and
+  their orientation. On the Mac, screen pixels are read through
+  `ScreenImage.upright`, so every pixel coordinate is in the upright image.
 - `project.yml` is the source of `MobileControl.xcodeproj`. Regenerate and
   commit the project together.
 

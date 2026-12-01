@@ -9,7 +9,8 @@ import XCTest
 @MainActor
 final class RunnerTests: XCTestCase {
     private nonisolated let issues = IssueLog()
-    private lazy var executor = CommandExecutor(issues: issues)
+    private let screen = ScreenCapture.main
+    private lazy var executor = CommandExecutor(issues: issues, screen: screen)
 
     override func setUp() {
         // A failing XCUITest action reports an issue to record(_:) and the
@@ -29,37 +30,31 @@ final class RunnerTests: XCTestCase {
             throw RunnerError("the .xctestrun file lacks \(RunnerEnvironment.port) or \(RunnerEnvironment.token)")
         }
         let idleTimeout = environment[RunnerEnvironment.idleTimeout].flatMap(TimeInterval.init) ?? 1800
-        let server = try CommandServer(port: port)
+        let streamer = FrameStreamer(screen: screen)
+        let server = try CommandServer(port: port, token: token, streamer: streamer)
         try server.start()
-        defer { server.stop() }
+        defer {
+            server.stop()
+            streamer.stopAll()
+        }
         let info = RunnerInfo(deviceName: UIDevice.current.name, systemVersion: UIDevice.current.systemVersion)
 
         var lastRequest = Date()
         while true {
             guard let incoming = server.next(timeout: 1) else {
+                if streamer.isStreaming { lastRequest = Date() }
                 if Date().timeIntervalSince(lastRequest) > idleTimeout { return }
                 continue
             }
             lastRequest = Date()
-            let response: Response
-            var stopping = false
-            if let request = try? JSONDecoder().decode(Request.self, from: incoming.line) {
-                if request.token != token {
-                    response = .rejected("wrong session token")
-                } else {
-                    switch request.body {
-                    case .ping: response = .pong(info)
-                    case .step(let step): response = .result(executor.run(step))
-                    case .stop:
-                        response = .stopping
-                        stopping = true
-                    }
-                }
-            } else {
-                response = .rejected("cannot read the request")
+            switch incoming.body {
+            case .ping: incoming.reply(.pong(info))
+            case .step(let step): incoming.reply(.result(executor.run(step)))
+            case .frames: incoming.reply(.rejected("the server streams frames itself"))
+            case .stop:
+                incoming.reply(.stopping)
+                return
             }
-            incoming.reply(try LineFraming.encode(response))
-            if stopping { return }
         }
     }
 }

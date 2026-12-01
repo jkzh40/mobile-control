@@ -12,7 +12,9 @@
 		6FA0ABCA46A0A00DD4B780C8 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AFCFEFF0FBB8E5CAEDADF62 /* RunnerTests.swift */; };
 		7C872513EC8C7B88E18D979F /* EventSynthesis.m in Sources */ = {isa = PBXBuildFile; fileRef = D0761B391EEFCFE30AE5765D /* EventSynthesis.m */; };
 		90BEA627D2F49C20DD56D5EB /* MobileControlKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8D40C2766D2771813B871954 /* MobileControlKit */; };
+		943A3B6B9340A864639A66B7 /* ScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0EDC9ACB50D46EBC207EF0 /* ScreenCapture.swift */; };
 		A12A242D92ECB5A5868380BA /* CommandServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E0DB8F8AF9C0B1EDBC2482F /* CommandServer.swift */; };
+		AFBB67849589AB8CE3A3F456 /* FrameStreamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE15D06A06332A6D6D973079 /* FrameStreamer.swift */; };
 		BDA4C5E281AF7DB8C1EF4E6E /* TouchSynthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ABC3A5E2F5CE326053857C3 /* TouchSynthesizer.swift */; };
 		D571D2646D1FD6EB0DAE30F0 /* ElementFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BBD14E35B2DC8854BC8F5BF /* ElementFinder.swift */; };
 /* End PBXBuildFile section */
@@ -33,6 +35,7 @@
 		1E6337DD044A370511D428B8 /* CommandExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandExecutor.swift; sourceTree = "<group>"; };
 		2E0DB8F8AF9C0B1EDBC2482F /* CommandServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandServer.swift; sourceTree = "<group>"; };
 		478D0890F0E72688D232078F /* MobileControlRunner.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MobileControlRunner.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B0EDC9ACB50D46EBC207EF0 /* ScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCapture.swift; sourceTree = "<group>"; };
 		653341725F4E71E0A470910F /* MobileControlHost.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MobileControlHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7ABC3A5E2F5CE326053857C3 /* TouchSynthesizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchSynthesizer.swift; sourceTree = "<group>"; };
 		833A341910949A8B40005318 /* mobile-control */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "mobile-control"; path = .; sourceTree = SOURCE_ROOT; };
@@ -41,6 +44,7 @@
 		9AFCFEFF0FBB8E5CAEDADF62 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		A0D2C2DC9B9EF0B452BBCB27 /* MobileControlHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileControlHostApp.swift; sourceTree = "<group>"; };
 		D0761B391EEFCFE30AE5765D /* EventSynthesis.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EventSynthesis.m; sourceTree = "<group>"; };
+		EE15D06A06332A6D6D973079 /* FrameStreamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameStreamer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -98,8 +102,10 @@
 				0BBD14E35B2DC8854BC8F5BF /* ElementFinder.swift */,
 				9238781DB9EC931C6611A9FA /* EventSynthesis.h */,
 				D0761B391EEFCFE30AE5765D /* EventSynthesis.m */,
+				EE15D06A06332A6D6D973079 /* FrameStreamer.swift */,
 				908501678CB1876461254767 /* MobileControlRunner-Bridging-Header.h */,
 				9AFCFEFF0FBB8E5CAEDADF62 /* RunnerTests.swift */,
+				4B0EDC9ACB50D46EBC207EF0 /* ScreenCapture.swift */,
 				7ABC3A5E2F5CE326053857C3 /* TouchSynthesizer.swift */,
 			);
 			path = MobileControlRunner;
@@ -212,7 +218,9 @@
 				A12A242D92ECB5A5868380BA /* CommandServer.swift in Sources */,
 				D571D2646D1FD6EB0DAE30F0 /* ElementFinder.swift in Sources */,
 				7C872513EC8C7B88E18D979F /* EventSynthesis.m in Sources */,
+				AFBB67849589AB8CE3A3F456 /* FrameStreamer.swift in Sources */,
 				6FA0ABCA46A0A00DD4B780C8 /* RunnerTests.swift in Sources */,
+				943A3B6B9340A864639A66B7 /* ScreenCapture.swift in Sources */,
 				BDA4C5E281AF7DB8C1EF4E6E /* TouchSynthesizer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

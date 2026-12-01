@@ -15,6 +15,10 @@ public struct Request: Codable, Sendable, Equatable {
     public enum Body: Codable, Sendable, Equatable {
         case ping
         case step(Step)
+        /// Streams captures on the connection: FrameEvent lines, each frame's
+        /// followed by its JPEG bytes. It runs beside steps, until the request's
+        /// count is sent or the connection closes.
+        case frames(FrameRequest)
         /// Ends the session: the runner replies, then its test returns.
         case stop
     }

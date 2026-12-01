@@ -12,7 +12,6 @@ public struct SessionRecord: Codable, Sendable {
     /// Holds xcodebuild's log, the result bundle, the journal, the app logs
     /// and the files of the steps run in the session.
     public let directory: URL
-    public let recordsVideo: Bool
     public let started: Date
     /// The process group of each app's log stream, by bundle identifier.
     public var logStreams: [String: Int32] = [:]
@@ -25,7 +24,6 @@ public struct SessionRecord: Codable, Sendable {
 
     public var client: RunnerClient { RunnerClient(host: host, port: port, token: token) }
     var log: URL { directory.appending(path: "xcodebuild.log") }
-    var resultBundle: URL { directory.appending(path: "Session.xcresult") }
     public var journal: SessionJournal { SessionJournal(file: directory.appending(path: "journal.jsonl")) }
 
     /// A new directory for the files of one run in the session.

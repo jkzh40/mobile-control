@@ -33,71 +33,69 @@ public struct Automation: Sendable {
 
     public func session() throws -> SessionRecord? { try launcher.store.session(for: device.identifier) }
 
+    /// Runs body in the device's session, or in one started for it and
+    /// stopped after.
+    public func withSession<T>(options: SessionOptions, _ body: (SessionRecord) throws -> T) throws -> T {
+        if let running = try session() { return try body(running) }
+        let started = try launcher.start(on: device, options: options)
+        defer {
+            do {
+                try launcher.stop(started)
+            } catch {
+                note("cannot stop the session: \(error.localizedDescription)")
+            }
+        }
+        return try body(started)
+    }
+
     /// Plays steps and reports them. artifacts defaults to a new directory in
-    /// the session's. recordsVideo records the run: on a simulator for this
-    /// run alone, on a device through Xcode for the session, which a running
-    /// session must have been started with.
-    public func run(_ steps: [Step], options: SessionOptions, recordsVideo: Bool = false, artifacts: URL? = nil)
+    /// the session's. video records the run from the session's frames.
+    public func run(_ steps: [Step], options: SessionOptions, video: FrameRequest? = nil, artifacts: URL? = nil)
         throws -> Report
     {
-        let recordsRun = recordsVideo && device.kind == .simulator
         let running = try session()
-        if running == nil, !recordsVideo, steps.allSatisfy(\.command.runsOnHost) {
+        if running == nil, video == nil, steps.allSatisfy(\.command.runsOnHost) {
             let directory = artifacts ?? Self.newArtifactsDirectory()
             return Report(
                 device: device.identifier, artifacts: directory,
                 results: steps.map { StepRunner.host($0, on: device) }, videos: [])
         }
-        if let running {
-            if recordsVideo, device.kind == .physical, !running.recordsVideo {
-                throw MobileControlError.message(
-                    "\(device.name)'s session records no video; stop it or start one with --video")
-            }
-            let directory = artifacts ?? running.newRunDirectory()
-            let (results, recording) = try recordingIf(recordsRun, running, into: directory) {
-                try StepRunner(session: running, store: launcher.store, artifacts: directory).run(steps)
-            }
-            return Report(device: device.identifier, artifacts: directory, results: results, videos: recording)
-        }
-        var sessionOptions = options
-        sessionOptions.recordsVideo = recordsVideo && device.kind == .physical
-        let session = try launcher.start(on: device, options: sessionOptions)
-        let directory = artifacts ?? session.newRunDirectory()
-        let results: [StepResult]
-        let recording: [URL]
-        do {
-            (results, recording) = try recordingIf(recordsRun, session, into: directory) {
+        return try withSession(options: options) { session in
+            let directory = artifacts ?? session.newRunDirectory()
+            let (results, videos) = try recording(video, session, into: directory) {
                 try StepRunner(session: session, store: launcher.store, artifacts: directory).run(steps)
             }
-        } catch {
-            _ = try? launcher.stop(session)
-            throw error
+            return Report(device: device.identifier, artifacts: directory, results: results, videos: videos)
         }
-        let videos = try launcher.stop(session).videos.map { URL(fileURLWithPath: $0) }
-        return Report(device: device.identifier, artifacts: directory, results: results, videos: recording + videos)
     }
 
-    /// Runs body, recording the screen around it when records is set.
-    private func recordingIf(
-        _ records: Bool, _ session: SessionRecord, into directory: URL, _ body: () throws -> [StepResult]
+    /// Runs body, recording the screen around it when request is set.
+    private func recording(
+        _ request: FrameRequest?, _ session: SessionRecord, into directory: URL, _ body: () throws -> [StepResult]
     ) throws -> ([StepResult], [URL]) {
-        guard records else { return (try body(), []) }
-        let recording = try startRecording(into: directory.appending(path: "recording.mp4"))
+        guard let request else { return (try body(), []) }
+        let file = directory.appending(path: "recording.mp4")
+        let recorder = try StreamRecorder(session: session, file: file, request: request)
+        try session.journal.append(.recording(.recordingStarted, file: file))
         let results: [StepResult]
         do {
             results = try body()
         } catch {
-            _ = try? stopRecording(recording)
+            _ = try? recorder.stop()
             throw error
         }
-        return (results, [try stopRecording(recording)])
+        _ = try recorder.stop()
+        try session.journal.append(.recording(.recordingStopped, file: file))
+        return (results, [file])
     }
 
-    /// Starts recording the screen into file, noted in the session's journal
-    /// when the device has a session.
-    public func startRecording(into file: URL) throws -> Recording {
-        let recording = try ScreenRecorder().start(device, into: file)
-        try session()?.journal.append(.recording(.recordingStarted, file: file))
+    /// Starts worker, which records the screen into file, in the device's
+    /// session. A device without one gets one, which goes on after the
+    /// recording.
+    public func startRecording(into file: URL, worker: [String], options: SessionOptions) throws -> Recording {
+        let session = try session() ?? launcher.start(on: device, options: options)
+        let recording = try ScreenRecorder().start(device, into: file, worker: worker)
+        try session.journal.append(.recording(.recordingStarted, file: file))
         return recording
     }
 
@@ -105,6 +103,12 @@ public struct Automation: Sendable {
         let file = try ScreenRecorder().stop(recording)
         try session()?.journal.append(.recording(.recordingStopped, file: file))
         return file
+    }
+
+    /// Where a recording goes by default: the session's new run directory,
+    /// or a new artifacts directory.
+    public func defaultRecordingFile() throws -> URL {
+        (try session()?.newRunDirectory() ?? Self.newArtifactsDirectory()).appending(path: "recording.mp4")
     }
 
     public static func newArtifactsDirectory() -> URL {

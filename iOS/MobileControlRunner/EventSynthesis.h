@@ -1,5 +1,6 @@
 // Private XCTest calls: touch paths played as one synthesized event, the idle
-// waits around each action turned off, and the app's process identifier. They
+// waits around each action turned off, the app's process identifier, and
+// screen captures with an encoding and the interface orientation. They
 // use undocumented classes and selectors of XCUIAutomation.framework (Xcode
 // 26 and 27), found by name at run time.
 
@@ -38,6 +39,21 @@ NS_ASSUME_NONNULL_BEGIN
 // later action in the process. XCTest otherwise waits before and after every
 // action until the app is idle, animations included.
 + (BOOL)setIdleWaitsEnabled:(BOOL)enabled error:(NSError **)error;
+@end
+
+// One capture of the main screen, in the panel's layout.
+@interface MCScreenCapture : NSObject
+@property(nonatomic, readonly) NSData *data;
+// UIInterfaceOrientation's raw value while the capture was taken.
+@property(nonatomic, readonly) NSInteger interfaceOrientation;
+- (instancetype)init NS_UNAVAILABLE;
+// Asks the test daemon for the screen encoded as uti, public.png or
+// public.jpeg at quality, and for the interface orientation, both at once.
+// XCUIScreen's screenshot asks for PNG alone and then encodes it again. Any
+// thread may call it. Returns when both answers arrive.
++ (nullable MCScreenCapture *)captureWithUniformTypeIdentifier:(NSString *)uti
+                                                       quality:(double)quality
+                                                         error:(NSError **)error;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -5,9 +5,6 @@ import MobileControlKit
 public struct SessionOptions: Sendable {
     /// Build the runner even when a build matches its sources.
     public var rebuild: Bool
-    /// Record the screen through Xcode for the whole session. The recording
-    /// lands in the session directory when the session stops.
-    public var recordsVideo: Bool
     /// Record a device's log through Xcode for the whole session. The apps'
     /// lines land in the session directory when the session stops.
     public var recordsDeviceLog: Bool
@@ -15,21 +12,17 @@ public struct SessionOptions: Sendable {
     public var idleTimeout: TimeInterval
 
     public init(
-        rebuild: Bool = false, recordsVideo: Bool = false, recordsDeviceLog: Bool = false,
-        idleTimeout: TimeInterval = 1800
+        rebuild: Bool = false, recordsDeviceLog: Bool = false, idleTimeout: TimeInterval = 1800
     ) {
         self.rebuild = rebuild
-        self.recordsVideo = recordsVideo
         self.recordsDeviceLog = recordsDeviceLog
         self.idleTimeout = idleTimeout
     }
 }
 
-/// What a stopped session left in its directory: Xcode's screen recordings
-/// and the device log of each app.
+/// What a stopped session left in its directory: the device log of each app.
 public struct StoppedSession: Codable, Sendable {
     public let directory: String
-    public let videos: [String]
     public let logs: [String]
 }
 
@@ -69,8 +62,7 @@ public struct SessionLauncher: Sendable {
             environment: [
                 RunnerEnvironment.port: String(port), RunnerEnvironment.token: token,
                 RunnerEnvironment.idleTimeout: String(Int(options.idleTimeout)),
-            ],
-            recordsVideo: options.recordsVideo)
+            ])
         let log = directory.appending(path: "xcodebuild.log")
         let pid = try ProcessRunner.spawnDetached(
             [
@@ -81,7 +73,7 @@ public struct SessionLauncher: Sendable {
             ], currentDirectory: layout.root, log: log)
         var record = SessionRecord(
             device: device, host: Self.host(of: device), port: port, token: token, pid: pid,
-            directory: directory, recordsVideo: options.recordsVideo, started: Date())
+            directory: directory, started: Date())
         note("starting a session on \(device.name)")
         do {
             try waitUntilReady(record)
@@ -125,16 +117,12 @@ public struct SessionLauncher: Sendable {
             kill(record.pid, SIGTERM)
             throw MobileControlError.message("xcodebuild \(record.pid) did not end; sent it SIGTERM")
         }
-        let videos =
-            record.recordsVideo
-            ? try ResultBundle(path: record.resultBundle, root: layout.root).copyVideos(into: record.directory) : []
         let logErrors = LogLine.folded(
             try logs.flatMap { AppLog.parse(try Data(contentsOf: $0)) }.filter {
                 $0.level == "Error" || $0.level == "Fault"
             })
-        try record.journal.append(
-            .sessionStopped(videos: videos.map(\.path), logs: logs.map(\.path), logErrors: logErrors))
-        return StoppedSession(directory: record.directory.path, videos: videos.map(\.path), logs: logs.map(\.path))
+        try record.journal.append(.sessionStopped(logs: logs.map(\.path), logErrors: logErrors))
+        return StoppedSession(directory: record.directory.path, logs: logs.map(\.path))
     }
 
     private func waitUntilReady(_ record: SessionRecord) throws {

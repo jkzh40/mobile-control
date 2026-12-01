@@ -10,22 +10,24 @@ public struct Recording: Codable, Sendable {
     public let started: Date
 }
 
-/// Records a device's screen on demand, apart from any session: `simctl io
-/// recordVideo` for a simulator, `devicectl device capture screen-record` for
-/// a device that has the capability. Each recorder runs until it gets SIGINT,
-/// then writes its file. One record per device, under the XDG state
-/// directory, lets another CLI process stop it.
+/// Records a device's screen on demand, from its session's frames. A worker
+/// process, the mobile-control executable's record-worker, owns each
+/// recording: it records until it gets SIGINT, then writes its file. One
+/// record per device, under the XDG state directory, lets another CLI
+/// process stop it.
 public struct ScreenRecorder: Sendable {
-    /// How long a recorder may take to start, and to write its file once
+    /// How long a worker may take to start, and to write its file once
     /// stopped.
-    static let startTimeout: TimeInterval = 15
+    static let startTimeout: TimeInterval = 20
     static let stopTimeout: TimeInterval = 60
+    /// The worker prints it once its first frame is written.
+    public static let startedLine = "Recording started"
 
     public let directory: URL
 
     public init(directory: URL = XDGDirectories.recordings) { self.directory = directory }
 
-    /// The device's recording, when its recorder still runs.
+    /// The device's recording, when its worker still runs.
     public func recording(for device: String) throws -> Recording? {
         guard let data = FileManager.default.contents(atPath: recordFile(device).path) else { return nil }
         let decoder = JSONDecoder()
@@ -38,43 +40,31 @@ public struct ScreenRecorder: Sendable {
         return recording
     }
 
-    /// Starts recording into file, an .mp4, and returns once the recorder
+    /// Runs worker, which records into file, an .mp4, and returns once it
     /// records.
-    public func start(_ device: DiscoveredDevice, into file: URL) throws -> Recording {
+    public func start(_ device: DiscoveredDevice, into file: URL, worker: [String]) throws -> Recording {
         if let running = try recording(for: device.identifier) {
             throw MobileControlError.message("\(device.name) is already recording into \(running.file.path)")
         }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let command =
-            device.kind == .simulator
-            ? ["xcrun", "simctl", "io", device.identifier, "recordVideo", "--codec", "h264", "--force", file.path]
-            : [
-                "xcrun", "devicectl", "device", "capture", "screen-record", "--device", device.identifier,
-                "--destination", file.path,
-            ]
         let log = directory.appending(path: "\(device.identifier).log")
-        let pid = try ProcessRunner.spawnDetached(command, currentDirectory: directory, log: log)
+        let pid = try ProcessRunner.spawnDetached(worker, currentDirectory: directory, log: log)
         let deadline = Date().addingTimeInterval(Self.startTimeout)
         while !Self.hasStarted(log) {
             guard ProcessRunner.isRunning(pid), Date() < deadline else {
                 kill(pid, SIGINT)
                 let output = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-                let advice =
-                    device.kind == .physical
-                    ? "\nA device without devicectl's screen recording records through Xcode: "
-                        + "start its session with --video." : ""
-                throw MobileControlError.message("the recorder did not start:\n\(output)\(advice)")
+                throw MobileControlError.message("the recorder did not start:\n\(output)")
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
         let recording = Recording(device: device.identifier, pid: pid, file: file, started: Date())
-        let encoder = JSONEncoder.prettyPrinted
-        try encoder.encode(recording).write(to: recordFile(device.identifier), options: .atomic)
+        try JSONEncoder.prettyPrinted.encode(recording).write(to: recordFile(device.identifier), options: .atomic)
         return recording
     }
 
-    /// Stops the recording and returns its file once the recorder wrote it.
+    /// Stops the recording and returns its file once the worker wrote it.
     public func stop(_ recording: Recording) throws -> URL {
         defer { try? FileManager.default.removeItem(at: recordFile(recording.device)) }
         kill(recording.pid, SIGINT)
@@ -84,8 +74,8 @@ public struct ScreenRecorder: Sendable {
             kill(recording.pid, SIGTERM)
             throw MobileControlError.message("the recorder \(recording.pid) did not finish; sent it SIGTERM")
         }
+        let log = directory.appending(path: "\(recording.device).log")
         guard FileManager.default.fileExists(atPath: recording.file.path) else {
-            let log = directory.appending(path: "\(recording.device).log")
             throw MobileControlError.message(
                 "the recorder wrote no \(recording.file.path):\n\((try? String(contentsOf: log, encoding: .utf8)) ?? "")"
             )
@@ -93,12 +83,9 @@ public struct ScreenRecorder: Sendable {
         return recording.file
     }
 
-    /// simctl says "Recording started" and devicectl "Recording" once frames
-    /// flow.
     private static func hasStarted(_ log: URL) -> Bool {
         guard let text = try? String(contentsOf: log, encoding: .utf8) else { return false }
-        return text.contains("Recording started")
-            || text.range(of: #"(?m)^Recording\b"#, options: .regularExpression) != nil
+        return text.contains(startedLine)
     }
 
     private func recordFile(_ device: String) -> URL { directory.appending(path: "\(device).json") }

@@ -19,14 +19,13 @@ final class SessionTests: XCTestCase {
                 ]
             ]
         ]
-        let (patched, count) = TestRunFile.patch(source, environment: ["PORT": "5"], recordsVideo: true)
+        let (patched, count) = TestRunFile.patch(source, environment: ["PORT": "5"])
 
         XCTAssertEqual(count, 1)
         let targets = try XCTUnwrap(
             ((patched as? [String: Any])?["TestConfigurations"] as? [[String: Any]])?.first?["TestTargets"]
                 as? [[String: Any]])
         XCTAssertEqual(targets[0]["EnvironmentVariables"] as? [String: String], ["KEPT": "1", "PORT": "5"])
-        XCTAssertEqual(targets[0]["PreferredScreenCaptureFormat"] as? String, "screenRecording")
         XCTAssertNil(targets[1]["EnvironmentVariables"])
     }
 
@@ -80,8 +79,7 @@ private final class FakeRunner: @unchecked Sendable {
         SessionRecord(
             device: DiscoveredDevice(
                 name: "fake", identifier: "FAKE", kind: .simulator, available: true, operatingSystemVersion: "0"),
-            host: "127.0.0.1", port: port, token: Self.token, pid: getpid(), directory: directory,
-            recordsVideo: false, started: Date())
+            host: "127.0.0.1", port: port, token: Self.token, pid: getpid(), directory: directory, started: Date())
     }
     var received: [Step] { recorder.steps }
 

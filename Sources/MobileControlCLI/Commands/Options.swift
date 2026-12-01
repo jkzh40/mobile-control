@@ -36,9 +36,7 @@ struct SessionFlags: ParsableArguments {
     @Option(help: "Seconds without a request after which a session ends.")
     var idleTimeout: Double = 1800
 
-    func options(recordsVideo: Bool = false) -> SessionOptions {
-        SessionOptions(rebuild: rebuild, recordsVideo: recordsVideo, idleTimeout: idleTimeout)
-    }
+    func options() -> SessionOptions { SessionOptions(rebuild: rebuild, idleTimeout: idleTimeout) }
 }
 
 /// Runs steps and prints the report.
@@ -52,12 +50,23 @@ struct ExecutionOptions: ParsableArguments {
     @Flag(help: "Take a screenshot after the last step.")
     var screenshot = false
 
-    @Flag(
-        help: """
-            Record the run. A simulator records it alone; a device records through Xcode for its session, \
-            which must have been started with --video.
-            """)
+    @Flag(help: "Record the run into recording.mp4 in the artifacts directory.")
     var video = false
+
+    @Option(help: "JPEG quality of the frames a video is made from, above 0 to 1.")
+    var videoQuality = FrameRequest.defaultQuality
+
+    func validate() throws {
+        if video { _ = try videoRequest() }
+    }
+
+    private func videoRequest() throws -> FrameRequest {
+        do {
+            return try FrameRequest(quality: videoQuality)
+        } catch {
+            throw ValidationError(error.localizedDescription)
+        }
+    }
 
     /// Prints the report as JSON, each tree as compact text unless json is
     /// set. Exits 1 when a step failed.
@@ -70,7 +79,7 @@ struct ExecutionOptions: ParsableArguments {
     func execute(_ steps: [Step]) throws -> Report {
         let all = screenshot ? steps + [Step(id: "final", .screenshot)] : steps
         return try destination.automation().run(
-            all, options: session.options(), recordsVideo: video, artifacts: output.map(absolute))
+            all, options: session.options(), video: video ? try videoRequest() : nil, artifacts: output.map(absolute))
     }
 }
 

@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import MobileControlKit
+import MobileVision
 import UniformTypeIdentifiers
 
 /// A screenshot made small for a model: cropped to a region, scaled so its
@@ -10,14 +11,12 @@ public enum ModelImage {
     public static let defaultLongEdge = 1024
     static let quality = 0.8
 
-    /// crop is in points, which scale turns into the PNG's pixels. A long
+    /// crop is in points, which scale turns into the upright PNG's pixels. A long
     /// edge of 0 keeps the size.
     public static func jpeg(png: Data, crop: Frame? = nil, scale: Double = 1, longEdge: Int = defaultLongEdge)
         throws -> Data
     {
-        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
-            var image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { throw MobileControlError.message("cannot read the screenshot") }
+        var image = try ScreenImage.upright(png)
         if let crop {
             let pixels = CGRect(
                 x: crop.x * scale, y: crop.y * scale, width: crop.width * scale, height: crop.height * scale
