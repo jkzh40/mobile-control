@@ -46,11 +46,8 @@ public struct MobileVisionFrame: Codable, Equatable, Sendable {
 
     func normalized(imageWidth: Int, imageHeight: Int) -> MobileVisionFrame {
         MobileVisionFrame(
-            x: x / Double(imageWidth),
-            y: y / Double(imageHeight),
-            width: width / Double(imageWidth),
-            height: height / Double(imageHeight)
-        )
+            x: x / Double(imageWidth), y: y / Double(imageHeight), width: width / Double(imageWidth),
+            height: height / Double(imageHeight))
     }
 }
 
@@ -78,24 +75,15 @@ public struct MobileVisionElement: Codable, Equatable, Sendable {
     public let symbology: String?
 
     public init(
-        id: String,
-        kind: MobileVisionElementKind,
-        label: String?,
-        confidence: Double,
-        frame: MobileVisionFrame,
-        normalizedFrame: MobileVisionFrame,
-        sources: [String],
-        symbology: String? = nil
+        id: String, kind: MobileVisionElementKind, label: String?, confidence: Double, frame: MobileVisionFrame,
+        normalizedFrame: MobileVisionFrame, sources: [String], symbology: String? = nil
     ) {
         self.id = id
         self.kind = kind
         self.label = label
         self.confidence = confidence
         self.frame = frame
-        self.center = MobileVisionPoint(
-            x: frame.x + frame.width / 2,
-            y: frame.y + frame.height / 2
-        )
+        self.center = MobileVisionPoint(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
         self.normalizedFrame = normalizedFrame
         self.sources = sources
         self.symbology = symbology
@@ -172,12 +160,7 @@ public struct MobileVisionFindResult: Codable, Equatable, Sendable {
     public let referenceImage: String?
     public let matches: [MobileVisionMatch]
 
-    public init(
-        image: MobileVisionImage,
-        query: String?,
-        referenceImage: String?,
-        matches: [MobileVisionMatch]
-    ) {
+    public init(image: MobileVisionImage, query: String?, referenceImage: String?, matches: [MobileVisionMatch]) {
         self.schemaVersion = 1
         self.image = image
         self.query = query

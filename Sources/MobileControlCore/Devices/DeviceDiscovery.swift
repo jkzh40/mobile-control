@@ -22,8 +22,7 @@ public enum DeviceDiscovery {
         defer { try? FileManager.default.removeItem(at: file) }
         try ProcessRunner.run(
             ["xcrun", "devicectl", "list", "devices", "--json-output", file.path, "--quiet"], capture: true)
-        let simulators = try ProcessRunner.run(
-            ["xcrun", "simctl", "list", "devices", "--json"], capture: true)
+        let simulators = try ProcessRunner.run(["xcrun", "simctl", "list", "devices", "--json"], capture: true)
         do {
             return sorted(
                 try decodePhysical(Data(contentsOf: file)) + decodeSimulators(Data(simulators.standardOutput.utf8)))
@@ -101,58 +100,32 @@ public enum DeviceDiscovery {
         }
     }
 
-    public static func matching(
-        _ query: String?,
-        in devices: [DiscoveredDevice]
-    ) -> [DiscoveredDevice] {
+    public static func matching(_ query: String?, in devices: [DiscoveredDevice]) -> [DiscoveredDevice] {
         guard let query, !query.isEmpty else { return devices }
         return devices.filter {
-            $0.name.localizedCaseInsensitiveContains(query)
-                || $0.identifier.localizedCaseInsensitiveContains(query)
+            $0.name.localizedCaseInsensitiveContains(query) || $0.identifier.localizedCaseInsensitiveContains(query)
         }
     }
 
-    public static func resolve(
-        _ query: String,
-        in devices: [DiscoveredDevice]
-    ) throws -> DiscoveredDevice {
-        if let exactIdentifier = devices.first(where: {
-            $0.identifier.caseInsensitiveCompare(query) == .orderedSame
-        }) {
+    public static func resolve(_ query: String, in devices: [DiscoveredDevice]) throws -> DiscoveredDevice {
+        if let exactIdentifier = devices.first(where: { $0.identifier.caseInsensitiveCompare(query) == .orderedSame }) {
             return exactIdentifier
         }
 
-        let exactNames = devices.filter {
-            $0.name.caseInsensitiveCompare(query) == .orderedSame
-        }
-        if exactNames.count == 1, let exactName = exactNames.first {
-            return exactName
-        }
+        let exactNames = devices.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        if exactNames.count == 1, let exactName = exactNames.first { return exactName }
 
         let matches = matching(query, in: devices)
         guard matches.count == 1, let match = matches.first else {
-            if matches.isEmpty {
-                throw MobileControlError.message("no device matches `\(query)`")
-            }
-            let candidates = matches.map {
-                "  \($0.name)  \($0.identifier)"
-            }.joined(separator: "\n")
+            if matches.isEmpty { throw MobileControlError.message("no device matches `\(query)`") }
+            let candidates = matches.map { "  \($0.name)  \($0.identifier)" }.joined(separator: "\n")
             throw MobileControlError.message(
-                "device query `\(query)` is ambiguous; use a full name or UDID:\n"
-                    + candidates
-            )
+                "device query `\(query)` is ambiguous; use a full name or UDID:\n" + candidates)
         }
         return match
     }
 
-    public static func resolveIdentifier(
-        _ query: String
-    ) throws -> String {
-        try resolve(
-            query,
-            in: list()
-        ).identifier
-    }
+    public static func resolveIdentifier(_ query: String) throws -> String { try resolve(query, in: list()).identifier }
 }
 
 public enum SimulatorControl {
@@ -165,138 +138,76 @@ public enum SimulatorControl {
         let devices: [String: [Device]]
     }
 
-    static func state(
-        of identifier: String
-    ) throws -> String? {
-        let result = try ProcessRunner.run(
-            ["xcrun", "simctl", "list", "devices", "--json"],
-            capture: true
-        )
+    static func state(of identifier: String) throws -> String? {
+        let result = try ProcessRunner.run(["xcrun", "simctl", "list", "devices", "--json"], capture: true)
         do {
-            let list = try JSONDecoder().decode(
-                List.self,
-                from: Data(result.standardOutput.utf8)
-            )
-            return list.devices.values.flatMap { $0 }
-                .first { $0.udid == identifier }?.state
+            let list = try JSONDecoder().decode(List.self, from: Data(result.standardOutput.utf8))
+            return list.devices.values.flatMap { $0 }.first { $0.udid == identifier }?.state
         } catch {
-            throw MobileControlError.message(
-                "simctl returned invalid device data: \(error)"
-            )
+            throw MobileControlError.message("simctl returned invalid device data: \(error)")
         }
     }
 
-    @discardableResult
-    static func boot(
-        _ identifier: String,
-        currentState: String
-    ) throws -> Bool {
+    @discardableResult static func boot(_ identifier: String, currentState: String) throws -> Bool {
         let started = currentState == "Shutdown"
-        if started {
-            try ProcessRunner.run(
-                ["xcrun", "simctl", "boot", identifier],
-                capture: true
-            )
-        }
+        if started { try ProcessRunner.run(["xcrun", "simctl", "boot", identifier], capture: true) }
         if currentState != "Booted" {
-            try ProcessRunner.run(
-                ["xcrun", "simctl", "bootstatus", identifier, "-b"],
-                capture: true
-            )
+            try ProcessRunner.run(["xcrun", "simctl", "bootstatus", identifier, "-b"], capture: true)
         }
         return started
     }
 
-    static func shutdown(
-        _ identifier: String
-    ) throws {
-        try ProcessRunner.run(
-            ["xcrun", "simctl", "shutdown", identifier],
-            capture: true
-        )
+    static func shutdown(_ identifier: String) throws {
+        try ProcessRunner.run(["xcrun", "simctl", "shutdown", identifier], capture: true)
     }
 }
 
 public enum DeviceActivation {
     private struct LockStateResponse: Decodable {
-        struct Result: Decodable {
-            let passcodeRequired: Bool
-        }
+        struct Result: Decodable { let passcodeRequired: Bool }
 
         let result: Result
     }
 
-    public static func activate(
-        _ device: DiscoveredDevice
-    ) throws -> String {
-        guard device.available else {
-            throw MobileControlError.message(
-                "\(device.name) is currently unavailable"
-            )
-        }
+    public static func activate(_ device: DiscoveredDevice) throws -> String {
+        guard device.available else { throw MobileControlError.message("\(device.name) is currently unavailable") }
 
         switch device.kind {
         case .simulator:
-            guard
-                let state = try SimulatorControl.state(
-                    of: device.identifier
-                )
-            else {
-                throw MobileControlError.message(
-                    "simctl could not find \(device.identifier)"
-                )
+            guard let state = try SimulatorControl.state(of: device.identifier) else {
+                throw MobileControlError.message("simctl could not find \(device.identifier)")
             }
-            let started = try SimulatorControl.boot(
-                device.identifier,
-                currentState: state
-            )
+            let started = try SimulatorControl.boot(device.identifier, currentState: state)
             return started
                 ? "booted \(device.name) (\(device.identifier))"
                 : "\(device.name) is already booted (\(device.identifier))"
 
         case .physical:
-            let lockState = try physicalLockState(
-                device.identifier
-            )
+            let lockState = try physicalLockState(device.identifier)
             guard !lockState.passcodeRequired else {
                 throw MobileControlError.message(
                     "\(device.name) is reachable but requires manual wake or unlock; "
-                        + "Xcode does not expose public remote unlock control"
-                )
+                        + "Xcode does not expose public remote unlock control")
             }
             return "\(device.name) is reachable and unlocked (\(device.identifier))"
         }
     }
 
-    private static func physicalLockState(
-        _ identifier: String
-    ) throws -> LockStateResponse.Result {
-        let directory = FileManager.default.temporaryDirectory
-            .appending(path: "mobile-control-lock-state-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true
-        )
+    private static func physicalLockState(_ identifier: String) throws -> LockStateResponse.Result {
+        let directory = FileManager.default.temporaryDirectory.appending(
+            path: "mobile-control-lock-state-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let output = directory.appending(path: "lock-state.json")
-        try ProcessRunner.run(
-            [
-                "xcrun", "devicectl", "device", "info", "lockState",
-                "--device", identifier,
-                "--json-output", output.path,
-                "--quiet",
-            ]
-        )
+        try ProcessRunner.run([
+            "xcrun", "devicectl", "device", "info", "lockState", "--device", identifier,
+            "--json-output", output.path, "--quiet",
+        ])
         do {
-            return try JSONDecoder().decode(
-                LockStateResponse.self,
-                from: Data(contentsOf: output)
-            ).result
+            return try JSONDecoder().decode(LockStateResponse.self, from: Data(contentsOf: output)).result
         } catch {
-            throw MobileControlError.message(
-                "devicectl returned invalid lock-state data: \(error)"
-            )
+            throw MobileControlError.message("devicectl returned invalid lock-state data: \(error)")
         }
     }
 }

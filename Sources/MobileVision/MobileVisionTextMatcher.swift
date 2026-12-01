@@ -14,15 +14,10 @@ public enum MobileVisionTextMatcher {
         let candidateTokens = Set(candidate.split(separator: " ").map(String.init))
         let union = queryTokens.union(candidateTokens)
         let tokenScore =
-            union.isEmpty
-            ? 0
-            : Double(queryTokens.intersection(candidateTokens).count) / Double(union.count)
+            union.isEmpty ? 0 : Double(queryTokens.intersection(candidateTokens).count) / Double(union.count)
 
         let maximumLength = max(query.count, candidate.count)
-        let editScore =
-            maximumLength == 0
-            ? 0
-            : 1 - Double(levenshtein(query, candidate)) / Double(maximumLength)
+        let editScore = maximumLength == 0 ? 0 : 1 - Double(levenshtein(query, candidate)) / Double(maximumLength)
         return max(tokenScore * 0.9, editScore * 0.8)
     }
 
@@ -47,11 +42,8 @@ public enum MobileVisionTextMatcher {
             for (rightIndex, rightCharacter) in right.enumerated() {
                 current.append(
                     min(
-                        current[rightIndex] + 1,
-                        previous[rightIndex + 1] + 1,
-                        previous[rightIndex] + (leftCharacter == rightCharacter ? 0 : 1)
-                    )
-                )
+                        current[rightIndex] + 1, previous[rightIndex + 1] + 1,
+                        previous[rightIndex] + (leftCharacter == rightCharacter ? 0 : 1)))
             }
             previous = current
         }

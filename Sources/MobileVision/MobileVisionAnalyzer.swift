@@ -23,14 +23,9 @@ public struct MobileVisionConfiguration: Sendable {
     public var maximumElements: Int
 
     public init(
-        recognitionLevel: RecognitionLevel = .accurate,
-        recognitionLanguages: [String] = [],
-        usesLanguageCorrection: Bool = true,
-        minimumTextHeight: Float = 0.006,
-        detectsControls: Bool = true,
-        detectsIcons: Bool = true,
-        detectsBarcodes: Bool = false,
-        detectsObjects: Bool = false,
+        recognitionLevel: RecognitionLevel = .accurate, recognitionLanguages: [String] = [],
+        usesLanguageCorrection: Bool = true, minimumTextHeight: Float = 0.006, detectsControls: Bool = true,
+        detectsIcons: Bool = true, detectsBarcodes: Bool = false, detectsObjects: Bool = false,
         maximumElements: Int = 300
     ) {
         self.recognitionLevel = recognitionLevel
@@ -52,12 +47,9 @@ public enum MobileVisionError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .cannotReadImage(let path):
-            "cannot read image at \(path)"
-        case .noFeaturePrint:
-            "could not generate an image feature print of the region"
-        case .invalid(let message):
-            message
+        case .cannotReadImage(let path): "cannot read image at \(path)"
+        case .noFeaturePrint: "could not generate an image feature print of the region"
+        case .invalid(let message): message
         }
     }
 }
@@ -65,9 +57,7 @@ public enum MobileVisionError: LocalizedError {
 public struct MobileVisionAnalyzer {
     public let configuration: MobileVisionConfiguration
 
-    public init(configuration: MobileVisionConfiguration = .init()) {
-        self.configuration = configuration
-    }
+    public init(configuration: MobileVisionConfiguration = .init()) { self.configuration = configuration }
 
     public func analyze(imageAt url: URL) throws -> MobileVisionResult {
         let image = try loadImage(at: url)
@@ -75,8 +65,7 @@ public struct MobileVisionAnalyzer {
         let imageHeight = image.height
 
         let textRequest = VNRecognizeTextRequest()
-        textRequest.recognitionLevel =
-            configuration.recognitionLevel == .accurate ? .accurate : .fast
+        textRequest.recognitionLevel = configuration.recognitionLevel == .accurate ? .accurate : .fast
         textRequest.usesLanguageCorrection = configuration.usesLanguageCorrection
         textRequest.minimumTextHeight = configuration.minimumTextHeight
         if !configuration.recognitionLanguages.isEmpty {
@@ -117,41 +106,24 @@ public struct MobileVisionAnalyzer {
             let label = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !label.isEmpty else { return nil }
             return RawElement(
-                kind: .text,
-                label: label,
-                confidence: Double(candidate.confidence),
-                frame: pixelFrame(
-                    from: observation.boundingBox,
-                    imageWidth: imageWidth,
-                    imageHeight: imageHeight
-                ),
-                sources: ["visionText"]
-            )
+                kind: .text, label: label, confidence: Double(candidate.confidence),
+                frame: pixelFrame(from: observation.boundingBox, imageWidth: imageWidth, imageHeight: imageHeight),
+                sources: ["visionText"])
         }
 
         var rawElements = rawText
         if configuration.detectsControls {
             rawElements.append(
                 contentsOf: controlElements(
-                    from: rectangleRequest.results ?? [],
-                    text: rawText,
-                    imageWidth: imageWidth,
-                    imageHeight: imageHeight
-                )
-            )
+                    from: rectangleRequest.results ?? [], text: rawText, imageWidth: imageWidth,
+                    imageHeight: imageHeight))
         }
         if configuration.detectsIcons {
-            let observations = [darkContourRequest.results, lightContourRequest.results]
-                .compactMap { $0?.first }
+            let observations = [darkContourRequest.results, lightContourRequest.results].compactMap { $0?.first }
             rawElements.append(
                 contentsOf: iconElements(
-                    from: observations,
-                    text: rawText,
-                    existing: rawElements,
-                    imageWidth: imageWidth,
-                    imageHeight: imageHeight
-                )
-            )
+                    from: observations, text: rawText, existing: rawElements, imageWidth: imageWidth,
+                    imageHeight: imageHeight))
         }
 
         if configuration.detectsBarcodes {
@@ -173,28 +145,18 @@ public struct MobileVisionAnalyzer {
             }
         }
 
-        let elements = finalize(
-            rawElements,
-            imageWidth: imageWidth,
-            imageHeight: imageHeight
-        )
+        let elements = finalize(rawElements, imageWidth: imageWidth, imageHeight: imageHeight)
         return MobileVisionResult(
-            image: MobileVisionImage(path: url.path, width: imageWidth, height: imageHeight),
-            elements: elements
-        )
+            image: MobileVisionImage(path: url.path, width: imageWidth, height: imageHeight), elements: elements)
     }
 
     /// Text by fuzzy match to the analysis's labels, and a reference image by
     /// template matching anywhere on the screenshot. Both rank together. A
     /// search without a query needs no analysis.
     public func find(
-        query: String? = nil,
-        referenceImageAt referenceURL: URL? = nil,
-        in analysis: MobileVisionResult? = nil,
-        screenshotAt screenshotURL: URL,
-        minimumTextScore: Double = 0.45,
-        templates: TemplateMatchConfiguration = .init(),
-        limit: Int = 10
+        query: String? = nil, referenceImageAt referenceURL: URL? = nil, in analysis: MobileVisionResult? = nil,
+        screenshotAt screenshotURL: URL, minimumTextScore: Double = 0.45,
+        templates: TemplateMatchConfiguration = .init(), limit: Int = 10
     ) throws -> MobileVisionFindResult {
         var candidates: [MobileVisionMatch] = []
         let hasQuery = query.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
@@ -227,73 +189,41 @@ public struct MobileVisionAnalyzer {
             }
         }
 
-        let matches = candidates.sorted { $0.score > $1.score }.prefix(max(0, limit)).enumerated().map {
-            index, match in
+        let matches = candidates.sorted { $0.score > $1.score }.prefix(max(0, limit)).enumerated().map { index, match in
             MobileVisionMatch(
                 rank: index + 1, score: match.score, reason: match.reason, element: match.element,
                 template: match.template)
         }
         guard let image else { throw MobileVisionError.invalid("find needs a query or a reference image") }
-        return MobileVisionFindResult(
-            image: image,
-            query: query,
-            referenceImage: referenceURL?.path,
-            matches: matches
-        )
+        return MobileVisionFindResult(image: image, query: query, referenceImage: referenceURL?.path, matches: matches)
     }
 
     private func controlElements(
-        from observations: [VNRectangleObservation],
-        text: [RawElement],
-        imageWidth: Int,
-        imageHeight: Int
+        from observations: [VNRectangleObservation], text: [RawElement], imageWidth: Int, imageHeight: Int
     ) -> [RawElement] {
         let imageArea = Double(imageWidth * imageHeight)
         return observations.compactMap { observation in
-            let frame = pixelFrame(
-                from: observation.boundingBox,
-                imageWidth: imageWidth,
-                imageHeight: imageHeight
-            )
-            guard frame.width >= 24, frame.height >= 16,
-                frame.area / imageArea <= 0.3
-            else { return nil }
+            let frame = pixelFrame(from: observation.boundingBox, imageWidth: imageWidth, imageHeight: imageHeight)
+            guard frame.width >= 24, frame.height >= 16, frame.area / imageArea <= 0.3 else { return nil }
 
-            let containedText = text.filter {
-                frame.intersectionOverArea(of: $0.frame) >= 0.6
-            }.sorted { $0.frame.x < $1.frame.x }
+            let containedText = text.filter { frame.intersectionOverArea(of: $0.frame) >= 0.6 }
+                .sorted { $0.frame.x < $1.frame.x }
             let label = containedText.compactMap(\.label).joined(separator: " ")
             return RawElement(
-                kind: .control,
-                label: label.isEmpty ? nil : label,
-                confidence: max(
-                    Double(observation.confidence),
-                    containedText.map(\.confidence).max() ?? 0
-                ),
-                frame: frame,
-                sources: label.isEmpty
-                    ? ["visionRectangle"]
-                    : ["visionRectangle", "visionText"]
-            )
+                kind: .control, label: label.isEmpty ? nil : label,
+                confidence: max(Double(observation.confidence), containedText.map(\.confidence).max() ?? 0),
+                frame: frame, sources: label.isEmpty ? ["visionRectangle"] : ["visionRectangle", "visionText"])
         }
     }
 
     private func iconElements(
-        from observations: [VNContoursObservation],
-        text: [RawElement],
-        existing: [RawElement],
-        imageWidth: Int,
+        from observations: [VNContoursObservation], text: [RawElement], existing: [RawElement], imageWidth: Int,
         imageHeight: Int
     ) -> [RawElement] {
         var frames: [MobileVisionFrame] = []
         for observation in observations {
             for contour in observation.topLevelContours {
-                collectContourFrames(
-                    contour,
-                    into: &frames,
-                    imageWidth: imageWidth,
-                    imageHeight: imageHeight
-                )
+                collectContourFrames(contour, into: &frames, imageWidth: imageWidth, imageHeight: imageHeight)
             }
         }
 
@@ -301,73 +231,43 @@ public struct MobileVisionAnalyzer {
         var accepted: [RawElement] = []
         for frame in frames.sorted(by: { $0.area > $1.area }) {
             let aspect = frame.width / max(frame.height, 1)
-            guard frame.width >= 12, frame.height >= 12,
-                frame.width <= Double(imageWidth) * 0.2,
-                frame.height <= Double(imageHeight) * 0.12,
-                frame.area / imageArea >= 0.00008,
-                frame.area / imageArea <= 0.025,
-                aspect >= 0.2, aspect <= 5
+            guard frame.width >= 12, frame.height >= 12, frame.width <= Double(imageWidth) * 0.2,
+                frame.height <= Double(imageHeight) * 0.12, frame.area / imageArea >= 0.00008,
+                frame.area / imageArea <= 0.025, aspect >= 0.2, aspect <= 5
             else { continue }
-            guard !text.contains(where: { $0.frame.intersectionOverArea(of: frame) >= 0.35 }) else {
-                continue
-            }
+            guard !text.contains(where: { $0.frame.intersectionOverArea(of: frame) >= 0.35 }) else { continue }
             guard
                 !existing.contains(where: {
                     $0.kind == .control && $0.frame.intersectionOverUnion(with: frame) >= 0.75
                 })
             else { continue }
-            guard !accepted.contains(where: { $0.frame.intersectionOverUnion(with: frame) >= 0.65 })
-            else { continue }
+            guard !accepted.contains(where: { $0.frame.intersectionOverUnion(with: frame) >= 0.65 }) else { continue }
 
             accepted.append(
-                RawElement(
-                    kind: .icon,
-                    label: nil,
-                    confidence: 0.5,
-                    frame: frame,
-                    sources: ["visionContour"]
-                )
-            )
+                RawElement(kind: .icon, label: nil, confidence: 0.5, frame: frame, sources: ["visionContour"]))
             if accepted.count >= configuration.maximumElements { break }
         }
         return accepted
     }
 
     private func collectContourFrames(
-        _ contour: VNContour,
-        into frames: inout [MobileVisionFrame],
-        imageWidth: Int,
-        imageHeight: Int,
-        depth: Int = 0
+        _ contour: VNContour, into frames: inout [MobileVisionFrame], imageWidth: Int, imageHeight: Int, depth: Int = 0
     ) {
         guard depth <= 3 else { return }
         let box = contour.normalizedPath.boundingBoxOfPath
         if !box.isNull, !box.isEmpty {
-            frames.append(
-                pixelFrame(from: box, imageWidth: imageWidth, imageHeight: imageHeight)
-            )
+            frames.append(pixelFrame(from: box, imageWidth: imageWidth, imageHeight: imageHeight))
         }
         for child in contour.childContours {
             collectContourFrames(
-                child,
-                into: &frames,
-                imageWidth: imageWidth,
-                imageHeight: imageHeight,
-                depth: depth + 1
-            )
+                child, into: &frames, imageWidth: imageWidth, imageHeight: imageHeight, depth: depth + 1)
         }
     }
 
-    private func finalize(
-        _ raw: [RawElement],
-        imageWidth: Int,
-        imageHeight: Int
-    ) -> [MobileVisionElement] {
+    private func finalize(_ raw: [RawElement], imageWidth: Int, imageHeight: Int) -> [MobileVisionElement] {
         let sorted = raw.sorted {
             if abs($0.frame.y - $1.frame.y) < 2 {
-                if abs($0.frame.x - $1.frame.x) < 2 {
-                    return $0.kind.rawValue < $1.kind.rawValue
-                }
+                if abs($0.frame.x - $1.frame.x) < 2 { return $0.kind.rawValue < $1.kind.rawValue }
                 return $0.frame.x < $1.frame.x
             }
             return $0.frame.y < $1.frame.y
@@ -377,32 +277,17 @@ public struct MobileVisionAnalyzer {
         return sorted.map { raw in
             counts[raw.kind, default: 0] += 1
             return MobileVisionElement(
-                id: "\(raw.kind.rawValue)-\(counts[raw.kind]!)",
-                kind: raw.kind,
-                label: raw.label,
-                confidence: raw.confidence,
-                frame: raw.frame,
-                normalizedFrame: raw.frame.normalized(
-                    imageWidth: imageWidth,
-                    imageHeight: imageHeight
-                ),
-                sources: raw.sources,
-                symbology: raw.symbology
-            )
+                id: "\(raw.kind.rawValue)-\(counts[raw.kind]!)", kind: raw.kind, label: raw.label,
+                confidence: raw.confidence, frame: raw.frame,
+                normalizedFrame: raw.frame.normalized(imageWidth: imageWidth, imageHeight: imageHeight),
+                sources: raw.sources, symbology: raw.symbology)
         }
     }
 
-    private func pixelFrame(
-        from normalized: CGRect,
-        imageWidth: Int,
-        imageHeight: Int
-    ) -> MobileVisionFrame {
+    private func pixelFrame(from normalized: CGRect, imageWidth: Int, imageHeight: Int) -> MobileVisionFrame {
         MobileVisionFrame(
-            x: normalized.minX * Double(imageWidth),
-            y: (1 - normalized.maxY) * Double(imageHeight),
-            width: normalized.width * Double(imageWidth),
-            height: normalized.height * Double(imageHeight)
-        )
+            x: normalized.minX * Double(imageWidth), y: (1 - normalized.maxY) * Double(imageHeight),
+            width: normalized.width * Double(imageWidth), height: normalized.height * Double(imageHeight))
     }
 
     private func loadImage(at url: URL) throws -> CGImage { try ScreenImage.upright(at: url) }

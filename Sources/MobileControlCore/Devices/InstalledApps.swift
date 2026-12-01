@@ -7,9 +7,7 @@ public struct InstalledApp: Codable, Equatable, Sendable {
 
 public enum InstalledApps {
     private struct DeviceResponse: Decodable {
-        struct Result: Decodable {
-            let apps: [App]
-        }
+        struct Result: Decodable { let apps: [App] }
 
         struct App: Decodable {
             let name: String?
@@ -20,13 +18,8 @@ public enum InstalledApps {
     }
 
     public static func list(on device: String) throws -> [InstalledApp] {
-        if let simulatorState = try SimulatorControl.state(
-            of: device
-        ) {
-            return try listSimulatorApps(
-                on: device,
-                initialState: simulatorState
-            )
+        if let simulatorState = try SimulatorControl.state(of: device) {
+            return try listSimulatorApps(on: device, initialState: simulatorState)
         }
         return try listDeviceApps(on: device)
     }
@@ -56,63 +49,34 @@ public enum InstalledApps {
         return try !decodeDeviceApps(Data(contentsOf: output)).isEmpty
     }
 
-    private static func listDeviceApps(
-        on device: String
-    ) throws -> [InstalledApp] {
-        let directory = FileManager.default.temporaryDirectory
-            .appending(path: "mobile-control-apps-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true
-        )
+    private static func listDeviceApps(on device: String) throws -> [InstalledApp] {
+        let directory = FileManager.default.temporaryDirectory.appending(
+            path: "mobile-control-apps-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let output = directory.appending(path: "apps.json")
-        try ProcessRunner.run(
-            [
-                "xcrun", "devicectl", "device", "info", "apps",
-                "--device", device,
-                "--include-all-apps",
-                "--json-output", output.path,
-                "--quiet",
-            ]
-        )
+        try ProcessRunner.run([
+            "xcrun", "devicectl", "device", "info", "apps", "--device", device, "--include-all-apps",
+            "--json-output", output.path, "--quiet",
+        ])
 
         do {
             return try decodeDeviceApps(Data(contentsOf: output))
         } catch {
-            throw MobileControlError.message(
-                "devicectl returned invalid app data: \(error)"
-            )
+            throw MobileControlError.message("devicectl returned invalid app data: \(error)")
         }
     }
 
-    private static func listSimulatorApps(
-        on device: String,
-        initialState: String
-    ) throws -> [InstalledApp] {
-        let shouldShutdown = try SimulatorControl.boot(
-            device,
-            currentState: initialState
-        )
-        defer {
-            if shouldShutdown {
-                try? SimulatorControl.shutdown(
-                    device
-                )
-            }
-        }
+    private static func listSimulatorApps(on device: String, initialState: String) throws -> [InstalledApp] {
+        let shouldShutdown = try SimulatorControl.boot(device, currentState: initialState)
+        defer { if shouldShutdown { try? SimulatorControl.shutdown(device) } }
 
-        let result = try ProcessRunner.run(
-            ["xcrun", "simctl", "listapps", device],
-            capture: true
-        )
+        let result = try ProcessRunner.run(["xcrun", "simctl", "listapps", device], capture: true)
         do {
             return try decodeSimulatorApps(Data(result.standardOutput.utf8))
         } catch {
-            throw MobileControlError.message(
-                "simctl returned invalid app data: \(error)"
-            )
+            throw MobileControlError.message("simctl returned invalid app data: \(error)")
         }
     }
 
@@ -120,52 +84,33 @@ public enum InstalledApps {
         let response = try JSONDecoder().decode(DeviceResponse.self, from: data)
         return sorted(
             response.result.apps.compactMap { app in
-                guard let bundleIdentifier = app.bundleIdentifier,
-                    !bundleIdentifier.isEmpty
-                else {
-                    return nil
-                }
+                guard let bundleIdentifier = app.bundleIdentifier, !bundleIdentifier.isEmpty else { return nil }
                 let name: String
-                if let appName = app.name, !appName.isEmpty {
-                    name = appName
-                } else {
-                    name = bundleIdentifier
-                }
+                if let appName = app.name, !appName.isEmpty { name = appName } else { name = bundleIdentifier }
                 return InstalledApp(name: name, bundleIdentifier: bundleIdentifier)
-            }
-        )
+            })
     }
 
     public static func decodeSimulatorApps(_ data: Data) throws -> [InstalledApp] {
-        let propertyList = try PropertyListSerialization.propertyList(
-            from: data,
-            format: nil
-        )
+        let propertyList = try PropertyListSerialization.propertyList(from: data, format: nil)
         guard let dictionary = propertyList as? [String: Any] else {
             throw MobileControlError.message("expected a property-list dictionary")
         }
         return sorted(
             dictionary.compactMap { bundleIdentifier, value in
-                guard !bundleIdentifier.isEmpty,
-                    let metadata = value as? [String: Any]
-                else {
-                    return nil
-                }
+                guard !bundleIdentifier.isEmpty, let metadata = value as? [String: Any] else { return nil }
                 let name =
-                    metadata["CFBundleDisplayName"] as? String
-                    ?? metadata["CFBundleName"] as? String
+                    metadata["CFBundleDisplayName"] as? String ?? metadata["CFBundleName"] as? String
                     ?? bundleIdentifier
                 return InstalledApp(name: name, bundleIdentifier: bundleIdentifier)
-            }
-        )
+            })
     }
 
     private static func sorted(_ apps: [InstalledApp]) -> [InstalledApp] {
         apps.sorted {
             let comparison = $0.name.localizedCaseInsensitiveCompare($1.name)
             return comparison == .orderedSame
-                ? $0.bundleIdentifier < $1.bundleIdentifier
-                : comparison == .orderedAscending
+                ? $0.bundleIdentifier < $1.bundleIdentifier : comparison == .orderedAscending
         }
     }
 
