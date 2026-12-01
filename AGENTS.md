@@ -21,13 +21,16 @@
   screenshots, frames and recordings. Captures hold the panel's pixels and
   their orientation. On the Mac, screen pixels are read through
   `ScreenImage.upright`, so every pixel coordinate is in the upright image.
+  The runner's screen size and scale come from `ScreenCapture.measure`, not
+  `UIScreen`, which Xcode's runner app gets letterboxed on some iPads.
 - `project.yml` is the source of `MobileControl.xcodeproj`. Regenerate and
   commit the project together.
 
 ## Checks
 
 - `bin/check` runs the tool rules: swift-format (`.swift-format`), the Swift
-  tests, the project against `project.yml`, an unsigned runner build.
+  tests, the project against `project.yml`, an unsigned runner build for
+  devices and the Simulator.
 - Review rules: a change to the runner or the session path is checked with a
   plan on a device, and the summary says which device and Xcode.
 - Scripts: `#!/bin/sh` with `set -eu`, a header with what the script does,

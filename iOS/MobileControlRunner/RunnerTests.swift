@@ -9,8 +9,6 @@ import XCTest
 @MainActor
 final class RunnerTests: XCTestCase {
     private nonisolated let issues = IssueLog()
-    private let screen = ScreenCapture.main
-    private lazy var executor = CommandExecutor(issues: issues, screen: screen)
 
     override func setUp() {
         // A failing XCUITest action reports an issue to record(_:) and the
@@ -30,6 +28,8 @@ final class RunnerTests: XCTestCase {
             throw RunnerError("the .xctestrun file lacks \(RunnerEnvironment.port) or \(RunnerEnvironment.token)")
         }
         let idleTimeout = environment[RunnerEnvironment.idleTimeout].flatMap(TimeInterval.init) ?? 1800
+        let screen = try ScreenCapture.measure()
+        let executor = CommandExecutor(issues: issues, screen: screen)
         let streamer = FrameStreamer(screen: screen)
         let server = try CommandServer(port: port, token: token, streamer: streamer)
         try server.start()

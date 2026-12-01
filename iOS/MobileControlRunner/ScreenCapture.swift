@@ -1,6 +1,8 @@
 import Foundation
+import ImageIO
 import MobileControlKit
 import UIKit
+import XCTest
 
 /// The runner's one way to capture the screen, for screenshot steps and for
 /// each frame of a stream. A capture holds the panel's pixels in the panel's
@@ -24,8 +26,22 @@ struct ScreenCapture: Sendable {
     /// Pixels per point.
     let scale: Double
 
-    @MainActor static var main: ScreenCapture {
-        ScreenCapture(panel: UIScreen.main.nativeBounds.size, scale: Double(UIScreen.main.nativeScale))
+    /// Measures the main screen from XCTest: the panel from a capture's
+    /// pixels, the scale from those over the home screen's points. The
+    /// runner's own UIScreen does not serve: Xcode's runner app declares no
+    /// launch screen, so on some iPads it gets a letterboxed legacy screen.
+    @MainActor static func measure() throws -> ScreenCapture {
+        let capture = try MCScreenCapture(uniformTypeIdentifier: "public.jpeg", quality: 0.1)
+        guard let source = CGImageSourceCreateWithData(capture.data as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Double,
+            let height = properties[kCGImagePropertyPixelHeight] as? Double
+        else { throw RunnerError("the test daemon's screenshot has no size") }
+        let points = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame.size
+        guard points.width > 0, points.height > 0 else { throw RunnerError("the home screen has no size") }
+        return ScreenCapture(
+            panel: CGSize(width: width, height: height),
+            scale: max(width, height) / Double(max(points.width, points.height)))
     }
 
     func capture(_ encoding: Encoding) throws -> Image {

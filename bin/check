@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the repository's checks: swift-format, the Swift tests, that the
 # committed Xcode project matches project.yml, and an unsigned build of the
-# runner for iOS.
+# runner for iOS devices and the Simulator, whose SDKs differ.
 #
 # Usage: bin/check
 # Exits: 0 when every check passes, 1 when one fails, 2 when a tool is missing.
@@ -25,6 +25,9 @@ if ! git diff --quiet -- MobileControl.xcodeproj; then
     exit 1
 fi
 echo "== runner" >&2
-xcodebuild -project MobileControl.xcodeproj -scheme MobileControl -destination 'generic/platform=iOS' \
-    -derivedDataPath .build/check -quiet CODE_SIGNING_ALLOWED=NO build-for-testing
+# One destination a run: xcodebuild 27 traps on two generic ones.
+for platform in iOS 'iOS Simulator'; do
+    xcodebuild -project MobileControl.xcodeproj -scheme MobileControl -destination "generic/platform=$platform" \
+        -derivedDataPath .build/check -quiet CODE_SIGNING_ALLOWED=NO build-for-testing
+done
 echo "check: ok" >&2
