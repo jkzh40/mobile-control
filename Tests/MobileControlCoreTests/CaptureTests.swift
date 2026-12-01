@@ -54,6 +54,19 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(try OrientationTag.png(png, orientation: 1), png)
     }
 
+    /// Fails when the scaled-down model image skips the orientation tag or
+    /// the long edge. The panel is 64 by 96, so upright it is 96 by 64.
+    func testAModelImageOfATaggedScreenshotIsUprightAtItsLongEdge() throws {
+        let png = try OrientationTag.png(
+            try image(.png), orientation: ScreenOrientation.landscapeLeft.exifOrientation)
+
+        let jpeg = try ScreenImage.upright(try ModelImage.jpeg(png: png, longEdge: 48))
+
+        XCTAssertEqual([jpeg.width, jpeg.height], [48, 32])
+        XCTAssertTrue(isMarker(pixel(jpeg, x: jpeg.width - 3, y: 3)))
+        XCTAssertFalse(isMarker(pixel(jpeg, x: 3, y: 3)))
+    }
+
     /// Through a real socket: every frame lands in the video at its device
     /// time, a landscape frame turns upright, and a frame of the other aspect
     /// is letterboxed into the first frame's size. The video ends when the

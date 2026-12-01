@@ -21,6 +21,9 @@ public enum ModelImage {
     /// crop is in points, which scale turns into the upright PNG's pixels. A long
     /// edge of 0 keeps the size.
     public static func encode(png: Data, crop: Frame?, scale: Double, longEdge: Int, as type: UTType) throws -> Data {
+        if crop == nil, longEdge > 0, let small = try thumbnail(png, longEdge: longEdge) {
+            return try encode(small, as: type)
+        }
         var image = try ScreenImage.upright(png)
         if let crop {
             let pixels = CGRect(
@@ -49,6 +52,31 @@ public enum ModelImage {
             }
             image = scaled
         }
+        return try encode(image, as: type)
+    }
+
+    /// The image decoded upright at longEdge pixels on its long edge, in one
+    /// pass. Nil when the image is no larger than longEdge.
+    private static func thumbnail(_ png: Data, longEdge: Int) throws -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { throw MobileControlError.message("cannot read the screenshot") }
+        guard max(width, height) > longEdge else { return nil }
+        guard
+            let image = CGImageSourceCreateThumbnailAtIndex(
+                source, 0,
+                [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: longEdge,
+                ] as CFDictionary)
+        else { throw MobileControlError.message("cannot scale the screenshot") }
+        return image
+    }
+
+    private static func encode(_ image: CGImage, as type: UTType) throws -> Data {
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil) else {
             throw MobileControlError.message("cannot encode \(type.preferredFilenameExtension ?? type.identifier)")
