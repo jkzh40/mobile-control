@@ -30,8 +30,6 @@ struct RunCommand: ParsableCommand {
 }
 
 struct StepsCommand: ParsableCommand {
-    /// The actions that have no shortcut of their own, which run only as
-    /// steps, here or in a plan.
     static let actionsWithoutShortcut: Set<String> = [
         "activate", "doubleTap", "gesture", "idleWaits", "launch", "pause", "target", "terminate",
     ]

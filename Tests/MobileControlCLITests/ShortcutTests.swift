@@ -5,7 +5,6 @@ import XCTest
 @testable import MobileControlCLI
 
 final class ShortcutTests: XCTestCase {
-    /// The shortcut that runs each action that has one.
     private let shortcuts: [String: String] = [
         "wait": "wait", "waitGone": "wait", "exists": "exists", "tap": "tap", "press": "press", "type": "type",
         "key": "key", "swipe": "swipe", "tapAt": "tap-at", "elementAt": "element-at", "drag": "drag",

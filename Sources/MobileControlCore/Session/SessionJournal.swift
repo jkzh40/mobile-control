@@ -120,7 +120,6 @@ public struct SessionJournal: Sendable {
 
 /// A journal as a plan to replay, and as a summary to read.
 public enum JournalExport {
-    /// The recent steps a summary lists when its caller does not say.
     public static let defaultLastSteps = 30
 
     /// The steps that succeeded, as a plan on the first app a step acted on.

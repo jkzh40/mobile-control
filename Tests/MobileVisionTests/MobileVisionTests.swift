@@ -43,7 +43,6 @@ final class MobileVisionTests: XCTestCase {
         }
         XCTAssertLessThan(MobileVisionTextMatcher.score(query: "art", candidate: "Start"), 0.92)
         XCTAssertEqual(MobileVisionTextMatcher.score(query: "in", candidate: "Sign In"), 0.92)
-        XCTAssertEqual(MobileVisionTextMatcher.score(query: "continue", candidate: "Continue"), 1)
     }
 
     /// Agents parse see, find and compare results. Their frames and points

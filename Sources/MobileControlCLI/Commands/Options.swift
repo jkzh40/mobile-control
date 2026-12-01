@@ -104,7 +104,6 @@ struct TargetOptions: ParsableArguments {
         if freshLaunch, currentState { throw ValidationError("--fresh-launch and --current-state exclude each other") }
     }
 
-    /// The plan that starts the app as the flags say and runs steps.
     func plan(_ steps: [Step]) -> Plan {
         Plan(
             bundleIdentifier: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate,

@@ -395,8 +395,6 @@ final class MCPTools {
         return result
     }
 
-    /// clear runs clearLocation, waypoints a locationRoute, and anything else
-    /// a location. The command decodes the rest of the arguments.
     private func location(_ arguments: JSONValue) throws -> ToolResult {
         let clear = try arguments["clear"]?.decode(Bool.self) == true
         let action = clear ? "clearLocation" : arguments["waypoints"] != nil ? "locationRoute" : "location"
@@ -419,8 +417,6 @@ final class MCPTools {
         return .text(try JournalExport.writePlan(entries, to: URL(fileURLWithPath: path)).joined(separator: "\n"))
     }
 
-    /// Runs the command, after the steps that bring the app forward when
-    /// there is an app. Adds the overlay as a JPEG.
     private func screenStep(_ request: CommandArguments) throws -> ToolResult {
         let report = try reportOf(try steps(request), request.device)
         var result = try ToolResult.json(report.compacted(), isError: !report.succeeded)
@@ -436,8 +432,6 @@ final class MCPTools {
         try Automation.configured(projectRoot: projectRoot, device: device, team: nil)
     }
 
-    /// The command's steps: the ones that bring its app forward when it has
-    /// one, then the command, which reports its changes.
     private func steps(_ request: CommandArguments) throws -> [Step] {
         guard let app = request.bundleIdentifier else { return [Step(request.command)] }
         return Plan.steps([request.command], on: app)

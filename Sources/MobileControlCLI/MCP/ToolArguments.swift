@@ -9,7 +9,6 @@ protocol ToolArguments: Decodable {
     static var keys: Set<String> { get }
 }
 
-/// Decodes T after rejecting the keys T does not decode.
 private struct Strict<T: ToolArguments>: Decodable {
     let value: T
 
@@ -170,8 +169,7 @@ struct CommandArguments {
     var bundleIdentifier: String?
     var command: Command
 
-    /// Decodes the arguments, less the envelope and except, as a step of
-    /// action. Without app, a bundleIdentifier is an unknown key.
+    /// Without app, a bundleIdentifier is an unknown key.
     init(_ action: String, from arguments: JSONValue, app: Bool, except: Set<String> = []) throws {
         guard case .object(var fields) = arguments else {
             throw MobileControlError.message("the tool's arguments are an object")
@@ -183,7 +181,6 @@ struct CommandArguments {
         command = try JSONValue.object(fields).decode(Command.self)
     }
 
-    /// The keys a tool of these actions decodes.
     static func keys(_ actions: String..., app: Bool) -> Set<String> {
         let fields = actions.map { Command.fieldNames(of: $0) ?? [] }.reduce(Set(), { $0.union($1) })
         return fields.union(app ? envelope : ["device"])

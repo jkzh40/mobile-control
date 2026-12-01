@@ -5,7 +5,7 @@ import XCTest
 @testable import MobileControlCLI
 
 final class MCPToolsTests: XCTestCase {
-    /// The keys each tool's call decodes. A tool missing here fails the schema test.
+    /// A tool missing here fails the schema test.
     private func decodedKeys(_ tool: String) -> Set<String>? {
         switch tool {
         case "list_devices": QueryArguments.keys
