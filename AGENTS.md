@@ -35,3 +35,12 @@
   plan on a device, and the summary says which device and Xcode.
 - Scripts: `#!/bin/sh` with `set -eu`, a header with what the script does,
   `Usage:` and `Exits:`.
+- Check the change on the physical iPad Pro (UDID 00008112-001164281A78A01E)
+  This serves as the live verfication.
+
+## Notes
+
+- Commit one issue per commit with Closes #N. Name the device and Xcode in
+  the message when you checked on the device. Merge straight into main.
+- Prefix gh and git push with GH_TOKEN=$(gh auth token --user jkzh40).
+- Stop sessions when done with implementation `mobile-control session stop`
