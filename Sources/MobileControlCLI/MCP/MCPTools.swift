@@ -88,7 +88,8 @@ final class MCPTools {
             see, find, compare and wait_for_screen tools.
             Each result has status, appState and output. An action also has changes: added lines, changed \
             attributes by ref, moved groups and removed refs. appExited, crash and logErrors report a crash and \
-            new log errors.
+            new log errors. A failed step has context: the interactive tree and the elements closest to its \
+            selector, or a screenshot.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
@@ -109,6 +110,13 @@ final class MCPTools {
                 "waitsForIdle": boolean(
                     "False stops XCTest waiting for the app to idle around each action. Use it while the app animates."),
                 "reportsChanges": boolean("False leaves out each action's changes. Defaults to true."),
+                "failureContext": .object([
+                    "type": .string("string"), "enum": .array(["tree", "screenshot", "none"].map { .string($0) }),
+                    "description": .string(
+                        "What a failed step that looks at the app adds as context: tree (default), the interactive "
+                            + "tree and the elements closest to its selector, or a screenshot when the tree is empty. "
+                            + "screenshot returns an image. none adds nothing."),
+                ]),
                 "treeFormat": .object([
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
                     "description": .string("How tree steps come back. Defaults to text."),
@@ -496,8 +504,13 @@ final class MCPTools {
     private func run(_ steps: [Step], _ device: String?, treeAsText: Bool = true) throws -> ToolResult {
         let report = try reportOf(steps, device)
         var result = try ToolResult.json(treeAsText ? report.compacted() : report, isError: !report.succeeded)
+        var screenshots: [String] = []
         for case .artifact(let artifact)? in report.results.map(\.output) where artifact.fileExtension == "png" {
-            if let path = artifact.path, let png = FileManager.default.contents(atPath: path) {
+            if let path = artifact.path { screenshots.append(path) }
+        }
+        screenshots += report.results.compactMap(\.context?.screenshot)
+        for path in screenshots {
+            if let png = FileManager.default.contents(atPath: path) {
                 result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
             }
         }

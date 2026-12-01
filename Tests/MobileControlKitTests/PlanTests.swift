@@ -137,8 +137,10 @@ final class PlanTests: XCTestCase {
     func testStepsStartTheAppSetIdleWaitsAndNameTheRest() throws {
         let plan = Plan(
             bundleIdentifier: "com.example.app", initialState: .launch, launchArguments: ["-x"], waitsForIdle: false,
-            reportsChanges: true,
-            commands: [Step(.screenshot), Step(id: "mine", .button(.home), reportsChanges: false)])
+            reportsChanges: true, failureContext: .tree,
+            commands: [
+                Step(.screenshot), Step(id: "mine", .button(.home), reportsChanges: false, failureContext: .screenshot),
+            ])
 
         XCTAssertEqual(
             plan.steps,
@@ -147,8 +149,8 @@ final class PlanTests: XCTestCase {
                     id: "launch", .launch(Launch(bundleIdentifier: "com.example.app", arguments: ["-x"])),
                     isPrologue: true),
                 Step(id: "idle-waits", .idleWaits(enabled: false), isPrologue: true),
-                Step(id: "1-screenshot", .screenshot, reportsChanges: true),
-                Step(id: "mine", .button(.home), reportsChanges: false),
+                Step(id: "1-screenshot", .screenshot, reportsChanges: true, failureContext: .tree),
+                Step(id: "mine", .button(.home), reportsChanges: false, failureContext: .screenshot),
             ])
     }
 

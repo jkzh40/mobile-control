@@ -6,6 +6,7 @@
   "launchEnvironment": {},
   "waitsForIdle": true,
   "reportsChanges": false,
+  "failureContext": "none",
   "commands": [
     {
       "action": "tap",

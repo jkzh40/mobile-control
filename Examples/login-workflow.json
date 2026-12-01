@@ -2,6 +2,7 @@
   "version": 7,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
+  "failureContext": "screenshot",
   "commands": [
     {
       "id": "office",

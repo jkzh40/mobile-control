@@ -69,6 +69,45 @@ final class SessionTests: XCTestCase {
 }
 
 extension SessionTests {
+    /// An agent's next call after a failure is a tree, so the failure brings
+    /// the interactive tree and the element the selector may have meant.
+    func testAFailedTapReturnsTheInteractiveTreeAsContext() throws {
+        func node(_ type: String, _ ref: String, id: String, _ children: [ElementNode] = []) -> ElementNode {
+            ElementNode(
+                type: type, identifier: id, label: "", title: "", value: nil, placeholder: nil, enabled: true,
+                selected: false, frame: Frame(x: 0, y: 0, width: 10, height: 10), children: children, ref: ref)
+        }
+        let tree = node(
+            "application", "e1", id: "", [node("other", "e2", id: "save"), node("button", "e3", id: "cancel")])
+        let runner = try FakeRunner { step in
+            var result = StepResult(
+                id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
+            result.appState = .runningForeground
+            switch step.command {
+            case .tap:
+                result.status = .failed
+                result.error = "no element type=button, identifier=save within 5.0 s"
+            case .tree: result.output = .tree(tree)
+            default: break
+            }
+            return result
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tap = Command.tap(ElementQuery(ElementSelector(type: .button, identifier: "save")))
+        let stepRunner = StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root),
+            artifacts: root.appending(path: "run"))
+
+        let withContext = try stepRunner.run([Step(id: "save", tap, failureContext: .tree)])
+        let without = try stepRunner.run([Step(id: "save", tap, failureContext: FailureContext.none)])
+
+        let context = try XCTUnwrap(withContext.last?.context)
+        XCTAssertEqual(context.tree?.contains("e3 button #cancel"), true)
+        XCTAssertEqual(context.nearby, ["e2 other #save @0,0,10x10"])
+        XCTAssertNil(without.last?.context)
+    }
+
     /// Screen steps run on the Mac on the runner's screenshot, apply their
     /// thresholds, and reach the journal, so an export keeps a find.
     func testScreenStepsRunOnTheMacAndReachTheJournal() throws {

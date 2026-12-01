@@ -356,6 +356,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var logErrors: [LogLine]?
     /// Distinct log errors left out over the limit.
     public var logErrorsOmitted: Int?
+    /// What the screen showed after a failed step, as its failureContext says.
+    public var context: FailureDetails?
 
     public init(
         id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,
@@ -370,5 +372,38 @@ public struct StepResult: Codable, Sendable, Equatable {
         self.appState = appState
         self.appExited = appExited
         self.changes = changes
+    }
+}
+
+/// The screen after a failed step: the interactive tree as compact text,
+/// the lines of the elements closest to the step's selector, or the path of
+/// a screenshot.
+public struct FailureDetails: Codable, Sendable, Equatable {
+    /// The most tree lines a failure reports. An agent that needs more
+    /// calls tree.
+    public static let treeLines = 60
+    /// The most elements reported as close to the selector.
+    public static let nearbyLimit = 5
+
+    public var tree: String?
+    public var nearby: [String]?
+    public var screenshot: String?
+
+    public init(tree: String? = nil, nearby: [String]? = nil, screenshot: String? = nil) {
+        self.tree = tree
+        self.nearby = nearby
+        self.screenshot = screenshot
+    }
+
+    /// The interactive tree and the elements near selector, or nil when the
+    /// tree shows no interactive element.
+    public init?(tree: ElementNode, selector: ElementSelector?) {
+        let filter = TreeFilter(interactiveOnly: true, maxElements: Self.treeLines)
+        guard !CompactTree.entries(tree, filter: filter).entries.isEmpty else { return nil }
+        self.tree = CompactTree.text(tree, filter: filter)
+        var lines: [String: String] = [:]
+        for entry in CompactTree.entries(tree).entries { if let ref = entry.ref { lines[ref] = entry.line } }
+        let near = (selector?.nearby(in: tree) ?? []).compactMap { $0.ref.flatMap { lines[$0] } }
+        nearby = near.isEmpty ? nil : Array(near.prefix(Self.nearbyLimit))
     }
 }

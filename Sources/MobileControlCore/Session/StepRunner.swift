@@ -48,6 +48,11 @@ public struct StepRunner: Sendable {
                     } else {
                         try runner(step)
                     }
+                if result.status == .failed, let mode = step.failureContext, mode != .none,
+                    step.command.looksAtApp, result.appState == .runningForeground, result.appExited != true
+                {
+                    result.context = context(mode, after: step, name: name)
+                }
             }
             if case .artifact(let artifact) = result.output, let data = artifact.data {
                 let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
@@ -76,6 +81,28 @@ public struct StepRunner: Sendable {
             throw MobileControlError.message("the runner answered \(response) to a step")
         }
         return result
+    }
+
+    /// The screen after step failed: the interactive tree, or a screenshot
+    /// named name with a suffix when mode asks for one or the tree shows
+    /// nothing. Nil when the runner cannot read it, which the step's own
+    /// error explains.
+    private func context(_ mode: FailureContext, after step: Step, name: String) -> FailureDetails? {
+        do {
+            if mode == .tree, case .tree(let tree)? = try runner(Step(.tree(maxDepth: nil))).output,
+                let details = FailureDetails(tree: tree, selector: step.command.selector)
+            {
+                return details
+            }
+            guard case .artifact(let artifact)? = try runner(Step(.screenshot)).output, let data = artifact.data
+            else { return nil }
+            let file = artifacts.appending(path: "\(name)-context.\(artifact.fileExtension)")
+            try data.write(to: file)
+            return FailureDetails(screenshot: file.path)
+        } catch {
+            note("cannot read the screen after \(step.id ?? step.command.action) failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// The failed result of a launch or activate of an app the device does
@@ -217,5 +244,18 @@ public struct Report: Codable, Sendable {
             }
         }
         return report
+    }
+}
+
+extension Command {
+    /// Whether the command looks for an element or acts on the app's
+    /// screen, so that its failure is explained by what the screen shows.
+    fileprivate var looksAtApp: Bool {
+        switch self {
+        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .elementAt,
+            .drag, .gesture, .waitStable:
+            true
+        default: false
+        }
     }
 }

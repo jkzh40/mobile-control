@@ -110,4 +110,24 @@ final class ElementRefsTests: XCTestCase {
             ElementSelector(label: "Edit").match(in: tree), tree.children![0].children![0],
             "the root does not count, as XCUITest's descendants")
     }
+
+    /// A misspelt identifier points at the element it meant, not at every
+    /// element that shares a word with it.
+    func testASelectorThatFindsNothingNamesTheElementsItMayHaveMeant() {
+        var registry = ElementRefs()
+        let tree = registry.assign(
+            node(
+                "application",
+                [
+                    node("navigationBar", id: "Settings"), node("button", id: "com.apple.settings.general"),
+                    node("other", id: "com.apple.settings.generl.title"), node("staticText", label: "General"),
+                ]))
+
+        XCTAssertEqual(
+            ElementSelector(type: .button, identifier: "com.apple.settings.generl").nearby(in: tree).map(\.identifier),
+            ["com.apple.settings.general", "com.apple.settings.generl.title"], "the closest first")
+        XCTAssertEqual(
+            ElementSelector(type: .button, label: "general").nearby(in: tree).map(\.label), ["General"],
+            "the same label, whatever its type and case")
+    }
 }

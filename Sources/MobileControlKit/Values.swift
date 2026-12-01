@@ -199,6 +199,56 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         return index < matches.count ? matches[index] : nil
     }
 
+    /// The elements a selector that found nothing may have meant: those
+    /// whose identifier or label equals the selector's identifier or label,
+    /// whatever their type, then those whose identifier or label is close to
+    /// it, most similar first, ignoring case. Close is at most 15% of the
+    /// longer text's characters apart, or holding the other text when it
+    /// is at least half as long. A ref or a selector without an identifier
+    /// or a label has none.
+    public func nearby(in tree: ElementNode) -> [ElementNode] {
+        guard ref == nil else { return [] }
+        let texts = [identifier, label].compactMap { $0?.lowercased() }.filter { $0.count >= 2 }
+        guard !texts.isEmpty else { return [] }
+        var exact: [ElementNode] = []
+        var close: [(element: ElementNode, similarity: Double)] = []
+        func visit(_ element: ElementNode) {
+            let names = [element.identifier, element.label].map { $0.lowercased() }.filter { $0.count >= 2 }
+            if names.contains(where: texts.contains) {
+                exact.append(element)
+            } else if let similarity = names.flatMap({ name in texts.map { Self.similarity(name, $0) } }).max(),
+                similarity > 0
+            {
+                close.append((element, similarity))
+            }
+            element.children?.forEach(visit)
+        }
+        tree.children?.forEach(visit)
+        return exact + close.sorted { $0.similarity > $1.similarity }.map(\.element)
+    }
+
+    /// 1 less the edit distance over the longer length, when that is at
+    /// least 0.85 or one text holds the other and is at most twice as long.
+    /// 0 otherwise. Both texts are not empty.
+    static func similarity(_ a: String, _ b: String) -> Double {
+        let (a, b) = (Array(a), Array(b))
+        let longer = Double(max(a.count, b.count))
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var previous = row[0]
+            row[0] = i
+            for j in 1...b.count {
+                let current = row[j]
+                row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+                previous = current
+            }
+        }
+        let similarity = 1 - Double(row[b.count]) / longer
+        if similarity >= 0.85 { return similarity }
+        let holds = String(a).contains(String(b)) || String(b).contains(String(a))
+        return holds && Double(min(a.count, b.count)) * 2 >= longer ? similarity : 0
+    }
+
     /// The elements of tree below the root that the selector, other than
     /// its index, matches, in tree order.
     public func matches(in tree: ElementNode) -> [ElementNode] {

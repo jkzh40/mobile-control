@@ -1,29 +1,37 @@
 import Foundation
 
-/// A command, the name its result carries, and whether its result reports
-/// what it changed on the screen. Nil reportsChanges takes the plan's.
+/// A command, the name its result carries, whether its result reports
+/// what it changed on the screen, and what it reports when it fails. Nil
+/// reportsChanges and failureContext take the plan's.
 public struct Step: Codable, Sendable, Equatable {
     public var id: String?
     public var command: Command
     public var reportsChanges: Bool?
+    public var failureContext: FailureContext?
     /// Whether a plan added the step before its commands to set the app up.
     /// It is not coded: a plan's own steps are never prologue.
     public var isPrologue: Bool
 
-    public init(id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, isPrologue: Bool = false) {
+    public init(
+        id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, failureContext: FailureContext? = nil,
+        isPrologue: Bool = false
+    ) {
         self.id = id
         self.command = command
         self.reportsChanges = reportsChanges
+        self.failureContext = failureContext
         self.isPrologue = isPrologue
     }
 
-    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges }
+    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext }
 
-    /// The step's keys are the command's, plus `id` and `reportsChanges`.
+    /// The step's keys are the command's, plus `id`, `reportsChanges` and
+    /// `failureContext`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decodeIfPresent(String.self, forKey: .id)
         reportsChanges = try container.decodeIfPresent(Bool.self, forKey: .reportsChanges)
+        failureContext = try container.decodeIfPresent(FailureContext.self, forKey: .failureContext)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
         isPrologue = false
     }
@@ -33,7 +41,18 @@ public struct Step: Codable, Sendable, Equatable {
         var container = encoder.container(keyedBy: Key.self)
         try container.encodeIfPresent(id, forKey: .id)
         try container.encodeIfPresent(reportsChanges, forKey: .reportsChanges)
+        try container.encodeIfPresent(failureContext, forKey: .failureContext)
     }
+}
+
+/// What a failed step that looks at the app adds to its result, so that the
+/// caller need not read the screen in another call.
+public enum FailureContext: String, Codable, Sendable {
+    /// The interactive tree, and the elements closest to the step's
+    /// selector. A screenshot when the tree shows nothing.
+    case tree
+    case screenshot
+    case none
 }
 
 /// What a plan does with its app before its commands.
@@ -55,6 +74,10 @@ public struct Plan: Codable, Sendable, Equatable {
     /// call does, so that its caller need not read the tree again.
     public static let fileReportsChanges = false
     public static let interactiveReportsChanges = true
+    /// A replay's failure needs a person to look anyway, and an agent reads
+    /// the context instead of another call.
+    public static let fileFailureContext = FailureContext.none
+    public static let interactiveFailureContext = FailureContext.tree
 
     public var bundleIdentifier: String
     public var initialState: InitialState
@@ -65,12 +88,16 @@ public struct Plan: Codable, Sendable, Equatable {
     /// Whether each step that acts on the app reports what it changed on the
     /// screen, unless the step says otherwise.
     public var reportsChanges: Bool
+    /// What each step adds to its result when it fails, unless the step says
+    /// otherwise.
+    public var failureContext: FailureContext
     public var commands: [Step]
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
         launchEnvironment: [String: String] = [:], waitsForIdle: Bool = true,
-        reportsChanges: Bool = fileReportsChanges, commands: [Step]
+        reportsChanges: Bool = fileReportsChanges, failureContext: FailureContext = fileFailureContext,
+        commands: [Step]
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.initialState = initialState
@@ -78,12 +105,13 @@ public struct Plan: Codable, Sendable, Equatable {
         self.launchEnvironment = launchEnvironment
         self.waitsForIdle = waitsForIdle
         self.reportsChanges = reportsChanges
+        self.failureContext = failureContext
         self.commands = commands
     }
 
     enum Key: String, CodingKey, CaseIterable {
         case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
-        case reportsChanges, commands
+        case reportsChanges, failureContext, commands
     }
 
     public init(from decoder: any Decoder) throws {
@@ -100,6 +128,8 @@ public struct Plan: Codable, Sendable, Equatable {
         launchEnvironment = try c.decodeIfPresent([String: String].self, forKey: .launchEnvironment) ?? [:]
         waitsForIdle = try c.decodeIfPresent(Bool.self, forKey: .waitsForIdle) ?? true
         reportsChanges = try c.decodeIfPresent(Bool.self, forKey: .reportsChanges) ?? Self.fileReportsChanges
+        failureContext =
+            try c.decodeIfPresent(FailureContext.self, forKey: .failureContext) ?? Self.fileFailureContext
         commands = try c.decode([Step].self, forKey: .commands)
         do {
             try checkIds()
@@ -126,6 +156,7 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(launchEnvironment, forKey: .launchEnvironment)
         try c.encode(waitsForIdle, forKey: .waitsForIdle)
         try c.encode(reportsChanges, forKey: .reportsChanges)
+        try c.encode(failureContext, forKey: .failureContext)
         try c.encode(commands, forKey: .commands)
     }
 
@@ -136,7 +167,7 @@ public struct Plan: Codable, Sendable, Equatable {
     ) -> [Step] {
         Plan(
             bundleIdentifier: bundleIdentifier, initialState: initialState, reportsChanges: reportsChanges,
-            commands: commands.map { Step($0) }
+            failureContext: interactiveFailureContext, commands: commands.map { Step($0) }
         ).steps
     }
 
@@ -144,8 +175,8 @@ public struct Plan: Codable, Sendable, Equatable {
     /// initialState says and sets idle waits as waitsForIdle says, then the
     /// commands. Each run sets idle waits, since the runner keeps them
     /// between runs. Steps without an id get their position among the
-    /// commands, and steps without reportsChanges get the plan's. The
-    /// prologue reports no changes.
+    /// commands, and steps without reportsChanges or failureContext get the
+    /// plan's. The prologue reports no changes and no failure context.
     public var steps: [Step] {
         let start: Step =
             switch initialState {
@@ -163,7 +194,8 @@ public struct Plan: Codable, Sendable, Equatable {
         let numbered = commands.enumerated().map { index, step in
             Step(
                 id: step.id ?? "\(index + 1)-\(step.command.action)", step.command,
-                reportsChanges: step.reportsChanges ?? reportsChanges)
+                reportsChanges: step.reportsChanges ?? reportsChanges,
+                failureContext: step.failureContext ?? failureContext)
         }
         return [start, idleWaits] + numbered
     }

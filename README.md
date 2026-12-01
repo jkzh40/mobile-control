@@ -209,6 +209,23 @@ Each step's result has its `status`, `seconds`, `error` when it failed, its
   its steps' results and the changes cost snapshots after each action.
 - `performed`: true on a failed step whose action ran, such as a tap whose
   changes cannot be read.
+- `context`: on a failed step that looks for an element or acts on the
+  screen, while the app is in front, what the screen showed after it, so
+  that the caller need not read it in another call. `failureContext` says
+  what:
+  - `tree`: `tree`, the interactive tree as compact text, at most 60 lines,
+    and `nearby`, the lines of at most 5 elements the selector may have
+    meant: those whose identifier or label equals the selector's, whatever
+    their type, then those closest to it, ignoring case: at most 15% of
+    their characters apart, or holding it, or held in it, at up to twice
+    its length.
+    A tree without interactive elements gives a screenshot instead.
+  - `screenshot`: `screenshot`, the path of a PNG named
+    `NN-<step id>-context.png`.
+  - `none`: nothing.
+
+  Interactive calls default to `tree`: shortcuts, `steps` and MCP
+  `run_steps`. A plan file defaults to `none`.
 - `appExited`: the app stopped since the previous step, or during this one,
   without a step that stops it. The step fails. When the exit came before the
   step, the step did not run. The runner tracks the app's process, since
@@ -418,6 +435,7 @@ fails. The report lists every step played, the failed one with its error.
   "launchEnvironment": {},
   "waitsForIdle": true,
   "reportsChanges": false,
+  "failureContext": "tree",
   "commands": [
     {"id": "email", "action": "type", "selector": {"type": "textField", "identifier": "login.email"}, "text": "a@b.c"},
     {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 10, "reportsChanges": true}
@@ -433,6 +451,9 @@ fails. The report lists every step played, the failed one with its error.
   idle waits as its `waitsForIdle` says, so a run without it waits again.
 - `reportsChanges: true` makes each step that acts on the app report its
   `changes`. A step's own `reportsChanges` overrides it.
+- `failureContext` (`none`) says what a failed step adds as its `context`:
+  `tree`, `screenshot` or `none`. See [Reports](#reports). A step's own
+  `failureContext` overrides it.
 - A step's `id` names its result and files. A step without one gets its
   position and action, for example `3-tap`. Two steps with one id, or a step
   with the id of a step the plan starts with (`launch`, `activate`, `target`,
@@ -578,7 +599,9 @@ The output is shaped for a model:
 - `tree` returns the compact text with refs, with `interactiveOnly`, `root`
   and `maxElements` filters. `format: "json"` returns every attribute.
 - `run_steps` reports each action's `changes` unless `reportsChanges` is
-  false, and returns trees as compact text unless `treeFormat` is `json`.
+  false, and returns trees as compact text unless `treeFormat` is `json`. A
+  failed step's `context` is the tree unless `failureContext` says
+  otherwise. A context screenshot comes back as a JPEG.
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of
   [Vision](#vision), with the same fields and defaults. With `overlay`, the
   first three add the screenshot with their boxes, as a JPEG.
