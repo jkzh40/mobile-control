@@ -81,13 +81,8 @@ public struct TemplateMatcher: Sendable {
                 to: CGRect(x: region.x, y: region.y, width: region.width, height: region.height))
         else { throw MobileVisionError.invalid("the search region is outside the screen") }
 
-        var scales: [Double] = []
-        var scale = configuration.minimumScale
-        while scale <= configuration.maximumScale * 1.0001 {
-            if Double(reference.width) * scale <= region.width, Double(reference.height) * scale <= region.height {
-                scales.append(scale)
-            }
-            scale *= Self.scaleStep
+        let scales = Self.scales(from: configuration.minimumScale, to: configuration.maximumScale).filter {
+            Double(reference.width) * $0 <= region.width && Double(reference.height) * $0 <= region.height
         }
         guard !scales.isEmpty else { return [] }
 
@@ -114,6 +109,26 @@ public struct TemplateMatcher: Sendable {
             if kept.count == configuration.limit { break }
         }
         return kept
+    }
+
+    /// The scales from smallest to largest, a step apart. When the range
+    /// holds 1 the steps run from 1, so a reference cropped from the same
+    /// screen matches at its own size.
+    static func scales(from minimum: Double, to maximum: Double) -> [Double] {
+        let tolerance = 1.0001
+        let anchor = (minimum...maximum).contains(1) ? 1 : minimum
+        var scales: [Double] = []
+        var scale = anchor
+        while scale >= minimum / tolerance {
+            scales.insert(scale, at: 0)
+            scale /= scaleStep
+        }
+        scale = anchor * scaleStep
+        while scale <= maximum * tolerance {
+            scales.append(scale)
+            scale *= scaleStep
+        }
+        return scales
     }
 
     private func searchRegion(_ screen: CGImage) throws -> MobileVisionFrame {

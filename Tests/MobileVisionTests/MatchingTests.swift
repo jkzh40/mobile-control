@@ -24,6 +24,20 @@ final class MatchingTests: XCTestCase {
         XCTAssertEqual(matches.count, 1, "the textured background must not match")
     }
 
+    /// Scales that step past 1 match a crop of the same screen slightly too
+    /// large, a few pixels off and with a lower score.
+    func testAReferenceAtItsOwnSizeMatchesAtScaleOne() throws {
+        let reference = try pattern(side: 300)
+        let screen = try self.screen(placing: reference, at: CGPoint(x: 170, y: 90), scale: 1)
+
+        let best = try XCTUnwrap(try TemplateMatcher().find(reference, in: screen).first)
+
+        XCTAssertEqual(best.scale, 1)
+        XCTAssertEqual(best.frame.x, 170)
+        XCTAssertEqual(best.frame.y, 90)
+        XCTAssertGreaterThan(best.score, 0.99)
+    }
+
     /// Dark mode swaps light and dark. Without the absolute grey score the
     /// match would score below zero and be lost.
     func testAReferenceWithLightAndDarkSwappedIsFound() throws {
@@ -95,6 +109,21 @@ final class MatchingTests: XCTestCase {
         context.setStrokeColor(ink)
         context.setLineWidth(4)
         context.strokeEllipse(in: CGRect(x: 22, y: 6, width: 18, height: 18))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    /// An opaque square of fine grey blocks, whose detail a match a few
+    /// percent too large blurs.
+    private func pattern(side: Int) throws -> CGImage {
+        let context = try bitmap(width: side, height: side, alpha: false)
+        var seed: UInt64 = 1
+        for y in stride(from: 0, to: side, by: 6) {
+            for x in stride(from: 0, to: side, by: 6) {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                context.setFillColor(gray: Double(seed >> 56) / 255, alpha: 1)
+                context.fill(CGRect(x: x, y: y, width: 6, height: 6))
+            }
+        }
         return try XCTUnwrap(context.makeImage())
     }
 
