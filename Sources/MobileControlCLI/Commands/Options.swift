@@ -140,6 +140,7 @@ struct SelectorOptions: ParsableArguments {
         if ref != nil, identifier != nil || label != nil || value != nil || index != nil || elementType != "any" {
             throw ValidationError("--ref excludes --id, --label, --value, --type and --index")
         }
+        guard timeout >= 0, timeout.isFinite else { throw ValidationError("--timeout must be 0 or more") }
         if index != nil, !selector.namesAnElement {
             throw ValidationError("--index picks among the matches of --type, --id, --label or --value")
         }
