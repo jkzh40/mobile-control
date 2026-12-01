@@ -279,12 +279,14 @@ final class CommandExecutor {
         case .orientation(let orientation):
             XCUIDevice.shared.orientation = orientation.device
             return nil
-        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .see, .find, .compare,
-            .waitScreen, .runPlan:
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .see, .find,
+            .compare, .waitScreen, .runPlan:
             throw RunnerError("\(command.action) runs on the Mac, not in the runner")
         case .button(let button):
             try system.press(button)
             return nil
+        case .alert(let button, let timeout):
+            return .element(try system.answerAlert(button, timeout: timeout, in: app?.app))
         case .openURL(let url):
             system.open(url)
             return nil

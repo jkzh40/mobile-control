@@ -72,7 +72,11 @@ final class PlanTests: XCTestCase {
             .gesture(
                 try Gesture(
                     space: .normalized, touches: [[TouchSample(x: 0, y: 0, t: 0), TouchSample(x: 1, y: 1, t: 1)]])),
-            .pause(seconds: 1), .button(.home), .button(.volumeUp), .openURL(URL(string: "https://example.com/a?b=1")!),
+            .pause(seconds: 1), .button(.home), .button(.volumeUp),
+            .alert(button: "Allow", timeout: 2),
+            .permission(try PermissionChange(service: .locationAlways, access: .grant, bundleIdentifier: "a")),
+            .permission(try PermissionChange(service: .all, access: .reset, bundleIdentifier: nil)),
+            .openURL(URL(string: "https://example.com/a?b=1")!),
             .siri(text: "What time is it"), .appearance(.dark), .show(.controlCenter), .screenshot, .describe,
             .tree(maxDepth: 4), .audit,
             .tap(ElementQuery(ElementSelector(ref: "e3"), timeout: 2)), .waitStable(quietSeconds: 0.2, timeout: 3),

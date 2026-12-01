@@ -137,6 +137,12 @@ public enum Command: Sendable, Equatable {
     /// installed bundle.
     case resetApp(bundleIdentifier: String, path: String?)
     case button(DeviceButton)
+    /// Taps the button with this label on the front alert, SpringBoard's or
+    /// the app's, once one shows within timeout.
+    case alert(button: String, timeout: Double)
+    /// Changes an app's access to a privacy service, on a simulator, from
+    /// the Mac.
+    case permission(PermissionChange)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -195,6 +201,8 @@ public enum Command: Sendable, Equatable {
         case .uninstall: "uninstall"
         case .resetApp: "resetApp"
         case .button: "button"
+        case .alert: "alert"
+        case .permission: "permission"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -215,8 +223,8 @@ public enum Command: Sendable, Equatable {
     /// a screen selector finds its target on the Mac.
     public var runsOnHost: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .see, .find, .compare,
-            .waitScreen, .runPlan:
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .see, .find,
+            .compare, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -239,7 +247,7 @@ public enum Command: Sendable, Equatable {
     /// on the device itself, with devicectl or simctl.
     public var needsSession: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp: false
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission: false
         default: true
         }
     }
@@ -249,10 +257,11 @@ public enum Command: Sendable, Equatable {
     public var changesScreen: Bool {
         switch self {
         case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt, .drag,
-            .gesture, .orientation, .button, .openURL, .siri, .appearance, .show:
+            .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
-            .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .screenshot, .describe, .tree, .audit,
+            .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .screenshot, .describe, .tree,
+            .audit,
             .see, .find, .compare, .waitScreen, .runPlan:
             false
         }
@@ -321,7 +330,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes
+        case path, variables, maxSwipes, service, access
     }
 
     static let readingFields: Set<Key> = [
@@ -348,6 +357,7 @@ extension Command: Codable {
         "orientation": [.orientation], "location": [.latitude, .longitude],
         "locationRoute": [.waypoints, .speed, .interval, .distance], "clearLocation": [], "install": [.path],
         "uninstall": [.bundleIdentifier], "resetApp": [.bundleIdentifier, .path], "button": [.button],
+        "alert": [.button, .timeout], "permission": [.service, .access, .bundleIdentifier],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -513,6 +523,20 @@ extension Command: Codable {
                 bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier),
                 path: try c.decodeIfPresent(String.self, forKey: .path))
         case "button": self = .button(try c.decode(DeviceButton.self, forKey: .button))
+        case "alert":
+            self = .alert(
+                button: try c.decode(String.self, forKey: .button), timeout: try seconds(.timeout, default: 5))
+        case "permission":
+            do {
+                self = .permission(
+                    try PermissionChange(
+                        service: try c.decode(PrivacyService.self, forKey: .service),
+                        access: try c.decode(PermissionChange.Access.self, forKey: .access),
+                        bundleIdentifier: try c.decodeIfPresent(String.self, forKey: .bundleIdentifier)))
+            } catch let error as CommandError {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .bundleIdentifier, in: c, debugDescription: error.message)
+            }
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -655,6 +679,13 @@ extension Command: Codable {
             }
         case .tree(let maxDepth): try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
         case .button(let button): try c.encode(button, forKey: .button)
+        case .alert(let button, let timeout):
+            try c.encode(button, forKey: .button)
+            try c.encode(timeout, forKey: .timeout)
+        case .permission(let change):
+            try c.encode(change.service, forKey: .service)
+            try c.encode(change.access, forKey: .access)
+            try c.encodeIfPresent(change.bundleIdentifier, forKey: .bundleIdentifier)
         case .openURL(let url): try c.encode(url.absoluteString, forKey: .url)
         case .siri(let text): try c.encode(text, forKey: .text)
         case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)

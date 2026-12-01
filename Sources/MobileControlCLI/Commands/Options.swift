@@ -10,6 +10,8 @@ extension DeviceOrientation: ExpressibleByArgument {}
 extension DeviceButton: ExpressibleByArgument {}
 extension Appearance: ExpressibleByArgument {}
 extension SystemSurface: ExpressibleByArgument {}
+extension PrivacyService: ExpressibleByArgument {}
+extension PermissionChange.Access: ExpressibleByArgument {}
 
 extension GestureVelocity: ExpressibleByArgument {
     public init?(argument: String) { self.init(argument) }

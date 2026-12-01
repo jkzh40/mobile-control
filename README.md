@@ -97,6 +97,8 @@ mobile-control show controlCenter                    # appSwitcher, notification
 mobile-control open-url https://example.com          # or an app's deep link
 mobile-control siri "What time is it"
 mobile-control appearance dark
+mobile-control alert <bundle-id> Allow [--timeout 5]   # a button on the front alert
+mobile-control permission grant location <bundle-id>   # grant, revoke or reset; a simulator only
 mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
@@ -568,6 +570,8 @@ failed one with its error.
 | `openURL` | `url` | Open a URL as the system does: a web page in Safari, a deep link in its app |
 | `siri` | `text` | Ask Siri, as if the text were spoken |
 | `appearance` | `appearance` | Switch the system to light or dark |
+| `alert` | `button`, `timeout` (5) | Tap the button with this exact label on the front alert, SpringBoard's or the app's. See [Alerts and permissions](#alerts-and-permissions) |
+| `permission` | `service`, `access`, `bundleIdentifier` | Grant, revoke or reset an app's access to a service, on a simulator |
 | `see` | `overlay`, and the reading fields | Read the screen with Apple Vision, on the Mac |
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
@@ -774,6 +778,30 @@ changes.
   camera buttons. XCTest reports an action button on an iPad Pro 11-inch
   (4th generation), whose press takes about 6 s.
 - The App Switcher gesture is for devices without a Home button.
+
+## Alerts and permissions
+
+```json
+{"action": "alert", "button": "Allow While Using App", "timeout": 10}
+{"action": "permission", "service": "location", "access": "grant", "bundleIdentifier": "com.example.app"}
+```
+
+- `alert` looks for an alert in SpringBoard, which shows permission
+  prompts, and in the app the step acts on while it is in front, every
+  0.2 s until `timeout`. It taps the button whose label equals `button`,
+  and returns the alert as it was. An alert without that button fails the
+  step with the buttons it has. No alert fails it too: make the step
+  `optional` for a prompt that shows only sometimes.
+- An alert means an element of type `alert`. Safari's page dialogs are
+  not: tap their buttons with a selector.
+- `permission` runs `simctl privacy` on the Mac, with or without a
+  session. `access` is `grant`, `revoke` or `reset`, which prompts again
+  at the next use. `service` is `all`, `calendar`, `contacts-limited`,
+  `contacts`, `location`, `location-always`, `photos-add`, `photos`,
+  `media-library`, `microphone`, `motion`, `reminders` or `siri`.
+  `grant` and `revoke` need a `bundleIdentifier`. simctl terminates a
+  running app for some changes. On a device the step fails: answer the
+  app's prompt with `alert`.
 
 ## Timed gestures
 

@@ -47,6 +47,34 @@ struct SystemNavigator {
         }
     }
 
+    /// Taps the button labelled label on the first alert that shows within
+    /// timeout: SpringBoard's, such as a permission prompt, or app's. Returns
+    /// the alert as it was before the tap.
+    func answerAlert(_ label: String, timeout: Double, in app: XCUIApplication?) throws -> ElementSnapshot {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let owners = [springboard] + [app].compactMap { $0 }.filter { $0.state == .runningForeground }
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if let alert = owners.lazy.map({ $0.alerts.firstMatch }).first(where: \.exists) {
+                let alertSnapshot = ElementFinder.snapshot(of: alert)
+                let button = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+                guard button.exists else {
+                    let labels = alert.buttons.allElementsBoundByIndex.map { "\"\($0.label)\"" }
+                    throw RunnerError(
+                        "the alert \"\(alert.label)\" has no button \"\(label)\": it has \(labels.joined(separator: ", "))"
+                    )
+                }
+                button.tap()
+                return alertSnapshot
+            }
+            guard Date() < deadline else { throw RunnerError("no alert within \(timeout) s") }
+            Thread.sleep(forTimeInterval: Self.alertPoll)
+        }
+    }
+
+    /// The wait between looks for an alert, each a query of each owner.
+    static let alertPoll: TimeInterval = 0.2
+
     /// How long the finger rests before it lifts to open the app switcher.
     static let switcherRest: TimeInterval = 0.6
     /// Home's animation runs this long; a swipe during it is lost.

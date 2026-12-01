@@ -495,6 +495,37 @@ public enum SystemSurface: String, Codable, Sendable, CaseIterable {
     case appSwitcher, notificationCenter, controlCenter, spotlight
 }
 
+/// A privacy service, as simctl privacy names it.
+public enum PrivacyService: String, Codable, Sendable, CaseIterable {
+    case all, calendar, contacts, location, microphone, motion, photos, reminders, siri
+    case contactsLimited = "contacts-limited"
+    case locationAlways = "location-always"
+    case photosAdd = "photos-add"
+    case mediaLibrary = "media-library"
+}
+
+/// A change to an app's access to a privacy service on a simulator. reset
+/// prompts again at the next use.
+public struct PermissionChange: Sendable, Equatable {
+    public enum Access: String, Codable, Sendable, CaseIterable {
+        case grant, revoke, reset
+    }
+
+    public var service: PrivacyService
+    public var access: Access
+    /// Nil resets the service for every app. grant and revoke need one.
+    public var bundleIdentifier: String?
+
+    public init(service: PrivacyService, access: Access, bundleIdentifier: String?) throws {
+        guard bundleIdentifier != nil || access == .reset else {
+            throw CommandError("\(access.rawValue) needs a bundleIdentifier")
+        }
+        self.service = service
+        self.access = access
+        self.bundleIdentifier = bundleIdentifier
+    }
+}
+
 /// A place on Earth in decimal degrees.
 public struct Coordinate: Codable, Sendable, Equatable {
     public var latitude: Double

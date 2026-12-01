@@ -229,6 +229,7 @@ public struct StepRunner: Sendable {
             case .gesture(let gesture): gesture.seconds
             // A swipe and its snapshot took up to 2.4 s on an iPad Pro.
             case .scrollTo(_, _, let maxSwipes): Double(maxSwipes) * 5
+            case .alert(_, let timeout): timeout
             case .drag(let drag): drag.pressSeconds + drag.holdSeconds
             default: 0
             }
@@ -286,7 +287,7 @@ extension Command {
     fileprivate var looksAtApp: Bool {
         switch self {
         case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt,
-            .elementAt, .drag, .gesture, .waitStable:
+            .elementAt, .drag, .gesture, .waitStable, .alert:
             true
         default: false
         }

@@ -91,7 +91,11 @@ final class MCPTools {
             in m). clearLocation.
             System, over whichever app is in front: button (button home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (light or dark). show (surface appSwitcher, notificationCenter, \
-            controlCenter or spotlight); then read and tap it in com.apple.springboard with initialState none.
+            controlCenter or spotlight); then read and tap it in com.apple.springboard with initialState none. \
+            alert (button, timeout 5) taps the button with that exact label on the front alert, SpringBoard's, such \
+            as a permission prompt, or the app's.
+            Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier) through simctl \
+            privacy.
             App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
             terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). uninstall \
             (bundleIdentifier). resetApp (bundleIdentifier, path) uninstalls and installs again, which clears the \

@@ -20,8 +20,19 @@ enum DeviceSteps {
         case .resetApp(let bundleIdentifier, let path):
             changing(bundleIdentifier)
             try AppInstallation.reset(bundleIdentifier, from: path, on: device)
+        case .permission(let change):
+            try simulatorOnly(command, on: device, instead: "answer the app's prompt with an alert step")
+            try ProcessRunner.run(
+                ["xcrun", "simctl", "privacy", device.identifier, change.access.rawValue, change.service.rawValue]
+                    + (change.bundleIdentifier.map { [$0] } ?? []), capture: true)
         default:
             preconditionFailure("\(command.action) needs a session")
+        }
+    }
+
+    private static func simulatorOnly(_ command: Command, on device: DiscoveredDevice, instead: String) throws {
+        guard device.kind == .simulator else {
+            throw MobileControlError.message("\(command.action) runs on a simulator only. On a device, \(instead)")
         }
     }
 }
