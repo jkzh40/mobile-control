@@ -4,14 +4,17 @@ import MobileControlKit
 import MobileVision
 
 /// The steps that read the screen on the Mac: see, find and compare on a
-/// screenshot the runner takes, and waitScreen on the session's frames. A
-/// screenshot is decoded once, for the analysis and the overlay.
+/// screenshot the runner takes, waitScreen on the session's frames, and the
+/// steps on a screen selector. A screenshot is decoded once, for the
+/// analysis and the overlay.
 struct ScreenSteps {
     let session: SessionRecord
     /// The path of one of the step's files: its name with suffix after it.
     let file: (_ suffix: String) -> URL
-    /// Takes a screenshot in the runner.
-    let screenshot: () throws -> StepResult
+    /// Plays a step in the runner: a screenshot, or the action at a match.
+    let runner: (Step) throws -> StepResult
+    /// Whether the action at a match reports its changes.
+    var reportsChanges: Bool?
 
     /// The step's output, and the reason it failed when it did.
     func run(_ command: Command) throws -> (output: Output, failure: String?) {
@@ -21,16 +24,7 @@ struct ScreenSteps {
             let result = try MobileVisionAnalyzer(reading).analyze(image, path: path)
             return (.seen(result, overlay: try draw(overlay, image, VisionOverlay.boxes(result))), nil)
         case .find(let search):
-            let (image, path, scale) = try capture()
-            let reference = try search.reference.map { ($0, try ScreenImage.upright(at: URL(fileURLWithPath: $0))) }
-            let result = try MobileVisionAnalyzer(search.reading).find(
-                query: search.text, reference: reference, in: image, path: path,
-                minimumTextScore: search.minimumScore,
-                templates: TemplateMatchConfiguration(
-                    minimumScale: search.scaleMin, maximumScale: search.scaleMax,
-                    minimumScore: search.minimumTemplateScore, limit: search.limit,
-                    region: search.region.map { Self.pixels($0, search.space, scale: scale, in: image) }),
-                limit: search.limit)
+            let (result, image, _) = try find(search)
             let overlay = try draw(search.overlay, image, VisionOverlay.boxes(result))
             let sought = [search.text, search.reference].compactMap { $0 }.joined(separator: " or ")
             return (.found(result, overlay: overlay), result.matches.isEmpty ? "nothing matches \(sought)" : nil)
@@ -51,14 +45,91 @@ struct ScreenSteps {
                 thresholds: ChangeGate.Thresholds(settle: wait.quiet, longest: wait.longest),
                 analyzer: MobileVisionAnalyzer(wait.reading), directory: file("-scenes"), timeout: wait.timeout)
             return (.scene(scene), nil)
-        default:
-            preconditionFailure("\(command.action) is not a screen step")
+        case .tap(let query), .doubleTap(let query), .press(let query, _):
+            guard let target = query.selector.screen else { break }
+            let index = query.selector.index ?? 0
+            let (result, scale) = try poll(target, until: query.timeout) { $0.count > index }
+            guard result.matches.count > index else {
+                return (
+                    .found(result, overlay: nil), "no match for \(query.selector.description) within \(query.timeout) s"
+                )
+            }
+            let action = try runner(
+                Step(Self.action(command, at: result.matches[index], scale: scale), reportsChanges: reportsChanges))
+            return (.found(result, overlay: nil), action.status == .failed ? action.error ?? "the action failed" : nil)
+        case .wait(let query), .waitGone(let query):
+            guard let target = query.selector.screen else { break }
+            let index = query.selector.index ?? 0
+            let appears = if case .wait = command { true } else { false }
+            let (result, _) = try poll(target, until: query.timeout) { ($0.count > index) == appears }
+            let met = (result.matches.count > index) == appears
+            let failure =
+                appears
+                ? "no match for \(query.selector.description) within \(query.timeout) s"
+                : "\(query.selector.description) still shows after \(query.timeout) s"
+            return (.found(result, overlay: nil), met ? nil : failure)
+        case .exists(let selector):
+            guard let target = selector.screen else { break }
+            return (.found(try find(target.search).result, overlay: nil), nil)
+        default: break
+        }
+        preconditionFailure("\(command.action) is not a screen step")
+    }
+
+    /// The search's result on a new screenshot, the screenshot, and its
+    /// pixels per point.
+    private func find(_ search: ScreenSearch) throws -> (result: MobileVisionFindResult, image: CGImage, scale: Double)
+    {
+        let (image, path, scale) = try capture()
+        let reference = try search.reference.map { ($0, try ScreenImage.upright(at: URL(fileURLWithPath: $0))) }
+        let result = try MobileVisionAnalyzer(search.reading).find(
+            query: search.text, reference: reference, in: image, path: path,
+            minimumTextScore: search.minimumScore,
+            templates: TemplateMatchConfiguration(
+                minimumScale: search.scaleMin, maximumScale: search.scaleMax,
+                minimumScore: search.minimumTemplateScore, limit: search.limit,
+                region: search.region.map { Self.pixels($0, search.space, scale: scale, in: image) }),
+            limit: search.limit)
+        return (result, image, scale)
+    }
+
+    /// Finds target on screenshots until the matches meet done or timeout
+    /// passes, and returns the last result. Each pass takes a screenshot and
+    /// reads it, about half a second on a device.
+    private func poll(_ target: ScreenTarget, until timeout: Double, _ done: ([MobileVisionMatch]) -> Bool) throws
+        -> (result: MobileVisionFindResult, scale: Double)
+    {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            let (result, _, scale) = try find(target.search)
+            if done(result.matches) || Date() >= deadline { return (result, scale) }
+        }
+    }
+
+    /// The runner's command that does command at the centre of match: a tap
+    /// in pixels, or a one-finger gesture in points for a double tap or a
+    /// press, since a gesture takes no pixels.
+    static func action(_ command: Command, at match: MobileVisionMatch, scale: Double) throws -> Command {
+        let frame = match.element.frame
+        let centre = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+        let point = Point(x: centre.x / scale, y: centre.y / scale)
+        func tap(at start: Double) -> [TouchSample] {
+            [TouchSample(x: point.x, y: point.y, t: start), TouchSample(x: point.x, y: point.y, t: start + 0.05)]
+        }
+        switch command {
+        case .doubleTap: return .gesture(try Gesture(touches: [tap(at: 0), tap(at: 0.15)]))
+        case .press(_, let seconds):
+            return .gesture(
+                try Gesture(touches: [
+                    [TouchSample(x: point.x, y: point.y, t: 0), TouchSample(x: point.x, y: point.y, t: seconds)]
+                ]))
+        default: return .tapAt(centre, space: .pixels)
         }
     }
 
     /// The screenshot decoded upright, its file and its pixels per point.
     private func capture() throws -> (image: CGImage, path: String, scale: Double) {
-        let result = try screenshot()
+        let result = try runner(Step(.screenshot))
         guard result.status == .ok, case .artifact(let artifact)? = result.output, let data = artifact.data else {
             throw MobileControlError.message("the screenshot failed: \(result.error ?? "no image")")
         }

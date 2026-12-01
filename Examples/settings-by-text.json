@@ -1,0 +1,53 @@
+{
+  "version": 7,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "activate",
+  "failureContext": "screenshot",
+  "commands": [
+    {
+      "id": "general",
+      "action": "tap",
+      "selector": {
+        "text": "General"
+      },
+      "timeout": 10
+    },
+    {
+      "id": "wait-for-about",
+      "action": "wait",
+      "selector": {
+        "text": "About"
+      },
+      "timeout": 5
+    },
+    {
+      "id": "about",
+      "action": "tap",
+      "selector": {
+        "text": "About"
+      }
+    },
+    {
+      "id": "about-shows",
+      "action": "wait",
+      "selector": {
+        "text": "Model Name"
+      }
+    },
+    {
+      "id": "back",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "BackButton"
+      }
+    },
+    {
+      "id": "model-name-gone",
+      "action": "waitGone",
+      "selector": {
+        "text": "Model Name"
+      }
+    }
+  ]
+}

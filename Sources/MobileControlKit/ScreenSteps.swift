@@ -66,6 +66,43 @@ public struct ScreenSearch: Sendable, Equatable {
     }
 }
 
+/// Text or an image on the screen, as a selector names it: tap, doubleTap and
+/// press act at the centre of a match, wait and waitGone poll screenshots,
+/// and exists reports the matches.
+public struct ScreenTarget: Sendable, Equatable {
+    public var text: String?
+    /// The path of the reference image.
+    public var image: String?
+    public var region: Frame?
+    public var space: CoordinateSpace = .points
+    /// The lowest text or template score that counts as a match. Higher than
+    /// find's, since a step acts on the match.
+    public var minimumScore = 0.8
+
+    public init(text: String? = nil, image: String? = nil) {
+        self.text = text
+        self.image = image
+    }
+
+    public func validate() throws {
+        guard (text?.isEmpty == false) != (image?.isEmpty == false) else {
+            throw CommandError("a screen selector needs text or an image, not both")
+        }
+        guard (0...1).contains(minimumScore) else { throw CommandError("minimumScore runs from 0 to 1") }
+        try region.map(ScreenComparison.validate)
+    }
+
+    /// The find that looks for the target.
+    public var search: ScreenSearch {
+        var search = ScreenSearch(text: text, reference: image)
+        search.region = region
+        search.space = space
+        search.minimumScore = minimumScore
+        search.minimumTemplateScore = minimumScore
+        return search
+    }
+}
+
 /// A region of the screen compared with a reference scaled to fill it. The
 /// step fails when the score is below minimumScore.
 public struct ScreenComparison: Sendable, Equatable {
@@ -138,7 +175,10 @@ extension Plan {
             case .compare(var comparison):
                 comparison.reference = resolved(comparison.reference)
                 plan.commands[index].command = .compare(comparison)
-            default: break
+            case let command:
+                guard var selector = command.selector, let image = selector.screen?.image else { break }
+                selector.screen?.image = resolved(image)
+                plan.commands[index].command = command.replacingSelector(with: selector)
             }
         }
         return plan

@@ -136,7 +136,8 @@ public enum ElementTypeName: String, Codable, Sendable, CaseIterable {
 
 /// Which element a command acts on: the first match of every given field, or
 /// the match at index. A ref names an element of an earlier tree instead, and
-/// excludes the other fields.
+/// excludes the other fields. A screen target finds text or an image on a
+/// screenshot instead of the tree, and excludes the tree's fields.
 public struct ElementSelector: Codable, Sendable, Equatable {
     public var type: ElementTypeName
     public var identifier: String?
@@ -144,6 +145,7 @@ public struct ElementSelector: Codable, Sendable, Equatable {
     public var value: String?
     public var index: Int?
     public var ref: String?
+    public var screen: ScreenTarget?
 
     public init(
         type: ElementTypeName = .any, identifier: String? = nil, label: String? = nil, value: String? = nil,
@@ -159,6 +161,13 @@ public struct ElementSelector: Codable, Sendable, Equatable {
     public init(ref: String) {
         type = .any
         self.ref = ref
+    }
+
+    /// index picks among the matches, best first.
+    public init(screen: ScreenTarget, index: Int? = nil) {
+        type = .any
+        self.screen = screen
+        self.index = index
     }
 
     /// The selector that finds a remembered element again: its type and
@@ -273,7 +282,9 @@ public struct ElementSelector: Codable, Sendable, Equatable {
     /// Whether the selector says which element: a ref, a type other than
     /// any, an identifier, a label or a value. One without matches the app's
     /// first element.
-    public var namesAnElement: Bool { ref != nil || type != .any || identifier != nil || label != nil || value != nil }
+    public var namesAnElement: Bool {
+        ref != nil || screen != nil || type != .any || identifier != nil || label != nil || value != nil
+    }
 
     public init(from decoder: any Decoder) throws {
         try decoder.rejectUnknownKeys(Set(CodingKeys.allCases.map(\.rawValue)), in: "a selector")
@@ -294,18 +305,67 @@ public struct ElementSelector: Codable, Sendable, Equatable {
             throw DecodingError.dataCorruptedError(
                 forKey: .ref, in: container, debugDescription: "a ref excludes the other selector fields")
         }
+        let screenKeys: [CodingKeys] = [.text, .image, .region, .space, .minimumScore]
+        if screenKeys.contains(where: container.contains) {
+            var screen = ScreenTarget(
+                text: try container.decodeIfPresent(String.self, forKey: .text),
+                image: try container.decodeIfPresent(String.self, forKey: .image))
+            screen.region = try container.decodeIfPresent(Frame.self, forKey: .region)
+            screen.space = try container.decodeIfPresent(CoordinateSpace.self, forKey: .space) ?? .points
+            screen.minimumScore = try container.decodeIfPresent(Double.self, forKey: .minimumScore) ?? 0.8
+            do {
+                try screen.validate()
+            } catch let error as CommandError {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: error.message))
+            }
+            if ref != nil || type != .any || identifier != nil || label != nil || value != nil {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath,
+                        debugDescription: "text or an image excludes ref, type, identifier, label and value"))
+            }
+            self.screen = screen
+        }
         guard namesAnElement else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
                     codingPath: decoder.codingPath,
-                    debugDescription: "a selector needs a ref, a type, an identifier, a label or a value"))
+                    debugDescription:
+                        "a selector needs a ref, a type, an identifier, a label, a value, text or an image"
+                ))
         }
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case type, identifier, label, value, index, ref }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let screen {
+            try container.encodeIfPresent(screen.text, forKey: .text)
+            try container.encodeIfPresent(screen.image, forKey: .image)
+            try container.encodeIfPresent(screen.region, forKey: .region)
+            try container.encode(screen.space, forKey: .space)
+            try container.encode(screen.minimumScore, forKey: .minimumScore)
+        } else if ref == nil {
+            try container.encode(type, forKey: .type)
+        }
+        try container.encodeIfPresent(identifier, forKey: .identifier)
+        try container.encodeIfPresent(label, forKey: .label)
+        try container.encodeIfPresent(value, forKey: .value)
+        try container.encodeIfPresent(index, forKey: .index)
+        try container.encodeIfPresent(ref, forKey: .ref)
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case type, identifier, label, value, index, ref, text, image, region, space, minimumScore
+    }
 
     public var description: String {
         if let ref { return "ref=\(ref)" }
+        if let screen {
+            var parts = [screen.text.map { "text=\($0)" }, screen.image.map { "image=\($0)" }].compactMap { $0 }
+            if let index { parts.append("index=\(index)") }
+            return parts.joined(separator: ", ")
+        }
         var parts = ["type=\(type.rawValue)"]
         if let identifier { parts.append("identifier=\(identifier)") }
         if let label { parts.append("label=\(label)") }

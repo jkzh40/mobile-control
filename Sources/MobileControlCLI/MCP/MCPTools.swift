@@ -28,8 +28,8 @@ final class MCPTools {
         4. Check status, appExited, crash and logErrors in every result.
         5. Take a screenshot only for what the tree does not show, and crop it with ref or region.
         6. Wait with waitStable or wait, not pause.
-        7. On a screen the tree does not describe, such as a game or a map, read it with see, find text or an \
-        icon with find, wait with wait_for_screen, and act with tapAt in pixels at a match's center.
+        7. On a screen the tree does not describe, such as a game or a map, read it with see, and act and wait \
+        with a selector of text or an image: {"text": "Play"}, which finds it on a screenshot.
         8. Call journal for a summary of the session, with since set to the last call's next for what is new.
         9. To replay a flow, call journal with mark {"start": name} before it and {"stop": name} after it, then \
         with exportPlan and marked.
@@ -64,7 +64,9 @@ final class MCPTools {
             """
             Run steps on an app in order, stopping at the first that fails. A step is {"action": ..., fields}. \
             An optional "id" names its result.
-            Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}.
+            Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}. On a screen the tree \
+            does not describe: {"text": ...} or {"image": path}, with minimumScore 0.8, region, space and index, \
+            for tap, doubleTap, press, wait, waitGone and exists. They act on the match found on a screenshot.
             Element: tap, doubleTap, wait, waitGone, exists (selector, timeout 5). press (selector, timeout, \
             seconds 1). type (text, optional selector: without one it types into the focused element).
             assert (selector, timeout 0, and exists, value, label, enabled, selected, hittable or count) fails \

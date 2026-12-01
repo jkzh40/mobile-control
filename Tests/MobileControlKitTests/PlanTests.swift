@@ -238,3 +238,27 @@ final class ExampleTests: XCTestCase {
         }
     }
 }
+
+final class ScreenSelectorTests: XCTestCase {
+    private func command(_ json: String) throws -> Command {
+        try JSONDecoder().decode(Command.self, from: Data(json.utf8))
+    }
+
+    func testAScreenSelectorDecodesAndExcludesTheTreesFields() throws {
+        let tap = try command(
+            #"{"action": "tap", "selector": {"text": "Continue", "minimumScore": 0.9, "index": 1}}"#)
+        var target = ScreenTarget(text: "Continue")
+        target.minimumScore = 0.9
+        XCTAssertEqual(tap, .tap(ElementQuery(ElementSelector(screen: target, index: 1))))
+        XCTAssertEqual(try command(String(decoding: try JSONEncoder().encode(tap), as: UTF8.self)), tap)
+        for json in [
+            #"{"action": "tap", "selector": {"text": "Continue", "type": "button"}}"#,
+            #"{"action": "tap", "selector": {"image": "a.png", "identifier": "play"}}"#,
+            #"{"action": "tap", "selector": {"text": "Continue", "image": "a.png"}}"#,
+            #"{"action": "tap", "selector": {"type": "button", "minimumScore": 0.9}}"#,
+            #"{"action": "type", "selector": {"text": "Name"}, "text": "a"}"#,
+        ] {
+            XCTAssertThrowsError(try command(json), json)
+        }
+    }
+}

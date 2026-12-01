@@ -149,6 +149,40 @@ extension SessionTests {
         XCTAssertEqual(plan?.commands.map(\.command.action), ["target", "find"])
     }
 
+    /// A tap on an image finds it on the Mac and taps the runner at its
+    /// centre, in the screenshot's pixels.
+    func testATapOnAnImageTapsTheRunnerAtTheMatchsCentre() throws {
+        let screen = try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 150, y: 100))
+        let runner = try FakeRunner { step in
+            var result = StepResult(
+                id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0,
+                output: step.command == .screenshot ? .artifact(Artifact(fileExtension: "png", data: screen)) : nil)
+            result.appState = .runningForeground
+            return result
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let reference = root.appending(path: "glyph.png")
+        try Self.png(width: 48, height: 48, glyphAt: .zero).write(to: reference)
+        let tap = Command.tap(ElementQuery(ElementSelector(screen: ScreenTarget(image: reference.path))))
+
+        let results = try StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root),
+            artifacts: root.appending(path: "run")
+        ).run([Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "tap", tap)])
+
+        XCTAssertEqual(results.map(\.status), [.ok, .ok])
+        XCTAssertEqual(runner.received.map(\.command.action), ["target", "screenshot", "tapAt"])
+        guard case .tapAt(let point, .pixels)? = runner.received.last?.command else { return XCTFail("no tap") }
+        XCTAssertEqual(point.x, 174, accuracy: 2)
+        XCTAssertEqual(point.y, 124, accuracy: 2)
+        let plan = try JournalExport.plan(try runner.session(directory: root).journal.entries()).plan
+        XCTAssertEqual(
+            plan?.commands.map(\.command), [.target(bundleIdentifier: "com.example.app"), tap],
+            "the export keeps the selector, not the pixels")
+    }
+
     /// A grey PNG with an asymmetric dark glyph, 48 pixels square, at origin
     /// from the top left.
     private static func png(width: Int, height: Int, glyphAt origin: CGPoint) throws -> Data {

@@ -51,7 +51,9 @@ public struct StepRunner: Sendable {
                 if result.status == .failed, let mode = step.failureContext, mode != .none,
                     step.command.looksAtApp, result.appState == .runningForeground, result.appExited != true
                 {
-                    result.context = context(mode, after: step, name: name)
+                    // The tree does not describe what a screen selector looks for.
+                    let screenSelector = step.command.selector?.screen != nil
+                    result.context = context(screenSelector ? .screenshot : mode, after: step, name: name)
                 }
             }
             if case .artifact(let artifact) = result.output, let data = artifact.data {
@@ -132,20 +134,25 @@ public struct StepRunner: Sendable {
         }
     }
 
-    /// A screen step, whose files are named name and a suffix. A see, find
-    /// or compare reports the app's state as its screenshot found it.
+    /// A screen step, whose files are named name and a suffix. It reports
+    /// the app's state as the runner's last step found it, and the changes
+    /// of its action at a match.
     private func screen(_ step: Step, session: SessionRecord, name: String) -> StepResult {
-        var shot: StepResult?
+        var last: StepResult?
+        var action: StepResult?
         let steps = ScreenSteps(
             session: session, file: { artifacts.appending(path: name + $0) },
-            screenshot: {
-                let result = try runner(Step(id: step.id, .screenshot))
-                shot = result
+            runner: { inner in
+                let result = try runner(Step(id: step.id, inner.command, reportsChanges: inner.reportsChanges))
+                last = result
+                if inner.command != .screenshot { action = result }
                 return result
-            })
+            }, reportsChanges: step.reportsChanges)
         var result = Self.timed(step) { try steps.run(step.command) }
-        result.appState = shot?.appState
-        result.appExited = shot?.appExited
+        result.appState = last?.appState
+        result.appExited = last?.appExited
+        result.changes = action?.changes
+        if result.status == .failed { result.performed = action?.performed }
         return result
     }
 

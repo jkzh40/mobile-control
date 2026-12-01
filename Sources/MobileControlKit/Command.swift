@@ -181,10 +181,19 @@ public enum Command: Sendable, Equatable {
         }
     }
 
-    /// Whether the Mac performs the command instead of the runner.
+    /// Whether the Mac performs the command instead of the runner: a step on
+    /// a screen selector finds its target on the Mac.
     public var runsOnHost: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .see, .find, .compare, .waitScreen: true
+        default: selector?.screen != nil
+        }
+    }
+
+    /// Whether the command takes a screen selector.
+    var takesScreenSelector: Bool {
+        switch self {
+        case .tap, .doubleTap, .press, .wait, .waitGone, .exists: true
         default: false
         }
     }
@@ -446,6 +455,11 @@ extension Command: Codable {
             wait.reading = try reading()
             self = .waitScreen(try validated(wait, ScreenWait.validate))
         default: preconditionFailure("Command.fields lists \(action), which has no case")
+        }
+        if selector?.screen != nil, !takesScreenSelector {
+            throw DecodingError.dataCorruptedError(
+                forKey: .selector, in: c,
+                debugDescription: "text or an image selects for tap, doubleTap, press, wait, waitGone and exists")
         }
     }
 

@@ -359,7 +359,8 @@ is one, exported from a session with ref steps on an iPad's Settings.
 `see`, `find`, `compare` and `waitScreen` are steps that run on the Mac. The
 first three ask the runner for a screenshot, write it as the step's PNG, and
 decode it once for the analysis and the overlay. Their frames are in upright
-screenshot pixels: tap one with `tap-at x y --space pixels`. A step's
+screenshot pixels. To act on a match, use a
+[screen selector](#screen-selectors), which the journal keeps. A step's
 `overlay` writes the screenshot with a box over each result, labelled with its
 id or rank, as `NN-<step id>-overlay.png`. `--overlay` on the CLI copies it to
 a file, and the MCP tools return it as a JPEG.
@@ -468,7 +469,7 @@ fails. The report lists every step played, the failed one with its error.
 | `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
 | `exists` | `selector` | Report the element now |
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
-| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists |
+| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, or text or an image on the screen |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
@@ -505,11 +506,40 @@ resolves against the plan file's directory.
 
 A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
 "index"}`, each optional, with at least a type other than `any`, an identifier,
-a label or a value. `type` is an XCUIElement type name such as
+a label or a value, or a screen selector: see [Screen selectors](#screen-selectors). `type` is an XCUIElement type name such as
 `button`, `staticText` or `textField`. Prefer a ref from a fresh tree, then an
 identifier, then a label. `space` is `points` (the default), `normalized` (0
 to 1 across the app) or `pixels` (of a full-screen screenshot, upright). Points
 and normalized coordinates follow the app's interface orientation.
+
+### Screen selectors
+
+On a screen the tree does not describe, such as a game, a map or a canvas, a
+selector names text or an image on the screen instead:
+
+```json
+{"action": "tap", "selector": {"text": "Continue"}}
+{"action": "wait", "selector": {"image": "icons/play.png", "region": {"x": 0, "y": 600, "width": 400, "height": 200}}, "timeout": 10}
+```
+
+- `text` matches as `find --text` does, and `image` is a reference image, as
+  `find --reference` takes it, relative to the plan file. A selector has one
+  of them, and no `ref`, `type`, `identifier`, `label` or `value`.
+- `minimumScore` (0.8) is the lowest text or template score that counts.
+  `region` in `space` limits the search. `index` picks among the matches,
+  best first.
+- `tap` acts at the centre of the match, in the screenshot's pixels.
+  `doubleTap` and `press` play a one-finger gesture there, in points.
+- `wait` and `waitGone` find the target on new screenshots, about half a
+  second each on a device, until it shows or is gone, and fail at
+  `timeout`. `exists` reports the matches.
+- These steps run on the Mac, as `find` does, and report the matches as
+  their output. The journal and an exported plan keep the selector, not the
+  pixels. A failed one's `context` is a screenshot.
+- `type`, `swipe` and `assert` take no screen selector.
+
+[Examples/settings-by-text.json](Examples/settings-by-text.json) walks an
+iPad's Settings by the text on the screen.
 
 ### Assertions
 
