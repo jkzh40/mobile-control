@@ -47,15 +47,15 @@ public struct MobileVisionConfiguration: Sendable {
 
 public enum MobileVisionError: LocalizedError {
     case cannotReadImage(String)
-    case noFeaturePrint(String)
+    case noFeaturePrint
     case invalid(String)
 
     public var errorDescription: String? {
         switch self {
         case .cannotReadImage(let path):
             "cannot read image at \(path)"
-        case .noFeaturePrint(let path):
-            "could not generate an image feature print for \(path)"
+        case .noFeaturePrint:
+            "could not generate an image feature print of the region"
         case .invalid(let message):
             message
         }

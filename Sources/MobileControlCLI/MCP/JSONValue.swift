@@ -52,9 +52,4 @@ enum JSONValue: Codable, Equatable, Sendable {
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
         try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
     }
-
-    /// The JSON value of an encodable value.
-    static func from(_ value: some Encodable) throws -> JSONValue {
-        try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
-    }
 }

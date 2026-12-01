@@ -75,7 +75,7 @@ public enum RegionComparator {
         let request = VNGenerateImageFeaturePrintRequest()
         request.imageCropAndScaleOption = .scaleFit
         try VNImageRequestHandler(cgImage: image).perform([request])
-        guard let result = request.results?.first else { throw MobileVisionError.noFeaturePrint("the region") }
+        guard let result = request.results?.first else { throw MobileVisionError.noFeaturePrint }
         return result
     }
 }

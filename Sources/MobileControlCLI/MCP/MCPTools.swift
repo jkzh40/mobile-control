@@ -460,10 +460,7 @@ final class MCPTools {
 
     private func waitForScreen(_ arguments: JSONValue) throws -> ToolResult {
         let automation = try automation(arguments)
-        if try automation.session() == nil { try start(automation, options: SessionOptions()) }
-        guard let session = try automation.session() else {
-            return .text("\(automation.device.name) has no session", isError: true)
-        }
+        let session = try automation.session() ?? start(automation, options: SessionOptions())
         let expectation = try ScreenExpectation(text: arguments["text"]?.string, gone: arguments["gone"] == .bool(true))
         let timeout = try arguments["timeout"]?.decode(Double.self) ?? 10
         let quiet = try arguments["quiet"]?.decode(Double.self) ?? 0.3

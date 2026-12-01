@@ -3,8 +3,7 @@ import MobileControlKit
 import Network
 
 /// A session's live frames. The runner streams JPEG captures beside the
-/// session's steps, and the stream keeps the newest one. A consumer that
-/// falls behind skips to the newest frame instead of reading a queue.
+/// session's steps.
 ///
 /// onFrame sees every frame, on the stream's queue, in order. It must return
 /// quickly: the stream reads no more bytes while it runs.
@@ -22,15 +21,14 @@ public final class FrameStream: @unchecked Sendable {
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "mobile-control.frames")
     private let condition = NSCondition()
-    private let onFrame: (@Sendable (Frame) -> Void)?
+    private let onFrame: @Sendable (Frame) -> Void
     private var decoder = FrameDecoder()
-    private var newest: Frame?
     private var endReason: String?
     private var hasEnded = false
 
     /// Connects to the session's runner and asks it for frames. Throws when
     /// the runner does not accept the connection.
-    public init(session: SessionRecord, request: FrameRequest, onFrame: (@Sendable (Frame) -> Void)? = nil) throws {
+    public init(session: SessionRecord, request: FrameRequest, onFrame: @escaping @Sendable (Frame) -> Void) throws {
         guard let port = NWEndpoint.Port(rawValue: session.port) else {
             throw MobileControlError.message("bad port \(session.port)")
         }
@@ -62,26 +60,11 @@ public final class FrameStream: @unchecked Sendable {
 
     deinit { connection.cancel() }
 
-    /// The newest frame, at once.
-    public var latest: Frame? { condition.withLock { newest } }
-
     /// Why the stream ended: nil while it runs, and after a count of frames
     /// that all arrived.
     public var failure: String? { condition.withLock { endReason } }
 
     public var ended: Bool { condition.withLock { hasEnded } }
-
-    /// The newest frame once its sequence is above sequence. Nil at timeout,
-    /// or when the stream ends first.
-    public func waitForFrame(after sequence: Int, timeout: TimeInterval) -> Frame? {
-        let deadline = Date().addingTimeInterval(timeout)
-        condition.lock()
-        defer { condition.unlock() }
-        while (newest?.header.sequence ?? 0) <= sequence {
-            if hasEnded || !condition.wait(until: deadline) { return nil }
-        }
-        return newest
-    }
 
     /// Waits until the stream ends. False at timeout.
     public func waitUntilEnded(timeout: TimeInterval) -> Bool {
@@ -111,11 +94,7 @@ public final class FrameStream: @unchecked Sendable {
                             let frame = Frame(
                                 header: header, jpeg: jpeg,
                                 arrival: ProcessInfo.processInfo.systemUptime)
-                            onFrame?(frame)
-                            condition.withLock {
-                                newest = frame
-                                condition.broadcast()
-                            }
+                            onFrame(frame)
                         case .failed(let message): end("the runner ended the stream: \(message)")
                         }
                     }
