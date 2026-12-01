@@ -84,11 +84,28 @@ struct ExecutionOptions: ParsableArguments {
     func execute(_ steps: [Step]) throws -> Report { try execute(PlanRun(steps: steps)) }
 
     func execute(_ planned: PlanRun) throws -> Report {
+        try execute(planned, on: try destination.automation(), artifacts: output.map(absolute))
+    }
+
+    /// Runs one after another in one session. With several runs, each puts
+    /// its files in a directory of --output named by its position and name.
+    func execute(_ runs: [PlanRun], names: [String]) throws -> [Report] {
+        guard runs.count > 1 else { return try runs.map(execute) }
+        let automation = try destination.automation()
+        return try automation.withSession(options: session.options()) { _ in
+            try zip(runs, names).enumerated().map { index, run in
+                let name = "\(index + 1)-" + URL(fileURLWithPath: run.1).deletingPathExtension().lastPathComponent
+                return try execute(
+                    run.0, on: automation, artifacts: output.map { absolute($0).appending(path: name) })
+            }
+        }
+    }
+
+    private func execute(_ planned: PlanRun, on automation: Automation, artifacts: URL?) throws -> Report {
         var planned = planned
         if screenshot { planned.steps.append(Step(id: "final", .screenshot)) }
-        return try destination.automation().run(
-            planned, options: session.options(), video: video ? try videoRequest() : nil,
-            artifacts: output.map(absolute))
+        return try automation.run(
+            planned, options: session.options(), video: video ? try videoRequest() : nil, artifacts: artifacts)
     }
 }
 

@@ -111,10 +111,20 @@ mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a re
 mobile-control journal [--since N] [--follow]       # the session in short, or new entries
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
 mobile-control journal mark start login | mark stop login   # name a range of the journal
-mobile-control run plan.json [--var EMAIL=a@b.c]   # or - for a plan on standard input
+mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]   # - reads standard input
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
+- `run` plays its plans one after another in one session, and exits 1 when
+  any fails. It prints the report, or an array of reports for several plans.
+  With several, `--output DIR` gets a directory per plan, named by its
+  position and file name, such as `1-login`.
+- `--junit report.xml` writes a JUnit report for CI: a `testsuite` per plan
+  and a `testcase` per step played, finally steps included. A failed step
+  has a `failure` with its error, its earlier attempts and its context's
+  tree, and a skipped step has `skipped`. Each testcase's `system-out`
+  lists the paths of the step's files, context screenshot and crash report,
+  and its log errors. The suite's lists the run's directory and videos.
 - `steps` runs a JSON array of steps, as a plan's `commands` are written,
   with the shortcuts' flags. It is the counterpart of MCP `run_steps`, and the
   CLI's way to `assert`, `doubleTap`, `gesture`, `pause`, `launch`,

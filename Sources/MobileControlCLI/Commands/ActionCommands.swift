@@ -6,26 +6,45 @@ import UniformTypeIdentifiers
 
 struct RunCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "run", abstract: "Run a JSON plan.",
+        commandName: "run", abstract: "Run JSON plans.",
         discussion: """
-            Reads the plan from standard input when the file is -. Its references then resolve from here. \
-            ${NAME} in the plan's strings takes the value of --var NAME=value, or else of the environment.
+            Runs the plans one after another in one session, and exits 1 when any fails. Prints the report, or \
+            an array of reports for several plans. Reads a plan from standard input when the file is -. Its \
+            references then resolve from here. ${NAME} in the plans' strings takes the value of --var \
+            NAME=value, or else of the environment.
             """)
 
-    @Argument(help: "The plan file, or - for standard input.")
-    var plan: String
+    @Argument(help: "The plan files, or - for standard input.")
+    var plans: [String]
+
+    @Option(help: "Write a JUnit XML report: a testsuite per plan and a testcase per step.")
+    var junit: String?
 
     @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
 
+    func validate() throws {
+        if plans.filter({ $0 == "-" }).count > 1 { throw ValidationError("give standard input as - once") }
+    }
+
     func run() throws {
-        let decoded =
-            plan == "-"
-            ? try Plan.decode(
-                FileHandle.standardInput.readDataToEndOfFile(), source: "standard input", referencesIn: absolute("."))
-            : try Plan.read(absolute(plan))
-        try execution.run(
-            try decoded.run(variables: try variables.values(), file: plan == "-" ? nil : absolute(plan)))
+        let values = try variables.values()
+        let runs = try plans.map { plan in
+            if plan == "-" {
+                return try Plan.decode(
+                    FileHandle.standardInput.readDataToEndOfFile(), source: "standard input",
+                    referencesIn: absolute(".")
+                ).run(variables: values)
+            }
+            return try Plan.read(absolute(plan)).run(variables: values, file: absolute(plan))
+        }
+        let reports = try execution.execute(runs, names: plans)
+        if let junit {
+            let xml = JUnitReport.xml(Array(zip(plans, reports)).map { (name: $0, report: $1) })
+            try Data(xml.utf8).write(to: absolute(junit))
+        }
+        if reports.count == 1 { try printJSON(reports[0]) } else { try printJSON(reports) }
+        if !reports.allSatisfy(\.succeeded) { throw ExitCode.failure }
     }
 }
 
