@@ -128,9 +128,15 @@ public enum Output: Codable, Sendable, Equatable {
     case elementsAt([ElementNode], hittable: Bool?)
     /// How long the screen took to hold still.
     case stable(seconds: Double)
+    /// What see read. overlay is the path of the screenshot with boxes.
+    case seen(MobileVisionResult, overlay: String?)
+    case found(MobileVisionFindResult, overlay: String?)
+    case compared(RegionComparison, overlay: String?)
+    case scene(ScreenScene)
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
+        case seen, found, compared, scene, overlay
     }
 
     public init(from decoder: any Decoder) throws {
@@ -148,6 +154,19 @@ public enum Output: Codable, Sendable, Equatable {
                 try c.decode([ElementNode].self, forKey: .elements),
                 hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
         case "stable": self = .stable(seconds: try c.decode(Double.self, forKey: .seconds))
+        case "seen":
+            self = .seen(
+                try c.decode(MobileVisionResult.self, forKey: .seen),
+                overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
+        case "found":
+            self = .found(
+                try c.decode(MobileVisionFindResult.self, forKey: .found),
+                overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
+        case "compared":
+            self = .compared(
+                try c.decode(RegionComparison.self, forKey: .compared),
+                overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
+        case "scene": self = .scene(try c.decode(ScreenScene.self, forKey: .scene))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown output \(kind)")
         }
@@ -179,6 +198,31 @@ public enum Output: Codable, Sendable, Equatable {
         case .stable(let seconds):
             try c.encode("stable", forKey: .kind)
             try c.encode(seconds, forKey: .seconds)
+        case .seen(let result, let overlay):
+            try c.encode("seen", forKey: .kind)
+            try c.encode(result, forKey: .seen)
+            try c.encodeIfPresent(overlay, forKey: .overlay)
+        case .found(let result, let overlay):
+            try c.encode("found", forKey: .kind)
+            try c.encode(result, forKey: .found)
+            try c.encodeIfPresent(overlay, forKey: .overlay)
+        case .compared(let comparison, let overlay):
+            try c.encode("compared", forKey: .kind)
+            try c.encode(comparison, forKey: .compared)
+            try c.encodeIfPresent(overlay, forKey: .overlay)
+        case .scene(let scene):
+            try c.encode("scene", forKey: .kind)
+            try c.encode(scene, forKey: .scene)
+        }
+    }
+}
+
+extension Output {
+    /// The screenshot with boxes that a see, find or compare wrote.
+    public var overlay: String? {
+        switch self {
+        case .seen(_, let overlay), .found(_, let overlay), .compared(_, let overlay): overlay
+        default: nil
         }
     }
 }
@@ -269,7 +313,8 @@ public struct LogLine: Codable, Sendable, Equatable {
     }
 }
 
-/// The outcome of one step. A failed step has an error and no output.
+/// The outcome of one step. A failed step has an error, and an output only
+/// when the output shows why: a find's matches or a compare's score.
 ///
 /// The runner reports the app's state after the step, and appExited when the
 /// app stopped without a terminate step since the previous step ended. The

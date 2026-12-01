@@ -1,8 +1,8 @@
 import Foundation
 import MobileControlKit
 
-/// Plays steps in a session in order: location steps on the Mac, the others
-/// on the runner. It writes the files steps return into one directory, named
+/// Plays steps in a session in order: location and screen steps on the Mac,
+/// the others on the runner. It writes the files steps return into one directory, named
 /// in step order, adds the app's crash report and new log errors to each
 /// result, and appends each step to the session's journal.
 public struct StepRunner: Sendable {
@@ -28,6 +28,8 @@ public struct StepRunner: Sendable {
         var position = 0
         for step in steps {
             if !step.isPrologue { position += 1 }
+            let name = String(
+                format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
             app = step.command.bundleIdentifier ?? app
             var result: StepResult
             if let missing = try Self.missingApp(step, session: &session) {
@@ -36,13 +38,17 @@ public struct StepRunner: Sendable {
                 if let app {
                     Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
                 }
-                result = step.command.runsOnHost ? Self.host(step, on: session.device) : try runner(step)
+                result =
+                    if !step.command.needsSession {
+                        Self.location(step, on: session.device)
+                    } else if step.command.runsOnHost {
+                        screen(step, session: session, name: name)
+                    } else {
+                        try runner(step)
+                    }
             }
             if case .artifact(let artifact) = result.output, let data = artifact.data {
-                let name = String(
-                    format: "%02d-%@.%@", step.isPrologue ? 0 : position, Self.fileName(result.id),
-                    artifact.fileExtension)
-                let file = artifacts.appending(path: name)
+                let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
                 try data.write(to: file)
                 var written = artifact
                 written.data = nil
@@ -90,14 +96,40 @@ public struct StepRunner: Sendable {
             error: "\(app) is not installed on \(session.device.name); list its apps with apps", output: nil)
     }
 
-    static func host(_ step: Step, on device: DiscoveredDevice) -> StepResult {
+    static func location(_ step: Step, on device: DiscoveredDevice) -> StepResult {
+        timed(step) {
+            try LocationSimulation.perform(step.command, on: device.identifier)
+            return (nil, nil)
+        }
+    }
+
+    /// A screen step, whose files are named name and a suffix. A see, find
+    /// or compare reports the app's state as its screenshot found it.
+    private func screen(_ step: Step, session: SessionRecord, name: String) -> StepResult {
+        var shot: StepResult?
+        let steps = ScreenSteps(
+            session: session, file: { artifacts.appending(path: name + $0) },
+            screenshot: {
+                let result = try runner(Step(id: step.id, .screenshot))
+                shot = result
+                return result
+            })
+        var result = Self.timed(step) { try steps.run(step.command) }
+        result.appState = shot?.appState
+        result.appExited = shot?.appExited
+        return result
+    }
+
+    /// The result of body, which returns the output and the reason the step
+    /// failed, or throws when it could not run.
+    private static func timed(_ step: Step, _ body: () throws -> (output: Output?, failure: String?)) -> StepResult {
         let started = Date()
         let id = step.id ?? step.command.action
         do {
-            try LocationSimulation.perform(step.command, on: device.identifier)
+            let (output, failure) = try body()
             return StepResult(
-                id: id, action: step.command.action, status: .ok, seconds: Date().timeIntervalSince(started),
-                output: nil)
+                id: id, action: step.command.action, status: failure == nil ? .ok : .failed,
+                seconds: Date().timeIntervalSince(started), error: failure, output: output)
         } catch {
             return StepResult(
                 id: id, action: step.command.action, status: .failed, seconds: Date().timeIntervalSince(started),
@@ -172,14 +204,6 @@ public struct Report: Codable, Sendable {
         self.results = results
         self.videos = videos.map(\.path)
         succeeded = results.allSatisfy { $0.status == .ok }
-    }
-
-    /// The file of the last step, when it succeeded and wrote one.
-    public var lastFile: URL? {
-        guard succeeded, case .artifact(let artifact)? = results.last?.output, let path = artifact.path else {
-            return nil
-        }
-        return URL(fileURLWithPath: path)
     }
 
     /// The report for an agent: each tree as compact text.

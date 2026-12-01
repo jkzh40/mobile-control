@@ -124,6 +124,16 @@ public enum Command: Sendable, Equatable {
     case describe
     case tree(maxDepth: Int?)
     case audit
+    /// Reads a screenshot with Apple Vision, on the Mac. overlay writes the
+    /// screenshot with a box over each element.
+    case see(ScreenReading, overlay: Bool)
+    /// Finds text or a reference image on a screenshot, on the Mac.
+    case find(ScreenSearch)
+    /// Compares a region of a screenshot with a reference image, on the Mac.
+    case compare(ScreenComparison)
+    /// Waits on the frames stream until the screen settles or shows text, on
+    /// the Mac.
+    case waitScreen(ScreenWait)
 
     public var action: String {
         switch self {
@@ -160,14 +170,27 @@ public enum Command: Sendable, Equatable {
         case .describe: "describe"
         case .tree: "tree"
         case .audit: "audit"
+        case .see: "see"
+        case .find: "find"
+        case .compare: "compare"
+        case .waitScreen: "waitScreen"
         }
     }
 
     /// Whether the Mac performs the command instead of the runner.
     public var runsOnHost: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation: true
+        case .location, .locationRoute, .clearLocation, .see, .find, .compare, .waitScreen: true
         default: false
+        }
+    }
+
+    /// Whether the command needs a session: all but the location commands,
+    /// which devicectl performs.
+    public var needsSession: Bool {
+        switch self {
+        case .location, .locationRoute, .clearLocation: false
+        default: true
         }
     }
 
@@ -179,7 +202,8 @@ public enum Command: Sendable, Equatable {
             .orientation, .button, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .elementAt, .pause, .waitStable, .location,
-            .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit:
+            .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit, .see, .find, .compare,
+            .waitScreen:
             false
         }
     }
@@ -197,7 +221,13 @@ extension Command: Codable {
         case key, direction, x, y, endX, endY, space, pressSeconds, velocity, holdSeconds, touches, maxDepth
         case quiet, orientation, latitude, longitude, waypoints, speed, interval, distance
         case button, url, appearance, surface
+        case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
+        case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
     }
+
+    static let readingFields: Set<Key> = [
+        .fast, .languages, .minimumTextHeight, .controls, .icons, .objects, .barcodes,
+    ]
 
     /// The keys each action reads besides `action`. A step's object holds
     /// these and no others.
@@ -213,7 +243,13 @@ extension Command: Codable {
         "orientation": [.orientation], "location": [.latitude, .longitude],
         "locationRoute": [.waypoints, .speed, .interval, .distance], "clearLocation": [], "button": [.button],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
-        "describe": [], "tree": [.maxDepth], "audit": [],
+        "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
+        "find": readingFields.union([
+            .text, .reference, .region, .space, .limit, .minimumScore, .minimumTemplateScore, .scaleMin, .scaleMax,
+            .overlay,
+        ]),
+        "compare": [.reference, .region, .space, .minimumScore, .overlay],
+        "waitScreen": readingFields.union([.text, .gone, .minimumScore, .quiet, .longest, .timeout]),
     ]
 
     public init(from decoder: any Decoder) throws { try self.init(from: decoder, alongside: []) }
@@ -243,6 +279,29 @@ extension Command: Codable {
                     forKey: key, in: c, debugDescription: "\(key.rawValue) must be 0 or more")
             }
             return seconds
+        }
+        func optional<T: Decodable>(_ key: Key, _ value: inout T) throws {
+            if let decoded = try c.decodeIfPresent(T.self, forKey: key) { value = decoded }
+        }
+        func reading() throws -> ScreenReading {
+            var reading = ScreenReading()
+            try optional(.fast, &reading.fast)
+            try optional(.languages, &reading.languages)
+            try optional(.minimumTextHeight, &reading.minimumTextHeight)
+            try optional(.controls, &reading.controls)
+            try optional(.icons, &reading.icons)
+            try optional(.objects, &reading.objects)
+            try optional(.barcodes, &reading.barcodes)
+            return reading
+        }
+        func validated<T>(_ value: T, _ validate: (T) -> () throws -> Void) throws -> T {
+            do {
+                try validate(value)()
+            } catch let error as CommandError {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: error.message))
+            }
+            return value
         }
         let space = try c.decodeIfPresent(CoordinateSpace.self, forKey: .space) ?? .points
         switch action {
@@ -328,6 +387,41 @@ extension Command: Codable {
         case "describe": self = .describe
         case "tree": self = .tree(maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth))
         case "audit": self = .audit
+        case "see":
+            self = .see(
+                try validated(try reading(), ScreenReading.validate),
+                overlay: try c.decodeIfPresent(Bool.self, forKey: .overlay) ?? false)
+        case "find":
+            var search = ScreenSearch(
+                text: try c.decodeIfPresent(String.self, forKey: .text),
+                reference: try c.decodeIfPresent(String.self, forKey: .reference))
+            search.region = try c.decodeIfPresent(Frame.self, forKey: .region)
+            search.space = space
+            try optional(.limit, &search.limit)
+            try optional(.minimumScore, &search.minimumScore)
+            try optional(.minimumTemplateScore, &search.minimumTemplateScore)
+            try optional(.scaleMin, &search.scaleMin)
+            try optional(.scaleMax, &search.scaleMax)
+            try optional(.overlay, &search.overlay)
+            search.reading = try reading()
+            self = .find(try validated(search, ScreenSearch.validate))
+        case "compare":
+            var comparison = ScreenComparison(
+                reference: try c.decode(String.self, forKey: .reference),
+                region: try c.decode(Frame.self, forKey: .region))
+            comparison.space = space
+            try optional(.minimumScore, &comparison.minimumScore)
+            try optional(.overlay, &comparison.overlay)
+            self = .compare(try validated(comparison, ScreenComparison.validate))
+        case "waitScreen":
+            var wait = ScreenWait(text: try c.decodeIfPresent(String.self, forKey: .text))
+            try optional(.gone, &wait.gone)
+            try optional(.minimumScore, &wait.minimumScore)
+            try optional(.quiet, &wait.quiet)
+            try optional(.longest, &wait.longest)
+            try optional(.timeout, &wait.timeout)
+            wait.reading = try reading()
+            self = .waitScreen(try validated(wait, ScreenWait.validate))
         default: preconditionFailure("Command.fields lists \(action), which has no case")
         }
     }
@@ -396,7 +490,45 @@ extension Command: Codable {
         case .siri(let text): try c.encode(text, forKey: .text)
         case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)
         case .show(let surface): try c.encode(surface, forKey: .surface)
+        case .see(let reading, let overlay):
+            try encode(reading)
+            try c.encode(overlay, forKey: .overlay)
+        case .find(let search):
+            try c.encodeIfPresent(search.text, forKey: .text)
+            try c.encodeIfPresent(search.reference, forKey: .reference)
+            try c.encodeIfPresent(search.region, forKey: .region)
+            try c.encode(search.space, forKey: .space)
+            try c.encode(search.limit, forKey: .limit)
+            try c.encode(search.minimumScore, forKey: .minimumScore)
+            try c.encode(search.minimumTemplateScore, forKey: .minimumTemplateScore)
+            try c.encode(search.scaleMin, forKey: .scaleMin)
+            try c.encode(search.scaleMax, forKey: .scaleMax)
+            try c.encode(search.overlay, forKey: .overlay)
+            try encode(search.reading)
+        case .compare(let comparison):
+            try c.encode(comparison.reference, forKey: .reference)
+            try c.encode(comparison.region, forKey: .region)
+            try c.encode(comparison.space, forKey: .space)
+            try c.encode(comparison.minimumScore, forKey: .minimumScore)
+            try c.encode(comparison.overlay, forKey: .overlay)
+        case .waitScreen(let wait):
+            try c.encodeIfPresent(wait.text, forKey: .text)
+            try c.encode(wait.gone, forKey: .gone)
+            try c.encode(wait.minimumScore, forKey: .minimumScore)
+            try c.encode(wait.quiet, forKey: .quiet)
+            try c.encode(wait.longest, forKey: .longest)
+            try c.encode(wait.timeout, forKey: .timeout)
+            try encode(wait.reading)
         case .terminate, .screenshot, .describe, .audit, .clearLocation: break
+        }
+        func encode(_ reading: ScreenReading) throws {
+            try c.encode(reading.fast, forKey: .fast)
+            try c.encode(reading.languages, forKey: .languages)
+            try c.encode(reading.minimumTextHeight, forKey: .minimumTextHeight)
+            try c.encode(reading.controls, forKey: .controls)
+            try c.encode(reading.icons, forKey: .icons)
+            try c.encode(reading.objects, forKey: .objects)
+            try c.encode(reading.barcodes, forKey: .barcodes)
         }
     }
 }

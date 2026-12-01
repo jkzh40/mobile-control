@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import MobileControlCore
 import MobileControlKit
@@ -168,56 +167,61 @@ final class MCPTools {
         tool(
             "see",
             """
-            Read the screen with Apple Vision: text and rectangular controls, with frames in screenshot pixels. Use it for text the tree lacks, such as in maps, documents or games.
+            Read the screen with Apple Vision: text and rectangular controls, with frames in screenshot pixels. Use it \
+            for text the tree lacks, such as in maps, documents or games. Runs a see step.
             """,
-            [
+            readingProperties.merging([
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
-                "icons": boolean("Add icon candidates, which take seconds more."),
-                "objects": boolean("Add regions that stand out as objects, for screens without a tree."),
-                "barcodes": boolean("Add QR codes and barcodes, with their payloads as labels."),
                 "overlay": boolean("Also return the screenshot with a box over each element."),
-            ], required: ["bundleIdentifier"], readOnly: true),
+            ]) { $1 }, required: ["bundleIdentifier"], readOnly: true),
         tool(
             "find",
             """
-            Find text, or a reference image anywhere on the screen at 0.75 to 1.5 times its size. Returns matches \
-            ranked by score, with frames in screenshot pixels: tap one with tapAt in pixels at its center.
+            Find text, or a reference image anywhere on the screen at scaleMin to scaleMax times its size. Returns \
+            matches ranked by score, with frames in screenshot pixels: tap one with tapAt in pixels at its center. \
+            Fails when nothing matches. Runs a find step.
             """,
-            [
+            readingProperties.merging([
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "text": string("Text to find, matched loosely."),
                 "reference": string("The path of a reference image, such as an icon cropped from a screenshot."),
-                "region": .object([
-                    "type": .string("object"),
-                    "description": .string("Search only this region in points: {x, y, width, height}."),
-                ]),
+                "region": regionProperty("Search only this region: {x, y, width, height}."), "space": spaceProperty,
+                "limit": integer("The most matches to return. Defaults to 10."),
+                "minimumScore": number("The lowest fuzzy text score to return, from 0 to 1. Defaults to 0.45."),
+                "minimumTemplateScore": number("The lowest reference score to return, from 0 to 1. Defaults to 0.8."),
+                "scaleMin": number("The reference's smallest size, times its own. Defaults to 0.75."),
+                "scaleMax": number("The reference's largest size, times its own. Defaults to 1.5."),
                 "overlay": boolean("Also return the screenshot with a box over each match."),
-            ], required: ["bundleIdentifier"], readOnly: true),
+            ]) { $1 }, required: ["bundleIdentifier"], readOnly: true),
         tool(
             "wait_for_screen",
             """
             Wait until the screen's pixels hold still, or until Apple Vision reads text on it, or no longer does. \
             The pixel counterpart of waitStable and wait, for screens the tree does not describe, such as games. \
-            Returns the scene: its frame's file, the text and controls read, and how long it took to settle.
+            Returns the scene: its frame's file, the text and controls read, and how long it took to settle. Runs \
+            a waitScreen step.
             """,
-            [
+            readingProperties.merging([
                 "device": deviceProperty, "text": string("Text to wait for, matched loosely."),
                 "gone": boolean("Wait until text is no longer on the screen."),
+                "minimumScore": number("The lowest fuzzy text score that counts as a match. Defaults to 0.8."),
                 "quiet": number("Seconds without a change that count as settled. Defaults to 0.3."),
+                "longest": number("Seconds of change after which the newest frame is taken anyway. Defaults to 2."),
                 "timeout": number("Seconds to wait. Defaults to 10."),
-            ], readOnly: true),
+            ]) { $1 }, readOnly: true),
         tool(
             "compare",
             """
             Compare a region of the screen with a reference image scaled to fill it. Returns score, the grey and \
-            edge correlations, colour difference and feature-print distance. Use it to check what a slot shows.
+            edge correlations, colour difference and feature-print distance. Fails below minimumScore. Use it to \
+            check what a slot shows. Runs a compare step.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "reference": string("The path of the reference image."),
-                "region": .object([
-                    "type": .string("object"), "description": .string("The region in points: {x, y, width, height}."),
-                ]),
+                "region": regionProperty("The region: {x, y, width, height}."), "space": spaceProperty,
+                "minimumScore": number("The lowest score that passes, from 0 to 1. Defaults to 0.8."),
+                "overlay": boolean("Also return the screenshot with the region boxed."),
             ], required: ["bundleIdentifier", "reference", "region"], readOnly: true),
         tool(
             "location",
@@ -303,37 +307,10 @@ final class MCPTools {
                 let point = Point(x: try number(arguments, "x"), y: try number(arguments, "y"))
                 let space = try arguments["space"]?.decode(CoordinateSpace.self) ?? .points
                 return try run(steps(arguments, .elementAt(point, space: space)), arguments)
-            case "see":
-                let (screen, _) = try screenshotFile(arguments)
-                let analyzer = MobileVisionAnalyzer(
-                    configuration: MobileVisionConfiguration(
-                        detectsIcons: arguments["icons"] == .bool(true),
-                        detectsBarcodes: arguments["barcodes"] == .bool(true),
-                        detectsObjects: arguments["objects"] == .bool(true)))
-                let image = try ScreenImage.upright(at: screen)
-                let result = try analyzer.analyze(image, path: screen.path)
-                return try withOverlay(.json(result), arguments, image, VisionOverlay.boxes(result))
-            case "find":
-                let (screen, scale) = try screenshotFile(arguments)
-                let region = try arguments["region"]?.decode(Frame.self)
-                let image = try ScreenImage.upright(at: screen)
-                let result = try MobileVisionAnalyzer().find(
-                    query: arguments["text"]?.string,
-                    reference: try arguments["reference"]?.string.map {
-                        ($0, try ScreenImage.upright(at: URL(fileURLWithPath: $0)))
-                    }, in: image, path: screen.path, minimumTextScore: 0.45,
-                    templates: TemplateMatchConfiguration(region: region?.scaled(by: scale)), limit: 10)
-                return try withOverlay(.json(result), arguments, image, VisionOverlay.boxes(result))
+            case "see", "find", "compare":
+                return try screenStep(name, arguments)
             case "wait_for_screen":
-                return try waitForScreen(arguments)
-            case "compare":
-                let (screen, scale) = try screenshotFile(arguments)
-                let region = try (arguments["region"] ?? .null).decode(Frame.self)
-                return try .json(
-                    try RegionComparator.compare(
-                        try ScreenImage.upright(at: URL(fileURLWithPath: try required(arguments, "reference"))),
-                        in: try ScreenImage.upright(at: screen),
-                        region: region.scaled(by: scale)))
+                return try screenStep("waitScreen", arguments)
             case "location":
                 return try location(arguments)
             case "start_recording":
@@ -366,9 +343,24 @@ final class MCPTools {
             default:
                 return .text("no tool \(name)", isError: true)
             }
+        } catch let error as DecodingError {
+            return .text(Self.describe(error), isError: true)
         } catch {
             return .text(error.localizedDescription, isError: true)
         }
+    }
+
+    /// What is wrong with a tool's arguments, which Foundation's own
+    /// description of a DecodingError leaves out.
+    private static func describe(_ error: DecodingError) -> String {
+        let context: DecodingError.Context
+        switch error {
+        case .dataCorrupted(let c), .keyNotFound(_, let c), .typeMismatch(_, let c), .valueNotFound(_, let c):
+            context = c
+        @unknown default: return error.localizedDescription
+        }
+        let path = context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+        return path.isEmpty ? context.debugDescription : "\(path): \(context.debugDescription)"
     }
 
     func shutdown() {
@@ -456,37 +448,22 @@ final class MCPTools {
                 .joined(separator: "\n"))
     }
 
-    private func waitForScreen(_ arguments: JSONValue) throws -> ToolResult {
-        let automation = try automation(arguments)
-        let session = try automation.session() ?? start(automation, options: SessionOptions())
-        let expectation = try ScreenExpectation(text: arguments["text"]?.string, gone: arguments["gone"] == .bool(true))
-        let timeout = try arguments["timeout"]?.decode(Double.self) ?? 10
-        let quiet = try arguments["quiet"]?.decode(Double.self) ?? 0.3
-        let scene = try ScreenWatcher.wait(
-            for: expectation, session: session, request: try FrameRequest(),
-            thresholds: ChangeGate.Thresholds(settle: quiet, longest: max(2, quiet)),
-            analyzer: MobileVisionAnalyzer(configuration: MobileVisionConfiguration(recognitionLevel: .fast)),
-            directory: session.newRunDirectory(), timeout: timeout)
-        return try .json(scene)
-    }
-
-    /// A screenshot's file and its pixels per point.
-    private func screenshotFile(_ arguments: JSONValue) throws -> (URL, Double) {
-        let report = try reportOf(steps(arguments, .screenshot), arguments)
-        guard let screen = report.lastFile, case .artifact(let artifact)? = report.results.last?.output else {
-            throw MobileControlError.message("the screenshot failed: \(report.results.last?.error ?? "")")
+    /// Runs the tool's arguments, but for device and bundleIdentifier, as a
+    /// step of action, after the steps that bring the app forward when there
+    /// is an app. The step's decoder supplies every default. Adds the overlay
+    /// as a JPEG.
+    private func screenStep(_ action: String, _ arguments: JSONValue) throws -> ToolResult {
+        guard case .object(var fields) = arguments else { throw MobileControlError.message("the tool needs arguments") }
+        let app = fields.removeValue(forKey: "bundleIdentifier")?.string
+        fields["device"] = nil
+        fields["action"] = .string(action)
+        let command = try JSONValue.object(fields).decode(Command.self)
+        let steps = app == nil ? [Step(command)] : try self.steps(arguments, command)
+        let report = try reportOf(steps, arguments)
+        var result = try ToolResult.json(report.compacted(), isError: !report.succeeded)
+        if let overlay = report.results.last?.output?.overlay, let png = FileManager.default.contents(atPath: overlay) {
+            result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
         }
-        return (screen, artifact.scale ?? 1)
-    }
-
-    /// result, with the screenshot and boxes after it as a JPEG when asked.
-    private func withOverlay(
-        _ result: ToolResult, _ arguments: JSONValue, _ screen: CGImage, _ boxes: [VisionOverlay.Box]
-    ) throws -> ToolResult {
-        guard arguments["overlay"] == .bool(true) else { return result }
-        var result = result
-        let png = try VisionOverlay.png(screen, boxes: boxes)
-        result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
         return result
     }
 
@@ -545,6 +522,28 @@ final class MCPTools {
 
     private static let deviceProperty = string("Device or simulator name or UDID. Defaults to the configured device.")
     private static let bundleProperty = string("The app's bundle identifier.")
+    private static let spaceProperty = JSONValue.object([
+        "type": .string("string"), "enum": .array(["points", "pixels", "normalized"].map { .string($0) }),
+        "description": .string("What region is in: points (default), pixels of a full screenshot, or normalized."),
+    ])
+
+    private static func regionProperty(_ description: String) -> JSONValue {
+        .object(["type": .string("object"), "description": .string(description)])
+    }
+
+    /// How Apple Vision reads the screen, for see, find and wait_for_screen.
+    private static let readingProperties: [String: JSONValue] = [
+        "fast": boolean("Favour OCR speed over accuracy."),
+        "languages": .object([
+            "type": .string("array"), "items": .object(["type": .string("string")]),
+            "description": .string("OCR languages, for example en-US."),
+        ]),
+        "minimumTextHeight": number("The smallest text to read, as a fraction of the height. Defaults to 0.006."),
+        "controls": boolean("Rectangle-based control candidates. Defaults to true."),
+        "icons": boolean("Add icon candidates, which take seconds more."),
+        "objects": boolean("Add regions that stand out as objects, for screens without a tree."),
+        "barcodes": boolean("Add QR codes and barcodes, with their payloads as labels."),
+    ]
 
     private static func string(_ description: String) -> JSONValue {
         .object(["type": .string("string"), "description": .string(description)])

@@ -99,7 +99,7 @@ mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--ou
 mobile-control describe <bundle-id>
 mobile-control audit <bundle-id>
 mobile-control see <bundle-id> [--icons] [--objects] [--barcodes] [--overlay see.png]
-mobile-control find <bundle-id> --text Continue     # or --reference icon.png [--region x y w h]
+mobile-control find <bundle-id> --text Continue     # or --reference icon.png [--region x y w h] [--overlay find.png]
 mobile-control compare <bundle-id> --reference slot.png --region 20 30 64 64 [--minimum-score 0.8]
 mobile-control record start [--quality 0.6] [--fps 60] | stop   # the screen, on demand
 mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
@@ -122,6 +122,8 @@ mobile-control run plan.json
   with or without a session. A route goes on moving while later commands run.
 - `orientation` runs in the runner, through XCTest, for devices and
   simulators. An app that supports one orientation on a device stays in it.
+- `see`, `find`, `compare` and `wait-screen` run the plan steps of the same
+  names: see [Vision](#vision).
 - `see` reads text and rectangular controls in about 0.5 s. `--icons` adds
   contour-based icon candidates, which take seconds more. `--objects` adds
   regions that stand out as objects, and `--barcodes` QR codes and barcodes
@@ -272,10 +274,26 @@ record for review.
 
 ## Vision
 
-`see`, `find` and `compare` read a screenshot on the Mac. Their frames are in
-upright screenshot pixels: tap one with `tap-at x y --space pixels`.
-`--overlay` writes the screenshot with a box over each result, labelled with
-its id or rank.
+`see`, `find`, `compare` and `waitScreen` are steps that run on the Mac. The
+first three ask the runner for a screenshot, write it as the step's PNG, and
+decode it once for the analysis and the overlay. Their frames are in upright
+screenshot pixels: tap one with `tap-at x y --space pixels`. A step's
+`overlay` writes the screenshot with a box over each result, labelled with its
+id or rank, as `NN-<step id>-overlay.png`. `--overlay` on the CLI copies it to
+a file, and the MCP tools return it as a JPEG.
+
+- `see` reports what Apple Vision read: `{"kind": "seen", "seen": {...}}`.
+  It fails when the analysis fails.
+- `find` reports its matches, ranked by score, and fails when nothing
+  matches.
+- `compare` reports its scores, and fails below `minimumScore`, as an
+  assertion for a screen without a tree.
+- `waitScreen` reports the scene that ended the wait, and fails at
+  `timeout`. See [Watching the screen](#watching-the-screen).
+- A region is in `space`: points (the default), pixels of the upright
+  screenshot, or normalized from 0 to 1 across it.
+- The journal records these steps with their outputs, and an exported plan
+  keeps them.
 
 - `find --reference` finds an image anywhere on the screen, at 0.75 to 1.5
   times its size (`--scale-min`, `--scale-max`), in about 0.5 s on an 11-inch
@@ -288,8 +306,7 @@ its id or rank.
   search.
 - `compare` scores a known region against a reference scaled to fill it:
   `score`, the grey and edge correlations, the colour difference and Vision's
-  feature-print distance. It exits 1 below `--minimum-score`, as an
-  assertion for a screen without a tree.
+  feature-print distance.
 - A reference with transparent pixels counts only its opaque ones. Crop
   references from an upright screenshot of the same device to match at
   scale 1.
@@ -312,8 +329,10 @@ changes, `wait-stable` and `wait`, for screens the tree does not describe.
   about 0.1 s with `--fast` on an 11-inch iPad Pro. Its provenance gives the
   frames coalesced, the seconds waited, whether it settled, the change and
   the analysis's time.
-- `wait-screen` ends at the first settled scene, or at the first that shows
-  `--text`, or no longer shows it with `--gone`, and exits 1 at `--timeout`.
+- `waitScreen` ends at the first settled scene, or at the first that shows
+  `text`, or no longer shows it with `gone`, and fails at `timeout`. It
+  watches the stream at the default quality and rate.
+- `watch` is not a step: it prints scenes until `--seconds` or `--scenes`.
 
 ## Plans
 
@@ -323,7 +342,7 @@ fails. The report lists every step played, the failed one with its error.
 
 ```json
 {
-  "version": 5,
+  "version": 6,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -383,6 +402,15 @@ fails. The report lists every step played, the failed one with its error.
 | `openURL` | `url` | Open a URL as the system does: a web page in Safari, a deep link in its app |
 | `siri` | `text` | Ask Siri, as if the text were spoken |
 | `appearance` | `appearance` | Switch the system to light or dark |
+| `see` | `overlay`, and the reading fields | Read the screen with Apple Vision, on the Mac |
+| `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
+| `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
+| `waitScreen` | `text`, `gone`, `minimumScore` (0.8), `quiet` (0.3), `longest` (2), `timeout` (10), and the reading fields | Wait on the screen's pixels. Fails at `timeout` |
+
+The reading fields say how Apple Vision reads the screen: `fast` (false),
+`languages`, `minimumTextHeight` (0.006 of the height), `controls` (true),
+`icons`, `objects` and `barcodes` (false). A relative `reference` path
+resolves against the plan file's directory.
 
 A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
 "index"}`, each optional, with at least a type other than `any`, an identifier,
@@ -451,8 +479,9 @@ The output is shaped for a model:
   and `maxElements` filters. `format: "json"` returns every attribute.
 - `run_steps` reports each action's `changes` unless `reportsChanges` is
   false, and returns trees as compact text unless `treeFormat` is `json`.
-- `see` and `find` with `overlay` add the screenshot with their boxes, as a
-  JPEG.
+- `see`, `find`, `compare` and `wait_for_screen` run the steps of
+  [Vision](#vision), with the same fields and defaults. With `overlay`, the
+  first three add the screenshot with their boxes, as a JPEG.
 - Screenshots come back as JPEG, scaled to 1024 px on the long edge
   (`maxSize`), and `screenshot` crops to a `ref` or a `region` in points. The
   full PNG stays in the session directory.
@@ -482,8 +511,8 @@ step with an error naming what is missing.
 
 | Path | Holds |
 | --- | --- |
-| `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, element refs and the compact tree |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
+| `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs and the compact tree |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |

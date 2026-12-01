@@ -25,23 +25,6 @@ public struct TemplateMatchConfiguration: Sendable {
     }
 }
 
-public struct TemplateMatch: Codable, Equatable, Sendable {
-    /// In screenshot pixels.
-    public let frame: Frame
-    /// The mean of the absolute grey score and the edge score. Luminance alone
-    /// also matches a shape of the same brightness, such as a switch's knob
-    /// for a white icon; edges confirm the outline.
-    public let score: Double
-    /// Normalized cross-correlation of luminance. Negative when the screen
-    /// shows the reference with its light and dark swapped, as dark mode does.
-    public let grayScore: Double
-    /// Normalized cross-correlation of edge strength, which tint and dark mode
-    /// change less than luminance.
-    public let edgeScore: Double
-    /// The match's size over the reference's.
-    public let scale: Double
-}
-
 /// Finds a reference image on a screen, anywhere and at a range of sizes.
 ///
 /// A coarse pass correlates the reference with a smaller copy of the screen

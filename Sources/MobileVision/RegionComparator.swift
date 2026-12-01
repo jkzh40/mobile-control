@@ -3,25 +3,6 @@ import Foundation
 import MobileControlKit
 @preconcurrency import Vision
 
-/// How well a region of the screen shows a reference image, as evidence
-/// rather than one opaque number.
-public struct RegionComparison: Codable, Equatable, Sendable {
-    public let region: Frame
-    /// The mean of the absolute grey and the edge scores, as template matches
-    /// score, from 0 to 1.
-    public let score: Double
-    /// Normalized cross-correlation of luminance over the reference's opaque
-    /// pixels. Negative when light and dark are swapped.
-    public let grayScore: Double
-    public let edgeScore: Double
-    /// The mean absolute difference of red, green and blue over the opaque
-    /// pixels, from 0 to 1. It tells a recoloured icon from the same shape.
-    public let colorDifference: Double
-    /// Vision's feature-print distance between the region and the reference
-    /// over it: small for images that look alike as a whole.
-    public let featurePrintDistance: Double
-}
-
 /// Compares a known region of the screen with a reference: the reference is
 /// scaled to fill the region, and only its opaque pixels count.
 public enum RegionComparator {

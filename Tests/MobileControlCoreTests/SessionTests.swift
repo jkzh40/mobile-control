@@ -1,6 +1,9 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import MobileControlKit
 import Network
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import MobileControlCore
@@ -62,6 +65,72 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(artifact.data)
         XCTAssertEqual(artifact.path, artifacts.appending(path: "01-first.png").path)
         XCTAssertEqual(try session.journal.entries().compactMap(\.result?.id), ["first", "second", "fails"])
+    }
+}
+
+extension SessionTests {
+    /// Screen steps run on the Mac on the runner's screenshot, apply their
+    /// thresholds, and reach the journal, so an export keeps a find.
+    func testScreenStepsRunOnTheMacAndReachTheJournal() throws {
+        let screen = try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 150, y: 100))
+        let runner = try FakeRunner { step in
+            StepResult(
+                id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0,
+                output: step.command == .screenshot ? .artifact(Artifact(fileExtension: "png", data: screen)) : nil)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let reference = root.appending(path: "glyph.png")
+        try Self.png(width: 48, height: 48, glyphAt: .zero).write(to: reference)
+        let session = SessionRecord(
+            device: DiscoveredDevice(
+                name: "fake", identifier: "FAKE", kind: .physical, available: true, operatingSystemVersion: "0"),
+            host: "127.0.0.1", port: runner.port, token: FakeRunner.token, pid: getpid(), directory: root,
+            started: Date())
+        var find = ScreenSearch(reference: reference.path)
+        find.space = .pixels
+        var compare = ScreenComparison(reference: reference.path, region: Frame(x: 20, y: 200, width: 48, height: 48))
+        compare.space = .pixels
+
+        let results = try StepRunner(
+            session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run")
+        ).run([
+            Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "find", .find(find)),
+            Step(id: "compare", .compare(compare)),
+        ])
+
+        XCTAssertEqual(results.map(\.status), [.ok, .ok, .failed])
+        guard case .found(let found, _) = results[1].output, case .compared(let comparison, _) = results[2].output
+        else { return XCTFail("no screen outputs") }
+        XCTAssertEqual(found.matches.first?.element.frame.x ?? 0, 150, accuracy: 2)
+        XCTAssertLessThan(comparison.score, 0.8)
+        XCTAssertEqual(runner.received.map(\.command.action), ["target", "screenshot", "screenshot"])
+        let plan = JournalExport.plan(try session.journal.entries()).plan
+        XCTAssertEqual(plan?.commands.map(\.command.action), ["target", "find"])
+    }
+
+    /// A grey PNG with an asymmetric dark glyph, 48 pixels square, at origin
+    /// from the top left.
+    private static func png(width: Int, height: Int, glyphAt origin: CGPoint) throws -> Data {
+        let context = try XCTUnwrap(
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.85, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let y = CGFloat(height) - origin.y - 48
+        context.setFillColor(CGColor(gray: 0.1, alpha: 1))
+        context.fill(CGRect(x: origin.x + 6, y: y + 6, width: 10, height: 36))
+        context.fillEllipse(in: CGRect(x: origin.x + 24, y: y + 26, width: 16, height: 16))
+        context.fill(CGRect(x: origin.x + 22, y: y + 6, width: 20, height: 8))
+        let image = try XCTUnwrap(context.makeImage())
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(
+            CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 }
 

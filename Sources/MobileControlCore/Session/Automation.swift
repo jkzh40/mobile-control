@@ -54,11 +54,11 @@ public struct Automation: Sendable {
         throws -> Report
     {
         let running = try session()
-        if running == nil, video == nil, steps.allSatisfy(\.command.runsOnHost) {
+        if running == nil, video == nil, !steps.contains(where: \.command.needsSession) {
             let directory = artifacts ?? Self.newArtifactsDirectory()
             return Report(
                 device: device.identifier, artifacts: directory,
-                results: steps.map { StepRunner.host($0, on: device) }, videos: [])
+                results: steps.map { StepRunner.location($0, on: device) }, videos: [])
         }
         return try withSession(options: options) { session in
             let directory = artifacts ?? session.newRunDirectory()

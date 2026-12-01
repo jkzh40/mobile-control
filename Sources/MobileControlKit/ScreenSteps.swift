@@ -1,0 +1,146 @@
+import Foundation
+
+/// How see, find and waitScreen read the screen with Apple Vision. The
+/// defaults here are the only ones: the CLI and the MCP tools leave a field
+/// they are not given as it is.
+public struct ScreenReading: Sendable, Equatable {
+    /// Favours OCR speed over accuracy.
+    public var fast = false
+    public var languages: [String] = []
+    /// The smallest text read, as a fraction of the screenshot's height.
+    public var minimumTextHeight = 0.006
+    /// Rectangle-based control candidates.
+    public var controls = true
+    /// Contour-based icon candidates, which take seconds more.
+    public var icons = false
+    /// Regions that stand out as objects.
+    public var objects = false
+    /// QR codes and barcodes, with their payloads as labels.
+    public var barcodes = false
+
+    public init() {}
+
+    public func validate() throws {
+        guard (0...1).contains(minimumTextHeight) else { throw CommandError("minimumTextHeight runs from 0 to 1") }
+    }
+}
+
+/// A search of the screen for text, a reference image, or both. A region in
+/// space limits the search. The step fails when nothing matches.
+public struct ScreenSearch: Sendable, Equatable {
+    public var text: String?
+    /// The path of the reference image.
+    public var reference: String?
+    public var region: Frame?
+    public var space: CoordinateSpace = .points
+    public var limit = 10
+    /// The lowest fuzzy text score a match returns.
+    public var minimumScore = 0.45
+    /// The lowest template score a match returns.
+    public var minimumTemplateScore = 0.8
+    /// The reference's size on the screen, from scaleMin to scaleMax times its own.
+    public var scaleMin = 0.75
+    public var scaleMax = 1.5
+    public var reading = ScreenReading()
+    /// Writes the screenshot with a box over each match.
+    public var overlay = false
+
+    public init(text: String? = nil, reference: String? = nil) {
+        self.text = text
+        self.reference = reference
+    }
+
+    public func validate() throws {
+        guard text?.isEmpty == false || reference?.isEmpty == false else {
+            throw CommandError("find needs text, a reference or both")
+        }
+        guard limit > 0 else { throw CommandError("limit must be above 0") }
+        guard (0...1).contains(minimumScore), (0...1).contains(minimumTemplateScore) else {
+            throw CommandError("scores run from 0 to 1")
+        }
+        guard scaleMin > 0, scaleMax >= scaleMin else {
+            throw CommandError("scaleMin must be above 0 and up to scaleMax")
+        }
+        try region.map(ScreenComparison.validate)
+        try reading.validate()
+    }
+}
+
+/// A region of the screen compared with a reference scaled to fill it. The
+/// step fails when the score is below minimumScore.
+public struct ScreenComparison: Sendable, Equatable {
+    /// The path of the reference image.
+    public var reference: String
+    public var region: Frame
+    public var space: CoordinateSpace = .points
+    public var minimumScore = 0.8
+    /// Writes the screenshot with the region boxed.
+    public var overlay = false
+
+    public init(reference: String, region: Frame) {
+        self.reference = reference
+        self.region = region
+    }
+
+    public func validate() throws {
+        guard !reference.isEmpty else { throw CommandError("compare needs a reference") }
+        guard (0...1).contains(minimumScore) else { throw CommandError("minimumScore runs from 0 to 1") }
+        try Self.validate(region)
+    }
+
+    static func validate(_ region: Frame) throws {
+        guard region.width > 0, region.height > 0 else { throw CommandError("a region needs a width and a height") }
+    }
+}
+
+/// A wait on the screen's pixels: for the first scene that settles, or that
+/// shows text, or no longer shows it when gone is set. The step fails at
+/// timeout.
+public struct ScreenWait: Sendable, Equatable {
+    public var text: String?
+    public var gone = false
+    /// The lowest fuzzy text score that counts as a match.
+    public var minimumScore = 0.8
+    /// Seconds without a change before the screen counts as settled.
+    public var quiet = 0.3
+    /// Seconds of change after which the newest frame is taken anyway.
+    public var longest = 2.0
+    public var timeout = 10.0
+    public var reading = ScreenReading()
+
+    public init(text: String? = nil, gone: Bool = false) {
+        self.text = text
+        self.gone = gone
+    }
+
+    public func validate() throws {
+        if gone, text == nil { throw CommandError("gone needs text") }
+        guard (0...1).contains(minimumScore) else { throw CommandError("minimumScore runs from 0 to 1") }
+        guard quiet > 0, longest >= quiet else { throw CommandError("quiet must be above 0 and up to longest") }
+        guard timeout > 0 else { throw CommandError("timeout must be above 0") }
+        try reading.validate()
+    }
+}
+
+extension Plan {
+    /// The plan with each relative reference image path resolved against
+    /// directory, the plan file's.
+    public func resolvingReferences(relativeTo directory: URL) -> Plan {
+        func resolved(_ path: String) -> String {
+            path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path
+        }
+        var plan = self
+        for index in plan.commands.indices {
+            switch plan.commands[index].command {
+            case .find(var search):
+                search.reference = search.reference.map(resolved)
+                plan.commands[index].command = .find(search)
+            case .compare(var comparison):
+                comparison.reference = resolved(comparison.reference)
+                plan.commands[index].command = .compare(comparison)
+            default: break
+            }
+        }
+        return plan
+    }
+}

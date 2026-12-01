@@ -1,10 +1,11 @@
 import ArgumentParser
-import CoreGraphics
 import Foundation
 import MobileControlCore
 import MobileControlKit
 import MobileVision
 
+/// How Apple Vision reads the screen. An option not given keeps the step's
+/// default.
 struct VisionOptions: ParsableArguments {
     @Flag(help: "Favour OCR speed over accuracy.")
     var fast = false
@@ -13,7 +14,7 @@ struct VisionOptions: ParsableArguments {
     var languages: [String] = []
 
     @Option(help: "The smallest text to read, as a fraction of the screenshot's height.")
-    var minimumTextHeight: Float = 0.006
+    var minimumTextHeight: Double?
 
     @Flag(help: "Skip rectangle-based control candidates.")
     var noControls = false
@@ -27,59 +28,57 @@ struct VisionOptions: ParsableArguments {
     @Flag(help: "Add regions that stand out as objects, from Vision's objectness saliency.")
     var objects = false
 
-    @Option(help: "Write the screenshot with a box over each element to this PNG.")
-    var overlay: String?
-
-    func validate() throws {
-        guard (0...1).contains(minimumTextHeight) else {
-            throw ValidationError("--minimum-text-height runs from 0 to 1")
-        }
+    var reading: ScreenReading {
+        var reading = ScreenReading()
+        if fast { reading.fast = true }
+        if !languages.isEmpty { reading.languages = languages }
+        if let minimumTextHeight { reading.minimumTextHeight = minimumTextHeight }
+        if noControls { reading.controls = false }
+        if icons { reading.icons = true }
+        if barcodes { reading.barcodes = true }
+        if objects { reading.objects = true }
+        return reading
     }
 
-    var analyzer: MobileVisionAnalyzer {
-        MobileVisionAnalyzer(
-            configuration: MobileVisionConfiguration(
-                recognitionLevel: fast ? .fast : .accurate, recognitionLanguages: languages,
-                minimumTextHeight: minimumTextHeight, detectsControls: !noControls, detectsIcons: icons,
-                detectsBarcodes: barcodes, detectsObjects: objects))
-    }
-
-    func writeOverlay(_ screen: CGImage, _ boxes: [VisionOverlay.Box]) throws {
-        guard let overlay else { return }
-        try VisionOverlay.png(screen, boxes: boxes).write(to: absolute(overlay))
-    }
+    func validate() throws { try checked(reading.validate) }
 }
 
 struct RegionOptions: ParsableArguments {
     @Option(parsing: .upToNextOption, help: "x y width height.")
     var region: [Double] = []
 
-    @Option(name: .customLong("region-space"), help: "points or pixels: what --region is in.")
-    var space: CoordinateSpace = .points
+    @Option(name: .customLong("region-space"), help: "points, pixels or normalized: what --region is in.")
+    var space: CoordinateSpace?
 
     func validate() throws {
         guard region.isEmpty || region.count == 4 else { throw ValidationError("--region takes x y width height") }
-        guard space != .normalized || region.isEmpty else {
-            throw ValidationError("--region-space is points or pixels")
-        }
     }
 
-    /// The region in screenshot pixels, given the screenshot's pixels per point.
-    func pixels(scale: Double) -> Frame? {
-        guard region.count == 4 else { return nil }
-        return Frame(x: region[0], y: region[1], width: region[2], height: region[3])
-            .scaled(by: space == .pixels ? 1 : scale)
+    var frame: Frame? {
+        region.count == 4 ? Frame(x: region[0], y: region[1], width: region[2], height: region[3]) : nil
     }
 }
 
-/// Takes a screenshot and returns its file and its pixels per point.
-private func capture(_ target: TargetOptions, _ execution: ExecutionOptions) throws -> (file: URL, scale: Double) {
-    let report = try execution.execute(target.steps(.screenshot))
-    guard let screen = report.lastFile, case .artifact(let artifact)? = report.results.last?.output else {
-        try printJSON(report)
-        throw ExitCode.failure
+/// Turns a step's CommandError into a usage error.
+private func checked(_ validate: () throws -> Void) throws {
+    do {
+        try validate()
+    } catch let error as CommandError {
+        throw ValidationError(error.message)
     }
-    return (screen, artifact.scale ?? 1)
+}
+
+/// Runs a screen step and prints the report. Copies the step's overlay to
+/// overlay when given. Exits 1 when a step failed.
+private func runScreenStep(_ steps: [Step], _ execution: ExecutionOptions, overlay: String?) throws {
+    let report = try execution.execute(steps)
+    if let overlay, let written = report.results.lazy.compactMap(\.output?.overlay).first {
+        let destination = absolute(overlay)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: written), to: destination)
+    }
+    try printJSON(report)
+    if !report.succeeded { throw ExitCode.failure }
 }
 
 struct SeeCommand: ParsableCommand {
@@ -90,18 +89,19 @@ struct SeeCommand: ParsableCommand {
     @OptionGroup var execution: ExecutionOptions
     @OptionGroup var vision: VisionOptions
 
+    @Option(help: "Write the screenshot with a box over each element to this PNG.")
+    var overlay: String?
+
     func run() throws {
-        let screen = try capture(target, execution).file
-        let image = try ScreenImage.upright(at: screen)
-        let result = try vision.analyzer.analyze(image, path: screen.path)
-        try vision.writeOverlay(image, VisionOverlay.boxes(result))
-        try printJSON(result)
+        try runScreenStep(
+            target.steps(.see(vision.reading, overlay: overlay != nil)), execution, overlay: overlay)
     }
 }
 
 struct FindCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "find", abstract: "Find text or a reference image on the screen.")
+        commandName: "find", abstract: "Find text or a reference image on the screen.",
+        discussion: "Exits 1 when nothing matches.")
 
     @OptionGroup var target: TargetOptions
 
@@ -112,51 +112,44 @@ struct FindCommand: ParsableCommand {
     var reference: String?
 
     @Option(help: "The most matches to return.")
-    var limit = 10
+    var limit: Int?
 
     @Option(help: "The lowest fuzzy text score to return, from 0 to 1.")
-    var minimumScore = 0.45
+    var minimumScore: Double?
 
     @Option(help: "The lowest template score to return, from 0 to 1.")
-    var minimumTemplateScore = 0.8
+    var minimumTemplateScore: Double?
 
     @Option(help: "The reference's smallest size on the screen, times its own.")
-    var scaleMin = 0.75
+    var scaleMin: Double?
 
     @Option(help: "The reference's largest size on the screen, times its own.")
-    var scaleMax = 1.5
+    var scaleMax: Double?
 
     @OptionGroup var region: RegionOptions
     @OptionGroup var execution: ExecutionOptions
     @OptionGroup var vision: VisionOptions
 
-    func validate() throws {
-        guard text?.isEmpty == false || reference?.isEmpty == false else {
-            throw ValidationError("find needs --text, --reference or both")
-        }
-        guard limit > 0 else { throw ValidationError("--limit must be above 0") }
-        guard (0...1).contains(minimumScore), (0...1).contains(minimumTemplateScore) else {
-            throw ValidationError("scores run from 0 to 1")
-        }
-        guard scaleMin > 0, scaleMax >= scaleMin else {
-            throw ValidationError("--scale-min must be above 0 and up to --scale-max")
-        }
+    @Option(help: "Write the screenshot with a box over each match to this PNG.")
+    var overlay: String?
+
+    private var search: ScreenSearch {
+        var search = ScreenSearch(text: text, reference: reference.map { absolute($0).path })
+        search.region = region.frame
+        if let space = region.space { search.space = space }
+        if let limit { search.limit = limit }
+        if let minimumScore { search.minimumScore = minimumScore }
+        if let minimumTemplateScore { search.minimumTemplateScore = minimumTemplateScore }
+        if let scaleMin { search.scaleMin = scaleMin }
+        if let scaleMax { search.scaleMax = scaleMax }
+        search.reading = vision.reading
+        search.overlay = overlay != nil
+        return search
     }
 
-    func run() throws {
-        let (screen, scale) = try capture(target, execution)
-        let image = try ScreenImage.upright(at: screen)
-        let result = try vision.analyzer.find(
-            query: text,
-            reference: try reference.map { (absolute($0).path, try ScreenImage.upright(at: absolute($0))) },
-            in: image, path: screen.path, minimumTextScore: minimumScore,
-            templates: TemplateMatchConfiguration(
-                minimumScale: scaleMin, maximumScale: scaleMax, minimumScore: minimumTemplateScore, limit: limit,
-                region: region.pixels(scale: scale)),
-            limit: limit)
-        try vision.writeOverlay(image, VisionOverlay.boxes(result))
-        try printJSON(result)
-    }
+    func validate() throws { try checked(search.validate) }
+
+    func run() throws { try runScreenStep(target.steps(.find(search)), execution, overlay: overlay) }
 }
 
 struct CompareCommand: ParsableCommand {
@@ -173,7 +166,7 @@ struct CompareCommand: ParsableCommand {
     var reference: String
 
     @Option(help: "The lowest score that passes, from 0 to 1.")
-    var minimumScore = 0.8
+    var minimumScore: Double?
 
     @OptionGroup var region: RegionOptions
     @OptionGroup var execution: ExecutionOptions
@@ -181,44 +174,39 @@ struct CompareCommand: ParsableCommand {
     @Option(help: "Write the screenshot with the region boxed to this PNG.")
     var overlay: String?
 
-    func validate() throws {
-        guard region.region.count == 4 else { throw ValidationError("compare needs --region x y width height") }
-        guard (0...1).contains(minimumScore) else { throw ValidationError("--minimum-score runs from 0 to 1") }
+    private func comparison() throws -> ScreenComparison {
+        guard let frame = region.frame else { throw ValidationError("compare needs --region x y width height") }
+        var comparison = ScreenComparison(reference: absolute(reference).path, region: frame)
+        if let space = region.space { comparison.space = space }
+        if let minimumScore { comparison.minimumScore = minimumScore }
+        comparison.overlay = overlay != nil
+        return comparison
     }
 
-    func run() throws {
-        let (screen, scale) = try capture(target, execution)
-        let upright = try ScreenImage.upright(at: screen)
-        guard let pixels = region.pixels(scale: scale) else { throw ValidationError("compare needs --region") }
-        let comparison = try RegionComparator.compare(
-            try ScreenImage.upright(at: absolute(reference)), in: upright, region: pixels)
-        if let overlay {
-            try VisionOverlay.png(
-                upright,
-                boxes: [
-                    VisionOverlay.Box(
-                        frame: comparison.region, kind: .reference, label: String(format: "%.2f", comparison.score))
-                ]
-            ).write(to: absolute(overlay))
-        }
-        try printJSON(comparison)
-        if comparison.score < minimumScore { throw ExitCode.failure }
-    }
+    func validate() throws { try checked(try comparison().validate) }
+
+    func run() throws { try runScreenStep(target.steps(.compare(try comparison())), execution, overlay: overlay) }
 }
 
-/// When a watched screen counts as changed and settled.
+/// When a watched screen counts as changed and settled. An option not given
+/// keeps the default.
 struct ChangeOptions: ParsableArguments {
     @Option(help: "Seconds without a change before the screen counts as settled.")
-    var quiet = 0.3
+    var quiet: Double?
 
     @Option(help: "Seconds of change after which the newest frame is taken anyway.")
-    var longest = 2.0
+    var longest: Double?
 
-    func validate() throws {
-        guard quiet > 0, longest >= quiet else { throw ValidationError("--quiet must be above 0 and up to --longest") }
+    /// The thresholds of a watch, which is not a step.
+    func thresholds() throws -> ChangeGate.Thresholds {
+        var thresholds = ChangeGate.Thresholds()
+        if let quiet { thresholds.settle = quiet }
+        if let longest { thresholds.longest = longest }
+        guard thresholds.settle > 0, thresholds.longest >= thresholds.settle else {
+            throw ValidationError("--quiet must be above 0 and up to --longest")
+        }
+        return thresholds
     }
-
-    var thresholds: ChangeGate.Thresholds { ChangeGate.Thresholds(settle: quiet, longest: longest) }
 }
 
 struct WatchCommand: ParsableCommand {
@@ -251,18 +239,19 @@ struct WatchCommand: ParsableCommand {
     func validate() throws {
         guard seconds > 0 else { throw ValidationError("--seconds must be above 0") }
         if let scenes, scenes < 1 { throw ValidationError("--scenes must be 1 or more") }
+        _ = try change.thresholds()
     }
 
     func run() throws {
         let request = try frames.request()
-        let analyzer = noAnalysis ? nil : vision.analyzer
+        let analyzer = noAnalysis ? nil : MobileVisionAnalyzer(vision.reading)
         let limit = scenes
         try destination.automation().withSession(options: session.options()) { record in
             let directory = output.map(absolute) ?? record.newRunDirectory()
             let printed = Locked(0)
             let done = DispatchSemaphore(value: 0)
             let watcher = try ScreenWatcher(
-                session: record, request: request, thresholds: change.thresholds, analyzer: analyzer,
+                session: record, request: request, thresholds: try change.thresholds(), analyzer: analyzer,
                 directory: directory
             ) { scene in
                 FileHandle.standardOutput.write(try JSONEncoder.compact.encode(scene) + Data("\n".utf8))
@@ -287,12 +276,10 @@ struct WaitScreenCommand: ParsableCommand {
         abstract: "Wait until the screen's pixels settle, or until Apple Vision reads text on it, or no longer does.",
         discussion: """
             The pixel counterpart of wait-stable and wait, for screens the accessibility tree does not describe. \
-            Prints the scene that ended the wait, and exits 1 at --timeout.
+            The report's scene is the one that ended the wait. Exits 1 at --timeout.
             """)
 
-    @OptionGroup var destination: DestinationOptions
-    @OptionGroup var session: SessionFlags
-    @OptionGroup var frames: FrameOptions
+    @OptionGroup var execution: ExecutionOptions
     @OptionGroup var change: ChangeOptions
     @OptionGroup var vision: VisionOptions
 
@@ -303,24 +290,22 @@ struct WaitScreenCommand: ParsableCommand {
     var gone = false
 
     @Option(help: "The lowest fuzzy text score that counts as a match, from 0 to 1.")
-    var minimumScore = ScreenExpectation.defaultMinimumScore
+    var minimumScore: Double?
 
     @Option(help: "Seconds to wait before failing.")
-    var timeout = 10.0
+    var timeout: Double?
 
-    func validate() throws {
-        if gone, text == nil { throw ValidationError("--gone needs --text") }
-        guard timeout > 0 else { throw ValidationError("--timeout must be above 0") }
+    private var wait: ScreenWait {
+        var wait = ScreenWait(text: text, gone: gone)
+        if let minimumScore { wait.minimumScore = minimumScore }
+        if let quiet = change.quiet { wait.quiet = quiet }
+        if let longest = change.longest { wait.longest = longest }
+        if let timeout { wait.timeout = timeout }
+        wait.reading = vision.reading
+        return wait
     }
 
-    func run() throws {
-        let request = try frames.request()
-        let expectation = try ScreenExpectation(text: text, gone: gone, minimumScore: minimumScore)
-        let scene = try destination.automation().withSession(options: session.options()) { record in
-            try ScreenWatcher.wait(
-                for: expectation, session: record, request: request, thresholds: change.thresholds,
-                analyzer: vision.analyzer, directory: record.newRunDirectory(), timeout: timeout)
-        }
-        try printJSON(scene)
-    }
+    func validate() throws { try checked(wait.validate) }
+
+    func run() throws { try runScreenStep([Step(.waitScreen(wait))], execution, overlay: nil) }
 }

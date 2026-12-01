@@ -6,7 +6,7 @@ final class PlanTests: XCTestCase {
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
-            {"version": 5, "bundleIdentifier": "com.example.app", "initialState": "launch",
+            {"version": 6, "bundleIdentifier": "com.example.app", "initialState": "launch",
              "launchArguments": ["-flag"], "waitsForIdle": false, "reportsChanges": true,
              "commands": [
                {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 7},
@@ -42,6 +42,22 @@ final class PlanTests: XCTestCase {
     /// The runner decodes what the CLI encodes: a key the encoder spells
     /// differently would lose the field on the device.
     func testEveryCommandSurvivesEncoding() throws {
+        var reading = ScreenReading()
+        reading.fast = true
+        reading.languages = ["en-US"]
+        reading.controls = false
+        reading.barcodes = true
+        var search = ScreenSearch(text: "Go", reference: "/icon.png")
+        search.region = Frame(x: 1, y: 2, width: 3, height: 4)
+        search.space = .pixels
+        search.limit = 2
+        search.scaleMax = 2
+        search.reading = reading
+        var comparison = ScreenComparison(reference: "/slot.png", region: Frame(x: 1, y: 2, width: 3, height: 4))
+        comparison.minimumScore = 0.5
+        var wait = ScreenWait(text: "Done", gone: true)
+        wait.longest = 3
+        wait.reading = reading
         let query = ElementQuery(ElementSelector(type: .staticText, label: "General", index: 1), timeout: 3)
         let commands: [Command] = [
             .launch(Launch(bundleIdentifier: "a", arguments: ["-x"], environment: ["K": "V"])),
@@ -64,11 +80,44 @@ final class PlanTests: XCTestCase {
                 try LocationRoute(
                     waypoints: [try Coordinate(latitude: 1, longitude: 2), try Coordinate(latitude: 3, longitude: 4)],
                     speed: 20, updates: .distance(50))),
-            .clearLocation,
+            .clearLocation, .see(reading, overlay: true), .find(search), .compare(comparison), .waitScreen(wait),
         ]
         for command in commands {
             let step = Step(id: command.action, command, reportsChanges: true)
             XCTAssertEqual(try JSONDecoder().decode(Step.self, from: JSONEncoder().encode(step)), step)
+        }
+    }
+
+    /// A plan's screen steps take the decoder's defaults, and their reference
+    /// images resolve against the plan's directory.
+    func testScreenStepsDecodeWithDefaultsAndReferencesFromThePlansDirectory() throws {
+        let json = """
+            {"version": 6, "bundleIdentifier": "a", "commands": [
+              {"action": "see", "icons": true},
+              {"action": "find", "reference": "icons/play.png", "region": {"x": 0, "y": 0, "width": 10, "height": 10}},
+              {"action": "compare", "reference": "/abs/slot.png", "region": {"x": 0, "y": 0, "width": 4, "height": 4}},
+              {"action": "waitScreen", "text": "Ready"}
+            ]}
+            """
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
+            .resolvingReferences(relativeTo: URL(fileURLWithPath: "/plans"))
+
+        var reading = ScreenReading()
+        reading.icons = true
+        var search = ScreenSearch(reference: "/plans/icons/play.png")
+        search.region = Frame(x: 0, y: 0, width: 10, height: 10)
+        XCTAssertEqual(
+            plan.commands.map(\.command),
+            [
+                .see(reading, overlay: false), .find(search),
+                .compare(ScreenComparison(reference: "/abs/slot.png", region: Frame(x: 0, y: 0, width: 4, height: 4))),
+                .waitScreen(ScreenWait(text: "Ready")),
+            ])
+        for json in [
+            #"{"action": "find", "text": "Go", "minimumScroe": 0.5}"#, #"{"action": "see", "selector": {"ref": "e1"}}"#,
+            #"{"action": "waitScreen", "gone": true}"#, #"{"action": "find", "limit": 3}"#,
+        ] {
+            XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)), json)
         }
     }
 
@@ -130,7 +179,7 @@ final class PlanTests: XCTestCase {
     /// A misspelled key would otherwise fall back to a default: a tap on the
     /// app's first element, or an app left running instead of launched.
     func testAMisspelledKeyFailsAtEachLevel() {
-        let plan = #"{"version": 5, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
+        let plan = #"{"version": 6, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
         let step = #"{"action": "tap", "selector": {"identifier": "x"}, "timout": 30}"#
         let selector = #"{"action": "tap", "selector": {"identifer": "x"}}"#
         let foreign = #"{"action": "screenshot", "selector": {"identifier": "x"}}"#
@@ -156,7 +205,7 @@ final class PlanTests: XCTestCase {
         for (initialState, ids) in [("activate", ["x", "x"]), ("launch", ["launch"])] {
             let commands = ids.map { #"{"id": "\#($0)", "action": "screenshot"}"# }.joined(separator: ",")
             let json = #"""
-                {"version": 5, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
+                {"version": 6, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
                 """#
             XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8)), json)
         }

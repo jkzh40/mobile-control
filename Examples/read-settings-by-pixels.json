@@ -1,0 +1,24 @@
+{
+  "version": 6,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "activate",
+  "commands": [
+    {
+      "id": "settled",
+      "action": "waitScreen",
+      "fast": true,
+      "timeout": 10
+    },
+    {
+      "id": "read",
+      "action": "see",
+      "overlay": true
+    },
+    {
+      "id": "general",
+      "action": "find",
+      "text": "General",
+      "limit": 3
+    }
+  ]
+}

@@ -47,7 +47,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 5
+    public static let version = 6
 
     public var bundleIdentifier: String
     public var initialState: InitialState

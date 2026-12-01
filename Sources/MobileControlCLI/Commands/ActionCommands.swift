@@ -19,7 +19,7 @@ struct RunCommand: ParsableCommand {
         } catch {
             throw MobileControlError.message("cannot read the plan \(url.path): \(error)")
         }
-        try execution.run(decoded.steps)
+        try execution.run(decoded.resolvingReferences(relativeTo: url.deletingLastPathComponent()).steps)
     }
 }
 

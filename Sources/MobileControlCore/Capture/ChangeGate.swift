@@ -39,14 +39,6 @@ public struct FrameSignature: Equatable, Sendable {
     }
 }
 
-public struct ChangeEvidence: Codable, Equatable, Sendable {
-    /// Mean absolute grey difference over the screen, from 0 to 255.
-    public let mean: Double
-    /// The same over the most changed of the 8 by 8 cells.
-    public let cell: Double
-    public let turned: Bool
-}
-
 /// Decides when the screen changed and has settled, from frames' signatures:
 /// the change-gated part of a watched screen, apart from frames and analysis.
 public struct ChangeGate: Sendable {
