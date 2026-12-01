@@ -52,6 +52,7 @@ final class CommandExecutor {
         var result: StepResult
         var ran = false
         do {
+            if step.command.readsApp { try requireForeground() }
             // An action on an element finds it in a snapshot, which is also
             // the baseline of its changes.
             let elementTree = step.command.actsOnElement ? try snapshot() : nil
@@ -119,6 +120,19 @@ final class CommandExecutor {
         let pid = try MCEventSynthesis.processIdentifier(of: app.app).int32Value
         let state = AppState(app.app.state)
         return (state.isRunning && !Self.isAlive(pid) ? .notRunning : state, pid)
+    }
+
+    /// Fails when the current app is not in front. XCTest's queries and
+    /// snapshots of such an app do not answer: on an iPad, iPadOS 27.2.1, a
+    /// tree of one in the background or suspended took more than 60 s.
+    /// XCTest's state of an app it activated earlier stays runningForeground
+    /// after another app comes forward, so the system's apps in front decide.
+    private func requireForeground() throws {
+        let active = try MCEventSynthesis.activeProcessIdentifiers().map(\.int32Value)
+        guard let app, let process = try process(), process.pid > 0, !active.contains(process.pid) else { return }
+        throw RunnerError(
+            "\(app.bundleIdentifier) is not in front (\(process.state.rawValue)), and this step reads its elements: "
+                + "activate it first")
     }
 
     /// Whether a process is alive. kill finds the process before it checks
@@ -444,6 +458,20 @@ final class CommandExecutor {
 }
 
 extension Command {
+    /// Whether the command queries the current app's elements or frame,
+    /// which needs the app in front.
+    var readsApp: Bool {
+        switch self {
+        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt,
+            .elementAt, .drag, .gesture, .waitStable, .describe, .tree, .audit:
+            true
+        case .launch, .activate, .target, .terminate, .idleWaits, .pause, .orientation, .location, .locationRoute,
+            .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .see, .find,
+            .compare, .waitScreen, .runPlan, .button, .alert, .openURL, .siri, .appearance, .show, .screenshot:
+            false
+        }
+    }
+
     var actsOnElement: Bool {
         switch self {
         case .tap, .doubleTap, .press, .type(_?, _): true

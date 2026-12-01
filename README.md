@@ -216,6 +216,11 @@ attribute.
   step on a ref reports that selector as `resolvedSelector`.
 - A tap at the centre of a frame does not check that the element takes hits:
   an overlay above it takes the tap.
+- A step that reads the app's elements or frame fails at once when the app
+  is not in front, and says to `activate` it: every element action, `tree`,
+  `describe` and `audit`. On an iPad, iPadOS 27.2.1, XCTest did not answer
+  such a step within 60 s. `screenshot`, `pause`, `button`, `alert` and the
+  other system steps run.
 
 ### Reports
 
@@ -724,8 +729,8 @@ session, so that a flow such as a login lives in one file:
   ends with a `target` of the caller's app, with the id `<call id>/return`.
   The caller's later steps act on its own app, and the other app stays in
   front. Bring the caller's app forward with an `activate` before a step
-  that reads its tree: on an iPad, iPadOS 27.2.1, a `tree` of an app in the
-  background did not answer within 60 s.
+  that reads its elements. Such a step on an app in the background fails at
+  once, since XCTest does not answer for it: see [Trees and refs](#trees-and-refs).
 - Each called step's id gets the call's id and a slash before it, such as
   `login/submit`. Its files are named by that id, the slash a dash:
   `NN-login-submit.png`.
@@ -910,7 +915,7 @@ The output is shaped for a model:
 
 ## Private XCTest APIs
 
-Five things use undocumented parts of XCUIAutomation.framework, found by
+Six things use undocumented parts of XCUIAutomation.framework, found by
 name at run time in `EventSynthesis.m`. An Xcode that changes them fails the
 step with an error naming what is missing.
 
@@ -921,6 +926,8 @@ step with an error naming what is missing.
 - `XCUIApplication`'s `interfaceOrientation`, for the gesture's event and
   the touch mapping.
 - `XCUIApplication`'s `processID`, to tell that the app exited.
+- `XCUIDevice`'s `accessibilityInterface` and its `activeApplications`, to
+  tell that the app is in front before a step reads its elements.
 - Screen capture: `XCTRunnerDaemonSession`'s `requestScreenshotWithRequest:withReply:`
   with an `XCTScreenshotRequest` and an `XCTImageEncoding`, its
   `getInterfaceOrientationWithReply:`, and `XCUIScreen`'s `displayID`.

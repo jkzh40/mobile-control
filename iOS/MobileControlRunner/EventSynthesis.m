@@ -75,6 +75,32 @@ static BOOL MCFail(NSError **error, NSString *message) {
     return @(((int (*)(id, SEL))objc_msgSend)(application, selector));
 }
 
++ (nullable NSArray<NSNumber *> *)activeProcessIdentifiersWithError:(NSError **)error {
+    SEL interfaceSelector = NSSelectorFromString(@"accessibilityInterface");
+    XCUIDevice *device = XCUIDevice.sharedDevice;
+    if (![device respondsToSelector:interfaceSelector]) {
+        MCFail(error, @"this Xcode's XCUIAutomation lacks -[XCUIDevice accessibilityInterface]");
+        return nil;
+    }
+    id interface = ((id(*)(id, SEL))objc_msgSend)(device, interfaceSelector);
+    SEL applicationsSelector = NSSelectorFromString(@"activeApplications");
+    if (![interface respondsToSelector:applicationsSelector]) {
+        MCFail(error, @"this Xcode's accessibility interface lacks activeApplications");
+        return nil;
+    }
+    NSArray *applications = ((id(*)(id, SEL))objc_msgSend)(interface, applicationsSelector);
+    SEL pidSelector = NSSelectorFromString(@"processIdentifier");
+    NSMutableArray<NSNumber *> *identifiers = [NSMutableArray array];
+    for (id application in applications) {
+        if (![application respondsToSelector:pidSelector]) {
+            MCFail(error, @"an active application lacks processIdentifier");
+            return nil;
+        }
+        [identifiers addObject:@(((int (*)(id, SEL))objc_msgSend)(application, pidSelector))];
+    }
+    return identifiers;
+}
+
 + (BOOL)synthesizeTouchPaths:(NSArray<NSArray<MCTouchSample *> *> *)paths
                         name:(NSString *)name
         interfaceOrientation:(NSInteger)orientation

@@ -1,8 +1,8 @@
 // Private XCTest calls: touch paths played as one synthesized event, the idle
-// waits around each action turned off, the app's process identifier, and
-// screen captures with an encoding and the interface orientation. They
-// use undocumented classes and selectors of XCUIAutomation.framework (Xcode
-// 26 and 27), found by name at run time.
+// waits around each action turned off, the app's process identifier, the apps
+// in front, and screen captures with an encoding and the interface
+// orientation. They use undocumented classes and selectors of
+// XCUIAutomation.framework (Xcode 26 and 27), found by name at run time.
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -35,6 +35,10 @@ NS_ASSUME_NONNULL_BEGIN
 // XCUIApplication.state keeps reporting an app that exited as running until
 // a query touches the app; the pid lets the runner ask the system instead.
 + (nullable NSNumber *)processIdentifierOfApplication:(XCUIApplication *)application error:(NSError **)error;
+// The pids of the apps the accessibility system reports in front. XCTest's
+// state of an app it activated earlier keeps reporting it in front after
+// another app comes forward, until a query touches it.
++ (nullable NSArray<NSNumber *> *)activeProcessIdentifiersWithError:(NSError **)error;
 // Turns XCUIApplicationProcess's quiescence waits off or back on, for every
 // later action in the process. XCTest otherwise waits before and after every
 // action until the app is idle, animations included.
