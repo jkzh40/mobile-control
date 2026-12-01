@@ -168,13 +168,15 @@ attribute.
   the last uniquely identified element before it there. In a list, a row's
   text and icons keep their refs while rows above scroll away. A ref never
   names another element later in the session.
-- `tap`, `doubleTap`, `press` and `type` on a ref take a snapshot, about 0.05 s
-  on a simulator and 0.3 s on a device, and act at the centre of the element's
-  frame. That skips XCUITest's element query, which takes about a second. When
-  the snapshot does not show the element inside the app, they find it by its
-  type and identifier, or else its type and label, as other selectors do.
-  `exists` reads the snapshot. `wait`, `waitGone` and `swipe` find the element
-  by its identifier or label.
+- `tap`, `doubleTap`, `press` and `type` take a snapshot, about 0.05 s on a
+  simulator and 0.3 s on a device, find the element there by its ref or
+  selector, and act at the centre of its frame. That skips XCUITest's element
+  query, which takes about a second, and on iOS 27 misses some SwiftUI
+  buttons that the snapshot types as buttons. When the snapshot does not show
+  the element inside the app, they find it through the query, which waits
+  for it: a ref by its type and identifier, or else its type and label.
+  `exists` on a ref reads the snapshot. `wait`, `waitGone` and `swipe` find
+  the element through the query.
 - A selector built from a ref has the element's `index` among the elements it
   matches, in tree order, when the tree it came from holds more than one. A
   step on a ref reports that selector as `resolvedSelector`.

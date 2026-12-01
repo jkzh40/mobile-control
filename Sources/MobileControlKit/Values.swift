@@ -183,15 +183,30 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         guard let ref = node.ref,
             var selector = ElementSelector(findingAgain: node.type, identifier: node.identifier, label: node.label)
         else { return nil }
-        var matches: [String?] = []
-        func visit(_ element: ElementNode) {
-            if selector.matches(element) { matches.append(element.ref) }
-            element.children?.forEach(visit)
-        }
-        tree.children?.forEach(visit)
+        let matches = selector.matches(in: tree).map(\.ref)
         guard let index = matches.firstIndex(of: ref) else { return nil }
         if matches.count > 1 { selector.index = index }
         self = selector
+    }
+
+    /// The element of tree the selector names, as XCUITest's query would
+    /// find it: by ref, or the match at index, or the first, in tree order
+    /// below the root.
+    public func match(in tree: ElementNode) -> ElementNode? {
+        if let ref { return CompactTree.find(ref, in: tree) }
+        let matches = matches(in: tree)
+        let index = index ?? 0
+        return index < matches.count ? matches[index] : nil
+    }
+
+    private func matches(in tree: ElementNode) -> [ElementNode] {
+        var matches: [ElementNode] = []
+        func visit(_ element: ElementNode) {
+            if self.matches(element) { matches.append(element) }
+            element.children?.forEach(visit)
+        }
+        tree.children?.forEach(visit)
+        return matches
     }
 
     /// Whether XCUITest's query for the selector, other than its index,

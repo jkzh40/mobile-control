@@ -56,16 +56,16 @@ final class CommandExecutor {
         var result: StepResult
         var ran = false
         do {
-            // An action at a ref finds its element in a snapshot, which is
-            // also the baseline of its changes.
-            let refTree = step.command.actsAtRef ? try snapshot() : nil
-            if reportsChanges, refTree != nil {
+            // An action on an element finds it in a snapshot, which is also
+            // the baseline of its changes.
+            let elementTree = step.command.actsOnElement ? try snapshot() : nil
+            if reportsChanges, elementTree != nil {
                 baseline = lastEntries
             } else if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
                 _ = try snapshot()
                 baseline = lastEntries
             }
-            let output = try perform(step.command, refTree: refTree)
+            let output = try perform(step.command, elementTree: elementTree)
             ran = true
             let issues = issues.end()
             result = StepResult(
@@ -183,8 +183,8 @@ final class CommandExecutor {
 
     // MARK: - Commands
 
-    /// refTree is the snapshot an action at a ref finds its element in.
-    private func perform(_ command: Command, refTree: ElementNode?) throws -> Output? {
+    /// elementTree is the snapshot an action on an element finds it in.
+    private func perform(_ command: Command, elementTree: ElementNode?) throws -> Output? {
         switch command {
         case .launch(let launch):
             let app = use(launch.bundleIdentifier)
@@ -224,16 +224,17 @@ final class CommandExecutor {
             let element = ElementFinder(app: try current()).element(try located(ElementQuery(selector)).selector)
             return .element(ElementFinder.snapshot(of: element))
         case .tap(let query):
-            return try acting(on: query, in: refTree, at: { $0.tap() }, on: { $0.tap() })
+            return try acting(on: query, in: elementTree, at: { $0.tap() }, on: { $0.tap() })
         case .doubleTap(let query):
-            return try acting(on: query, in: refTree, at: { $0.doubleTap() }, on: { $0.doubleTap() })
+            return try acting(on: query, in: elementTree, at: { $0.doubleTap() }, on: { $0.doubleTap() })
         case .press(let query, let seconds):
             return try acting(
-                on: query, in: refTree, at: { $0.press(forDuration: seconds) }, on: { $0.press(forDuration: seconds) })
+                on: query, in: elementTree, at: { $0.press(forDuration: seconds) },
+                on: { $0.press(forDuration: seconds) })
         case .type(let query?, let text):
             let app = try current()
             return try acting(
-                on: query, in: refTree,
+                on: query, in: elementTree,
                 at: {
                     $0.tap()
                     app.typeText(text)
@@ -366,17 +367,19 @@ final class CommandExecutor {
         throw RunnerError("\(ref) (\(seen.type)) is not on the screen and has no identifier or label to find it by")
     }
 
-    /// Acts at the centre of a ref's element when tree, a fresh snapshot,
-    /// shows it inside the app, and otherwise on the element XCUITest finds,
-    /// which waits for it and scrolls to it.
+    /// Acts at the centre of the selector's element when tree, a fresh
+    /// snapshot, shows it inside the app, and otherwise on the element
+    /// XCUITest finds, which waits for it and scrolls to it. XCUITest's query
+    /// can miss an element the snapshot shows: on iOS 27 it types some
+    /// SwiftUI buttons as other.
     private func acting(
         on query: ElementQuery, in tree: ElementNode?, at coordinate: (XCUICoordinate) -> Void,
         on element: (XCUIElement) -> Void
     ) throws -> Output {
-        if let ref = query.selector.ref, let tree, let node = CompactTree.find(ref, in: tree),
+        if let tree, let node = query.selector.match(in: tree),
             let centre = try synthesizer().centre(of: node.frame, in: tree.frame)
         {
-            resolvedSelector = ElementSelector(findingAgain: node, in: tree)
+            if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
             coordinate(centre)
             return .element(ElementSnapshot(node))
         }
@@ -387,10 +390,9 @@ final class CommandExecutor {
 }
 
 extension Command {
-    var actsAtRef: Bool {
+    var actsOnElement: Bool {
         switch self {
-        case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _):
-            query.selector.ref != nil
+        case .tap, .doubleTap, .press, .type(_?, _): true
         default: false
         }
     }

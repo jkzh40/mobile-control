@@ -102,5 +102,12 @@ final class ElementRefsTests: XCTestCase {
         XCTAssertEqual(
             ElementSelector(findingAgain: more, in: tree), ElementSelector(type: .button, identifier: "more", index: 1),
             "an identifier query matches labels too")
+        for element in [third, delete, more] {
+            XCTAssertEqual(ElementSelector(findingAgain: element, in: tree)?.match(in: tree), element)
+        }
+        XCTAssertNil(ElementSelector(type: .button, label: "Edit", index: 3).match(in: tree))
+        XCTAssertEqual(
+            ElementSelector(label: "Edit").match(in: tree), tree.children![0].children![0],
+            "the root does not count, as XCUITest's descendants")
     }
 }
