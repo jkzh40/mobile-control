@@ -58,6 +58,11 @@ public enum MobileVisionElementKind: String, Codable, Sendable {
     case text
     case control
     case icon
+    case barcode
+    /// A region that stands out as an object, whatever it is.
+    case object
+    /// Where a reference image shows.
+    case reference
 }
 
 public struct MobileVisionElement: Codable, Equatable, Sendable {
@@ -69,6 +74,8 @@ public struct MobileVisionElement: Codable, Equatable, Sendable {
     public let center: MobileVisionPoint
     public let normalizedFrame: MobileVisionFrame
     public let sources: [String]
+    /// A barcode's kind, such as QR or EAN13.
+    public let symbology: String?
 
     public init(
         id: String,
@@ -77,7 +84,8 @@ public struct MobileVisionElement: Codable, Equatable, Sendable {
         confidence: Double,
         frame: MobileVisionFrame,
         normalizedFrame: MobileVisionFrame,
-        sources: [String]
+        sources: [String],
+        symbology: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -90,6 +98,7 @@ public struct MobileVisionElement: Codable, Equatable, Sendable {
         )
         self.normalizedFrame = normalizedFrame
         self.sources = sources
+        self.symbology = symbology
     }
 }
 
@@ -111,11 +120,15 @@ public struct MobileVisionSummary: Codable, Equatable, Sendable {
     public let textCount: Int
     public let controlCount: Int
     public let iconCount: Int
+    public let barcodeCount: Int
+    public let objectCount: Int
 
     public init(elements: [MobileVisionElement]) {
         textCount = elements.count { $0.kind == .text }
         controlCount = elements.count { $0.kind == .control }
         iconCount = elements.count { $0.kind == .icon }
+        barcodeCount = elements.count { $0.kind == .barcode }
+        objectCount = elements.count { $0.kind == .object }
     }
 }
 
@@ -136,22 +149,19 @@ public struct MobileVisionResult: Codable, Equatable, Sendable {
 public struct MobileVisionMatch: Codable, Equatable, Sendable {
     public let rank: Int
     public let score: Double
-    public let featureDistance: Double?
+    /// text or template.
     public let reason: String
     public let element: MobileVisionElement
+    /// A template match's evidence.
+    public let template: TemplateMatch?
 
-    public init(
-        rank: Int,
-        score: Double,
-        featureDistance: Double? = nil,
-        reason: String,
-        element: MobileVisionElement
-    ) {
+    public init(rank: Int, score: Double, reason: String, element: MobileVisionElement, template: TemplateMatch? = nil)
+    {
         self.rank = rank
         self.score = score
-        self.featureDistance = featureDistance
         self.reason = reason
         self.element = element
+        self.template = template
     }
 }
 

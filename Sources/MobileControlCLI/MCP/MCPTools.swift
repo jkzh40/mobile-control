@@ -158,13 +158,44 @@ final class MCPTools {
         tool(
             "see",
             """
-            Read the screen with Apple Vision: text and rectangular controls, with frames in screenshot pixels. Use \
-            it for text the tree lacks, such as in maps, documents or games.
+            Read the screen with Apple Vision: text and rectangular controls, with frames in screenshot pixels. Use it for text the tree lacks, such as in maps, documents or games.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "icons": boolean("Add icon candidates, which take seconds more."),
+                "objects": boolean("Add regions that stand out as objects, for screens without a tree."),
+                "barcodes": boolean("Add QR codes and barcodes, with their payloads as labels."),
+                "overlay": boolean("Also return the screenshot with a box over each element."),
             ], required: ["bundleIdentifier"], readOnly: true),
+        tool(
+            "find",
+            """
+            Find text, or a reference image anywhere on the screen at 0.75 to 1.5 times its size. Returns matches \
+            ranked by score, with frames in screenshot pixels: tap one with tapAt in pixels at its center.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "text": string("Text to find, matched loosely."),
+                "reference": string("The path of a reference image, such as an icon cropped from a screenshot."),
+                "region": .object([
+                    "type": .string("object"),
+                    "description": .string("Search only this region in points: {x, y, width, height}."),
+                ]),
+                "overlay": boolean("Also return the screenshot with a box over each match."),
+            ], required: ["bundleIdentifier"], readOnly: true),
+        tool(
+            "compare",
+            """
+            Compare a region of the screen with a reference image scaled to fill it. Returns score, the grey and \
+            edge correlations, colour difference and feature-print distance. Use it to check what a slot shows.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "reference": string("The path of the reference image."),
+                "region": .object([
+                    "type": .string("object"), "description": .string("The region in points: {x, y, width, height}."),
+                ]),
+            ], required: ["bundleIdentifier", "reference", "region"], readOnly: true),
         tool(
             "location",
             """
@@ -248,11 +279,37 @@ final class MCPTools {
                 let space = try arguments["space"]?.decode(CoordinateSpace.self) ?? .points
                 return try run(steps(arguments, .elementAt(point, space: space)), arguments)
             case "see":
-                let report = try reportOf(steps(arguments, .screenshot), arguments)
-                guard let screen = report.lastFile else { return try .json(report, isError: true) }
+                let (screen, _) = try screenshotFile(arguments)
                 let analyzer = MobileVisionAnalyzer(
-                    configuration: MobileVisionConfiguration(detectsIcons: arguments["icons"] == .bool(true)))
-                return try .json(try analyzer.analyze(imageAt: screen))
+                    configuration: MobileVisionConfiguration(
+                        detectsIcons: arguments["icons"] == .bool(true),
+                        detectsBarcodes: arguments["barcodes"] == .bool(true),
+                        detectsObjects: arguments["objects"] == .bool(true)))
+                let result = try analyzer.analyze(imageAt: screen)
+                return try withOverlay(.json(result), arguments, screen, VisionOverlay.boxes(result))
+            case "find":
+                let (screen, scale) = try screenshotFile(arguments)
+                let region = try arguments["region"]?.decode(Frame.self)
+                let result = try MobileVisionAnalyzer().find(
+                    query: arguments["text"]?.string,
+                    referenceImageAt: arguments["reference"]?.string.map { URL(fileURLWithPath: $0) },
+                    screenshotAt: screen,
+                    templates: TemplateMatchConfiguration(
+                        region: region.map {
+                            MobileVisionFrame(
+                                x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
+                        }))
+                return try withOverlay(.json(result), arguments, screen, VisionOverlay.boxes(result))
+            case "compare":
+                let (screen, scale) = try screenshotFile(arguments)
+                let region = try (arguments["region"] ?? .null).decode(Frame.self)
+                return try .json(
+                    try RegionComparator.compare(
+                        try ScreenImage.upright(at: URL(fileURLWithPath: try required(arguments, "reference"))),
+                        in: try ScreenImage.upright(at: screen),
+                        region: MobileVisionFrame(
+                            x: region.x * scale, y: region.y * scale, width: region.width * scale,
+                            height: region.height * scale)))
             case "location":
                 return try location(arguments)
             case "start_recording":
@@ -373,6 +430,26 @@ final class MCPTools {
         return .text(
             ([("wrote \(path): \(plan.commands.count) steps")] + skipped.map { "skipped \($0)" })
                 .joined(separator: "\n"))
+    }
+
+    /// A screenshot's file and its pixels per point.
+    private func screenshotFile(_ arguments: JSONValue) throws -> (URL, Double) {
+        let report = try reportOf(steps(arguments, .screenshot), arguments)
+        guard let screen = report.lastFile, case .artifact(let artifact)? = report.results.last?.output else {
+            throw MobileControlError.message("the screenshot failed: \(report.results.last?.error ?? "")")
+        }
+        return (screen, artifact.scale ?? 1)
+    }
+
+    /// result, with the screenshot and boxes after it as a JPEG when asked.
+    private func withOverlay(
+        _ result: ToolResult, _ arguments: JSONValue, _ screen: URL, _ boxes: [VisionOverlay.Box]
+    ) throws -> ToolResult {
+        guard arguments["overlay"] == .bool(true) else { return result }
+        var result = result
+        let png = try VisionOverlay.png(try ScreenImage.upright(at: screen), boxes: boxes)
+        result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
+        return result
     }
 
     // MARK: - Running

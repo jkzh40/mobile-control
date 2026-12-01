@@ -1,0 +1,349 @@
+import Accelerate
+import CoreGraphics
+import Foundation
+
+public struct TemplateMatchConfiguration: Sendable {
+    /// The reference's size on the screen, from this times its own size.
+    public var minimumScale: Double
+    public var maximumScale: Double
+    /// The lowest score a match returns, from 0 to 1.
+    public var minimumScore: Double
+    public var limit: Int
+    /// Searches only inside this region, in screenshot pixels.
+    public var region: MobileVisionFrame?
+
+    public init(
+        minimumScale: Double = 0.75, maximumScale: Double = 1.5, minimumScore: Double = 0.8, limit: Int = 10,
+        region: MobileVisionFrame? = nil
+    ) {
+        self.minimumScale = minimumScale
+        self.maximumScale = maximumScale
+        self.minimumScore = minimumScore
+        self.limit = limit
+        self.region = region
+    }
+}
+
+/// Where a reference image shows on the screen.
+public struct TemplateMatch: Codable, Equatable, Sendable {
+    /// In screenshot pixels.
+    public let frame: MobileVisionFrame
+    /// The mean of the absolute grey score and the edge score. Luminance alone
+    /// also matches a shape of the same brightness, such as a switch's knob
+    /// for a white icon; edges confirm the outline.
+    public let score: Double
+    /// Normalized cross-correlation of luminance. Negative when the screen
+    /// shows the reference with its light and dark swapped, as dark mode does.
+    public let grayScore: Double
+    /// Normalized cross-correlation of edge strength, which tint and dark mode
+    /// change less than luminance.
+    public let edgeScore: Double
+    /// The match's size over the reference's.
+    public let scale: Double
+}
+
+/// Finds a reference image on a screen, anywhere and at a range of sizes.
+///
+/// A coarse pass correlates the reference with a smaller copy of the screen
+/// at each scale, by FFT, over the reference's opaque pixels. The best places
+/// are then scored at full size, in luminance and in edges, in a few pixels
+/// around each. Overlapping matches keep the best.
+public struct TemplateMatcher: Sendable {
+    /// The reference's smaller side at the coarse pass's smallest scale.
+    /// Smaller loses the reference's detail.
+    static let coarseTemplateSide = 24.0
+    /// Each scale is this much larger than the last. Wider steps miss a match
+    /// between them at the coarse pass.
+    static let scaleStep = 1.08
+    /// A coarse score below this is not refined.
+    static let coarseThreshold: Float = 0.5
+    /// The most places refined per search.
+    static let refinements = 32
+    /// Matches that overlap more than this keep the better one.
+    static let overlapLimit = 0.3
+
+    public let configuration: TemplateMatchConfiguration
+
+    public init(configuration: TemplateMatchConfiguration = .init()) { self.configuration = configuration }
+
+    public func find(_ reference: CGImage, in screen: CGImage) throws -> [TemplateMatch] {
+        guard configuration.minimumScale > 0, configuration.maximumScale >= configuration.minimumScale else {
+            throw MobileVisionError.invalid("the scale range must be above 0 and run upward")
+        }
+        let referencePixels = Pixels(reference, width: reference.width, height: reference.height)
+        guard referencePixels.mask.sum >= 16 else {
+            throw MobileVisionError.invalid("the reference image has fewer than 16 opaque pixels")
+        }
+        let shortSide = Double(min(reference.width, reference.height))
+        let region = try searchRegion(screen)
+        guard
+            let cropped = screen.cropping(
+                to: CGRect(x: region.x, y: region.y, width: region.width, height: region.height))
+        else { throw MobileVisionError.invalid("the search region is outside the screen") }
+
+        var scales: [Double] = []
+        var scale = configuration.minimumScale
+        while scale <= configuration.maximumScale * 1.0001 {
+            if Double(reference.width) * scale <= region.width, Double(reference.height) * scale <= region.height {
+                scales.append(scale)
+            }
+            scale *= Self.scaleStep
+        }
+        guard !scales.isEmpty else { return [] }
+
+        let coarse = try coarseCandidates(
+            reference, in: cropped, scales: scales, shortSide: shortSide)
+        var matches: [TemplateMatch] = []
+        for candidate in coarse {
+            if let match = refine(candidate, reference: reference, screen: cropped),
+                match.score >= configuration.minimumScore
+            {
+                matches.append(
+                    TemplateMatch(
+                        frame: MobileVisionFrame(
+                            x: match.frame.x + region.x, y: match.frame.y + region.y, width: match.frame.width,
+                            height: match.frame.height),
+                        score: match.score, grayScore: match.grayScore, edgeScore: match.edgeScore,
+                        scale: match.scale))
+            }
+        }
+        var kept: [TemplateMatch] = []
+        for match in matches.sorted(by: { $0.score > $1.score })
+        where !kept.contains(where: { $0.frame.intersectionOverUnion(with: match.frame) > Self.overlapLimit }) {
+            kept.append(match)
+            if kept.count == configuration.limit { break }
+        }
+        return kept
+    }
+
+    private func searchRegion(_ screen: CGImage) throws -> MobileVisionFrame {
+        let bounds = MobileVisionFrame(x: 0, y: 0, width: Double(screen.width), height: Double(screen.height))
+        guard let region = configuration.region else { return bounds }
+        let x = max(0, region.x.rounded(.down))
+        let y = max(0, region.y.rounded(.down))
+        let clipped = MobileVisionFrame(
+            x: x, y: y, width: min(bounds.width, region.maxX.rounded(.up)) - x,
+            height: min(bounds.height, region.maxY.rounded(.up)) - y)
+        guard clipped.width >= 4, clipped.height >= 4 else {
+            throw MobileVisionError.invalid("the search region is outside the screen")
+        }
+        return clipped
+    }
+
+    struct Candidate {
+        let scale: Double
+        let x: Double
+        let y: Double
+        let score: Float
+        let step: Double
+    }
+
+    /// The screen is shrunk so the reference keeps its detail at the smallest
+    /// scale, then grown to fill the FFT's power-of-two size, which costs nothing more.
+    private func coarseCandidates(_ reference: CGImage, in screen: CGImage, scales: [Double], shortSide: Double)
+        throws -> [Candidate]
+    {
+        let wanted = min(1, Self.coarseTemplateSide / (shortSide * scales[0]))
+        let fftWidth = Correlator.powerOfTwo(Int((Double(screen.width) * wanted).rounded(.up)))
+        let fftHeight = Correlator.powerOfTwo(Int((Double(screen.height) * wanted).rounded(.up)))
+        let factor = min(1, Double(fftWidth) / Double(screen.width), Double(fftHeight) / Double(screen.height))
+        let width = max(1, Int(Double(screen.width) * factor))
+        let height = max(1, Int(Double(screen.height) * factor))
+        let image = Pixels(screen, width: width, height: height).luminance
+        let correlator = Correlator(width: width, height: height)
+        let imageSpectrum = correlator.spectrum(image)
+        let squaredSpectrum = correlator.spectrum(
+            Plane(width: width, height: height, values: vDSP.square(image.values)))
+
+        var candidates: [Candidate] = []
+        for scale in scales {
+            let templateWidth = Int((Double(reference.width) * scale * factor).rounded())
+            let templateHeight = Int((Double(reference.height) * scale * factor).rounded())
+            guard templateWidth >= 4, templateHeight >= 4, templateWidth <= width, templateHeight <= height else {
+                continue
+            }
+            let pixels = Pixels(reference, width: templateWidth, height: templateHeight)
+            let mask = pixels.mask
+            let template = pixels.luminance
+            let masked = Plane(
+                width: templateWidth, height: templateHeight, values: vDSP.multiply(template.values, mask.values))
+            let n = mask.sum
+            guard n >= 8 else { continue }
+            let sumT = masked.sum
+            let sumTT = vDSP.sum(vDSP.multiply(masked.values, template.values))
+            let maskSpectrum = correlator.spectrum(mask)
+            let sumI = correlator.correlate(imageSpectrum, maskSpectrum)
+            let sumII = correlator.correlate(squaredSpectrum, maskSpectrum)
+            let sumIT = correlator.correlate(imageSpectrum, correlator.spectrum(masked))
+            let columns = width - templateWidth + 1
+            let rows = height - templateHeight + 1
+            var map = [Float](repeating: 0, count: columns * rows)
+            for y in 0..<rows {
+                for x in 0..<columns {
+                    let index = y * correlator.paddedWidth + x
+                    map[y * columns + x] = abs(
+                        correlation(
+                            n: n, sumI: sumI[index], sumII: sumII[index], sumT: sumT, sumTT: sumTT,
+                            sumIT: sumIT[index]))
+                }
+            }
+            candidates += peaks(map, columns: columns, rows: rows).map {
+                Candidate(
+                    scale: scale, x: Double($0.x) / factor, y: Double($0.y) / factor, score: $0.score,
+                    step: 1 / factor)
+            }
+        }
+        return Array(candidates.sorted { $0.score > $1.score }.prefix(Self.refinements))
+    }
+
+    /// Local maxima at or above the coarse threshold, best first, a few per scale.
+    private func peaks(_ map: [Float], columns: Int, rows: Int) -> [(x: Int, y: Int, score: Float)] {
+        var found: [(x: Int, y: Int, score: Float)] = []
+        for y in 0..<rows {
+            for x in 0..<columns {
+                let score = map[y * columns + x]
+                guard score >= Self.coarseThreshold else { continue }
+                var isPeak = true
+                for dy in -1...1 {
+                    for dx in -1...1 where dx != 0 || dy != 0 {
+                        let nx = x + dx
+                        let ny = y + dy
+                        if nx >= 0, ny >= 0, nx < columns, ny < rows, map[ny * columns + nx] > score {
+                            isPeak = false
+                        }
+                    }
+                }
+                if isPeak { found.append((x, y, score)) }
+            }
+        }
+        return Array(found.sorted { $0.score > $1.score }.prefix(8))
+    }
+
+    /// The best full-size score within a coarse step of the candidate. Only
+    /// the window around it is drawn at full size.
+    private func refine(_ candidate: Candidate, reference: CGImage, screen: CGImage) -> TemplateMatch? {
+        let width = Int((Double(reference.width) * candidate.scale).rounded())
+        let height = Int((Double(reference.height) * candidate.scale).rounded())
+        guard width >= 4, height >= 4, width <= screen.width, height <= screen.height else { return nil }
+        let pixels = Pixels(reference, width: width, height: height)
+        let template = pixels.luminance
+        let mask = pixels.mask
+        let templateEdges = template.edges
+        let reach = Int(candidate.step.rounded(.up)) + 1
+        let left = max(0, Int(candidate.x.rounded()) - reach)
+        let top = max(0, Int(candidate.y.rounded()) - reach)
+        let right = min(screen.width - width, Int(candidate.x.rounded()) + reach)
+        let bottom = min(screen.height - height, Int(candidate.y.rounded()) + reach)
+        guard left <= right, top <= bottom else { return nil }
+        let windowWidth = right - left + width
+        let windowHeight = bottom - top + height
+        guard
+            let region = screen.cropping(
+                to: CGRect(x: left, y: top, width: windowWidth, height: windowHeight))
+        else { return nil }
+        let window = Pixels(region, width: windowWidth, height: windowHeight).luminance
+        let windowEdges = window.edges
+        var best: (x: Int, y: Int, gray: Float, edge: Float, score: Float)?
+        for y in 0...(bottom - top) {
+            for x in 0...(right - left) {
+                let gray = maskedCorrelation(window, at: (x, y), template: template, mask: mask)
+                let edge = maskedCorrelation(windowEdges, at: (x, y), template: templateEdges, mask: mask)
+                let score = (abs(gray) + edge) / 2
+                if score > best?.score ?? -1 { best = (x, y, gray, edge, score) }
+            }
+        }
+        guard let best, best.score > 0 else { return nil }
+        return TemplateMatch(
+            frame: MobileVisionFrame(
+                x: Double(left + best.x), y: Double(top + best.y), width: Double(width), height: Double(height)),
+            score: Double(best.score), grayScore: Double(best.gray), edgeScore: Double(best.edge),
+            scale: candidate.scale)
+    }
+
+}
+
+/// Cross-correlation by FFT, over an image padded to powers of two. A
+/// template's correlation is read only where the template lies inside the
+/// image, which the padding keeps free of wrap-around.
+final class Correlator {
+    struct Spectrum {
+        var real: [Float]
+        var imaginary: [Float]
+    }
+
+    let paddedWidth: Int
+    let paddedHeight: Int
+    private let log2Width: vDSP_Length
+    private let log2Height: vDSP_Length
+    private let setup: FFTSetup
+
+    static func powerOfTwo(_ value: Int) -> Int {
+        var size = 1
+        while size < value { size <<= 1 }
+        return size
+    }
+
+    init(width: Int, height: Int) {
+        paddedWidth = Self.powerOfTwo(width)
+        paddedHeight = Self.powerOfTwo(height)
+        log2Width = vDSP_Length(paddedWidth.trailingZeroBitCount)
+        log2Height = vDSP_Length(paddedHeight.trailingZeroBitCount)
+        setup = vDSP_create_fftsetup(max(log2Width, log2Height), FFTRadix(kFFTRadix2))!
+    }
+
+    deinit { vDSP_destroy_fftsetup(setup) }
+
+    func spectrum(_ plane: Plane) -> Spectrum {
+        var real = [Float](repeating: 0, count: paddedWidth * paddedHeight)
+        for y in 0..<plane.height {
+            let source = y * plane.width
+            real.replaceSubrange(
+                (y * paddedWidth)..<(y * paddedWidth + plane.width), with: plane.values[source..<(source + plane.width)]
+            )
+        }
+        var spectrum = Spectrum(real: real, imaginary: [Float](repeating: 0, count: real.count))
+        transform(&spectrum, FFTDirection(kFFTDirection_Forward))
+        return spectrum
+    }
+
+    /// The image's correlation with the kernel at each offset, row by row in
+    /// the padded width.
+    func correlate(_ image: Spectrum, _ kernel: Spectrum) -> [Float] {
+        let count = image.real.count
+        var product = Spectrum(
+            real: [Float](repeating: 0, count: count), imaginary: [Float](repeating: 0, count: count))
+        var imageCopy = image
+        var kernelCopy = kernel
+        imageCopy.real.withUnsafeMutableBufferPointer { imageReal in
+            imageCopy.imaginary.withUnsafeMutableBufferPointer { imageImaginary in
+                kernelCopy.real.withUnsafeMutableBufferPointer { kernelReal in
+                    kernelCopy.imaginary.withUnsafeMutableBufferPointer { kernelImaginary in
+                        product.real.withUnsafeMutableBufferPointer { productReal in
+                            product.imaginary.withUnsafeMutableBufferPointer { productImaginary in
+                                var a = DSPSplitComplex(
+                                    realp: kernelReal.baseAddress!, imagp: kernelImaginary.baseAddress!)
+                                var b = DSPSplitComplex(
+                                    realp: imageReal.baseAddress!, imagp: imageImaginary.baseAddress!)
+                                var c = DSPSplitComplex(
+                                    realp: productReal.baseAddress!, imagp: productImaginary.baseAddress!)
+                                // conj(kernel) times image.
+                                vDSP_zvmul(&a, 1, &b, 1, &c, 1, vDSP_Length(count), -1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        transform(&product, FFTDirection(kFFTDirection_Inverse))
+        return vDSP.multiply(1 / Float(count), product.real)
+    }
+
+    private func transform(_ spectrum: inout Spectrum, _ direction: FFTDirection) {
+        spectrum.real.withUnsafeMutableBufferPointer { real in
+            spectrum.imaginary.withUnsafeMutableBufferPointer { imaginary in
+                var split = DSPSplitComplex(realp: real.baseAddress!, imagp: imaginary.baseAddress!)
+                vDSP_fft2d_zip(setup, &split, 1, 0, log2Width, log2Height, direction)
+            }
+        }
+    }
+}

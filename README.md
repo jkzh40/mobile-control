@@ -91,8 +91,9 @@ mobile-control screenshot <bundle-id>
 mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--output DIR]
 mobile-control describe <bundle-id>
 mobile-control audit <bundle-id>
-mobile-control see <bundle-id> [--icons]            # Apple Vision: text and controls
-mobile-control find <bundle-id> --text Continue     # or --reference icon.png
+mobile-control see <bundle-id> [--icons] [--objects] [--barcodes] [--overlay see.png]
+mobile-control find <bundle-id> --text Continue     # or --reference icon.png [--region x y w h]
+mobile-control compare <bundle-id> --reference slot.png --region 20 30 64 64 [--minimum-score 0.8]
 mobile-control record start [--quality 0.6] [--fps 60] | stop   # the screen, on demand
 mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
 mobile-control journal [--export-plan plan.json]    # the session in short, or as a plan
@@ -114,7 +115,9 @@ mobile-control run plan.json
 - `orientation` runs in the runner, through XCTest, for devices and
   simulators. An app that supports one orientation on a device stays in it.
 - `see` reads text and rectangular controls in about 0.5 s. `--icons` adds
-  contour-based icon candidates, which take seconds more.
+  contour-based icon candidates, which take seconds more. `--objects` adds
+  regions that stand out as objects, and `--barcodes` QR codes and barcodes
+  with their payloads, 0.4 s more. See [Vision](#vision).
 - `frames` reports the stream's rate, gaps and frame sizes. `--output` writes
   each frame as a JPEG.
 
@@ -259,6 +262,30 @@ record for review.
   tap on an element with neither becomes a tap at its centre, and other steps
   on such an element are left out and listed.
 
+## Vision
+
+`see`, `find` and `compare` read a screenshot on the Mac. Their frames are in
+upright screenshot pixels: tap one with `tap-at x y --space pixels`.
+`--overlay` writes the screenshot with a box over each result, labelled with
+its id or rank.
+
+- `find --reference` finds an image anywhere on the screen, at 0.75 to 1.5
+  times its size (`--scale-min`, `--scale-max`), in about 0.5 s on an 11-inch
+  iPad Pro. A coarse pass correlates the reference with a smaller copy of the
+  screen at each scale, by FFT, over the reference's opaque pixels. The best
+  places are scored at full size within a few pixels. A match's `score` is
+  the mean of its grey correlation, absolute so that dark mode's swapped
+  light and dark still match, and its edge correlation, which confirms the
+  outline. Matches that overlap keep the best, and `--region` limits the
+  search.
+- `compare` scores a known region against a reference scaled to fill it:
+  `score`, the grey and edge correlations, the colour difference and Vision's
+  feature-print distance. It exits 1 below `--minimum-score`, as an
+  assertion for a screen without a tree.
+- A reference with transparent pixels counts only its opaque ones. Crop
+  references from an upright screenshot of the same device to match at
+  scale 1.
+
 ## Plans
 
 A plan is a JSON file of steps run in one session, stopping at the first that
@@ -352,7 +379,8 @@ What XCTest does with the timeline:
 `mobile-control mcp` serves the tools over the Model Context Protocol on
 standard input and output: `list_devices`, `list_apps`, `start_session`,
 `stop_session`, `run_steps`, `screenshot`, `tree`, `element_at`, `see`,
-`location`, `start_recording`, `stop_recording`, `clip_video` and `journal`.
+`find`, `compare`, `location`, `start_recording`, `stop_recording`,
+`clip_video` and `journal`.
 A tool that drives a device starts a session when the device has none, and
 the sessions the server started stop when its input closes.
 
@@ -395,7 +423,7 @@ step with an error naming what is missing.
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, element refs and the compact tree |
 | `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, frame streams, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
-| `Sources/MobileVision` | Upright screen images, screenshot OCR and element candidates with Apple Vision |
+| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |

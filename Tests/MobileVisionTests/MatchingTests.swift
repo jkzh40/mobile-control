@@ -1,0 +1,137 @@
+import CoreGraphics
+import CoreImage
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+
+@testable import MobileVision
+
+final class MatchingTests: XCTestCase {
+    /// A wrong correlation sign or offset puts the match elsewhere; a wrong
+    /// scale step misses the size.
+    func testAReferenceIsFoundAtItsPlaceAndSize() throws {
+        let reference = try icon(inverted: false)
+        let screen = try self.screen(placing: reference, at: CGPoint(x: 300, y: 180), scale: 1.25)
+
+        let matches = try TemplateMatcher().find(reference, in: screen)
+
+        let best = try XCTUnwrap(matches.first)
+        XCTAssertEqual(best.frame.x, 300, accuracy: 3)
+        XCTAssertEqual(best.frame.y, 180, accuracy: 3)
+        XCTAssertEqual(best.scale, 1.25, accuracy: 0.07)
+        XCTAssertGreaterThan(best.score, 0.8)
+        XCTAssertEqual(matches.count, 1, "the textured background must not match")
+    }
+
+    /// Dark mode swaps light and dark. Without the absolute grey score the
+    /// match would score below zero and be lost.
+    func testAReferenceWithLightAndDarkSwappedIsFound() throws {
+        let screen = try self.screen(placing: try icon(inverted: true), at: CGPoint(x: 120, y: 260), scale: 1)
+
+        let best = try XCTUnwrap(try TemplateMatcher().find(try icon(inverted: false), in: screen).first)
+
+        XCTAssertEqual(best.frame.x, 120, accuracy: 3)
+        XCTAssertLessThan(best.grayScore, 0)
+    }
+
+    func testARegionLimitsTheSearch() throws {
+        let reference = try icon(inverted: false)
+        let screen = try self.screen(placing: reference, at: CGPoint(x: 300, y: 180), scale: 1)
+
+        let outside = TemplateMatcher(
+            configuration: TemplateMatchConfiguration(region: MobileVisionFrame(x: 0, y: 0, width: 250, height: 400)))
+
+        XCTAssertEqual(try outside.find(reference, in: screen), [])
+    }
+
+    /// A comparison that scored the background instead of the reference's
+    /// opaque pixels would pass any region.
+    func testAComparisonTellsTheReferenceFromAnotherRegion() throws {
+        let reference = try icon(inverted: false)
+        let screen = try self.screen(placing: reference, at: CGPoint(x: 300, y: 180), scale: 1)
+        let size = Double(reference.width)
+
+        let same = try RegionComparator.compare(
+            reference, in: screen, region: MobileVisionFrame(x: 300, y: 180, width: size, height: size))
+        let other = try RegionComparator.compare(
+            reference, in: screen, region: MobileVisionFrame(x: 40, y: 40, width: size, height: size))
+
+        XCTAssertGreaterThan(same.score, 0.9)
+        XCTAssertLessThan(other.score, 0.5)
+        XCTAssertLessThan(same.colorDifference, other.colorDifference)
+    }
+
+    func testAQRCodeReadsAsABarcodeWithItsPayload() throws {
+        let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
+        filter.setValue(Data("mobile-control".utf8), forKey: "inputMessage")
+        let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+        let image = try XCTUnwrap(CIContext().createCGImage(code.padded(), from: code.padded().extent))
+        let url = FileManager.default.temporaryDirectory.appending(path: "mobile-vision-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try write(image, to: url)
+
+        let result = try MobileVisionAnalyzer(
+            configuration: MobileVisionConfiguration(detectsControls: false, detectsIcons: false, detectsBarcodes: true)
+        ).analyze(imageAt: url)
+
+        let barcode = try XCTUnwrap(result.elements.first { $0.kind == .barcode })
+        XCTAssertEqual(barcode.label, "mobile-control")
+        XCTAssertEqual(barcode.symbology, "QR")
+    }
+
+    // MARK: - Images
+
+    /// A 48-point asymmetric glyph on transparency: a bar, a dot and a ring.
+    private func icon(inverted: Bool) throws -> CGImage {
+        let context = try bitmap(width: 48, height: 48, alpha: true)
+        let ink = inverted ? CGColor(gray: 0.9, alpha: 1) : CGColor(gray: 0.1, alpha: 1)
+        let paper = inverted ? CGColor(gray: 0.1, alpha: 1) : CGColor(gray: 0.9, alpha: 1)
+        context.setFillColor(paper)
+        context.fillEllipse(in: CGRect(x: 0, y: 0, width: 48, height: 48))
+        context.setFillColor(ink)
+        context.fill(CGRect(x: 8, y: 8, width: 8, height: 32))
+        context.fillEllipse(in: CGRect(x: 26, y: 28, width: 12, height: 12))
+        context.setStrokeColor(ink)
+        context.setLineWidth(4)
+        context.strokeEllipse(in: CGRect(x: 22, y: 6, width: 18, height: 18))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    /// A 640 by 480 screen of mid-grey stripes with reference drawn at origin,
+    /// in top-left pixels.
+    private func screen(placing reference: CGImage, at origin: CGPoint, scale: Double) throws -> CGImage {
+        let context = try bitmap(width: 640, height: 480, alpha: false)
+        for stripe in 0..<64 {
+            context.setFillColor(gray: stripe % 2 == 0 ? 0.45 : 0.55, alpha: 1)
+            context.fill(CGRect(x: stripe * 10, y: 0, width: 10, height: 480))
+        }
+        let size = CGSize(width: Double(reference.width) * scale, height: Double(reference.height) * scale)
+        context.draw(
+            reference, in: CGRect(x: origin.x, y: 480 - origin.y - size.height, width: size.width, height: size.height))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func bitmap(width: Int, height: Int, alpha: Bool) throws -> CGContext {
+        try XCTUnwrap(
+            CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: (alpha ? CGImageAlphaInfo.premultipliedLast : CGImageAlphaInfo.noneSkipLast).rawValue))
+    }
+
+    private func write(_ image: CGImage, to url: URL) throws {
+        let destination = try XCTUnwrap(
+            CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+    }
+}
+
+extension CIImage {
+    /// The image on a white margin, which QR readers need.
+    fileprivate func padded() -> CIImage {
+        let margin = extent.insetBy(dx: -48, dy: -48)
+        return composited(over: CIImage(color: .white).cropped(to: margin))
+    }
+}

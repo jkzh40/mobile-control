@@ -15,6 +15,11 @@ public struct MobileVisionConfiguration: Sendable {
     public var minimumTextHeight: Float
     public var detectsControls: Bool
     public var detectsIcons: Bool
+    /// QR codes and barcodes, with their payloads as labels. About 0.4 s on
+    /// an 11-inch iPad Pro's screen.
+    public var detectsBarcodes: Bool
+    /// Regions that stand out as objects, from Vision's objectness saliency.
+    public var detectsObjects: Bool
     public var maximumElements: Int
 
     public init(
@@ -24,6 +29,8 @@ public struct MobileVisionConfiguration: Sendable {
         minimumTextHeight: Float = 0.006,
         detectsControls: Bool = true,
         detectsIcons: Bool = true,
+        detectsBarcodes: Bool = false,
+        detectsObjects: Bool = false,
         maximumElements: Int = 300
     ) {
         self.recognitionLevel = recognitionLevel
@@ -32,6 +39,8 @@ public struct MobileVisionConfiguration: Sendable {
         self.minimumTextHeight = minimumTextHeight
         self.detectsControls = detectsControls
         self.detectsIcons = detectsIcons
+        self.detectsBarcodes = detectsBarcodes
+        self.detectsObjects = detectsObjects
         self.maximumElements = maximumElements
     }
 }
@@ -39,6 +48,7 @@ public struct MobileVisionConfiguration: Sendable {
 public enum MobileVisionError: LocalizedError {
     case cannotReadImage(String)
     case noFeaturePrint(String)
+    case invalid(String)
 
     public var errorDescription: String? {
         switch self {
@@ -46,6 +56,8 @@ public enum MobileVisionError: LocalizedError {
             "cannot read image at \(path)"
         case .noFeaturePrint(let path):
             "could not generate an image feature print for \(path)"
+        case .invalid(let message):
+            message
         }
     }
 }
@@ -93,6 +105,11 @@ public struct MobileVisionAnalyzer {
             requests.append(contentsOf: [darkContourRequest, lightContourRequest])
         }
 
+        let barcodeRequest = VNDetectBarcodesRequest()
+        if configuration.detectsBarcodes { requests.append(barcodeRequest) }
+        let objectRequest = VNGenerateObjectnessBasedSaliencyImageRequest()
+        if configuration.detectsObjects { requests.append(objectRequest) }
+
         try VNImageRequestHandler(cgImage: image).perform(requests)
 
         let rawText = (textRequest.results ?? []).compactMap { observation -> RawElement? in
@@ -137,6 +154,25 @@ public struct MobileVisionAnalyzer {
             )
         }
 
+        if configuration.detectsBarcodes {
+            rawElements += (barcodeRequest.results ?? []).compactMap { observation in
+                guard let payload = observation.payloadStringValue else { return nil }
+                return RawElement(
+                    kind: .barcode, label: payload, confidence: Double(observation.confidence),
+                    frame: pixelFrame(from: observation.boundingBox, imageWidth: imageWidth, imageHeight: imageHeight),
+                    sources: ["visionBarcode"],
+                    symbology: observation.symbology.rawValue.replacingOccurrences(of: "VNBarcodeSymbology", with: ""))
+            }
+        }
+        if configuration.detectsObjects {
+            rawElements += (objectRequest.results?.first?.salientObjects ?? []).map { observation in
+                RawElement(
+                    kind: .object, label: nil, confidence: Double(observation.confidence),
+                    frame: pixelFrame(from: observation.boundingBox, imageWidth: imageWidth, imageHeight: imageHeight),
+                    sources: ["visionObjectness"])
+            }
+        }
+
         let elements = finalize(
             rawElements,
             imageWidth: imageWidth,
@@ -148,87 +184,58 @@ public struct MobileVisionAnalyzer {
         )
     }
 
+    /// Text by fuzzy match to the analysis's labels, and a reference image by
+    /// template matching anywhere on the screenshot. Both rank together. A
+    /// search without a query needs no analysis.
     public func find(
         query: String? = nil,
         referenceImageAt referenceURL: URL? = nil,
-        in result: MobileVisionResult,
+        in analysis: MobileVisionResult? = nil,
         screenshotAt screenshotURL: URL,
         minimumTextScore: Double = 0.45,
+        templates: TemplateMatchConfiguration = .init(),
         limit: Int = 10
     ) throws -> MobileVisionFindResult {
-        var candidates: [String: ScoredCandidate] = [:]
-
-        if let query, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        var candidates: [MobileVisionMatch] = []
+        let hasQuery = query.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        let result = try analysis ?? (hasQuery ? analyze(imageAt: screenshotURL) : nil)
+        var image = result?.image
+        if let query, hasQuery, let result {
             for element in result.elements {
                 guard let label = element.label else { continue }
                 let score = MobileVisionTextMatcher.score(query: query, candidate: label)
                 guard score >= minimumTextScore else { continue }
-                candidates[element.id] = ScoredCandidate(
-                    score: score,
-                    featureDistance: nil,
-                    reason: "text",
-                    element: element
-                )
+                candidates.append(MobileVisionMatch(rank: 0, score: score, reason: "text", element: element))
             }
         }
 
         if let referenceURL {
             let screenshot = try loadImage(at: screenshotURL)
             let reference = try loadImage(at: referenceURL)
-            let referencePrint = try featurePrint(for: reference, path: referenceURL.path)
-            var imageCandidates = result.elements.filter {
-                $0.kind == .icon || $0.kind == .control
-            }
-            if imageCandidates.isEmpty {
-                imageCandidates = result.elements
-            }
-
-            for element in imageCandidates {
-                guard let crop = crop(screenshot, to: element.frame) else { continue }
-                let print = try featurePrint(for: crop, path: screenshotURL.path)
-                var distance: Float = 0
-                try print.computeDistance(&distance, to: referencePrint)
-                let score = 1 / (1 + Double(distance))
-                if let current = candidates[element.id] {
-                    candidates[element.id] = ScoredCandidate(
-                        score: max(current.score, score),
-                        featureDistance: Double(distance),
-                        reason: current.reason + "+featurePrint",
-                        element: element
-                    )
-                } else {
-                    candidates[element.id] = ScoredCandidate(
-                        score: score,
-                        featureDistance: Double(distance),
-                        reason: "featurePrint",
-                        element: element
-                    )
-                }
+            let size = MobileVisionImage(path: screenshotURL.path, width: screenshot.width, height: screenshot.height)
+            image = image ?? size
+            let matches = try TemplateMatcher(configuration: templates).find(reference, in: screenshot)
+            for (index, match) in matches.enumerated() {
+                let element = MobileVisionElement(
+                    id: "reference-\(index + 1)", kind: .reference, label: nil, confidence: match.score,
+                    frame: match.frame,
+                    normalizedFrame: match.frame.normalized(imageWidth: size.width, imageHeight: size.height),
+                    sources: ["template"])
+                candidates.append(
+                    MobileVisionMatch(
+                        rank: 0, score: match.score, reason: "template", element: element, template: match))
             }
         }
 
-        let matches = candidates.values
-            .sorted {
-                if $0.score == $1.score {
-                    return ($0.featureDistance ?? .greatestFiniteMagnitude)
-                        < ($1.featureDistance ?? .greatestFiniteMagnitude)
-                }
-                return $0.score > $1.score
-            }
-            .prefix(max(0, limit))
-            .enumerated()
-            .map { index, candidate in
-                MobileVisionMatch(
-                    rank: index + 1,
-                    score: candidate.score,
-                    featureDistance: candidate.featureDistance,
-                    reason: candidate.reason,
-                    element: candidate.element
-                )
-            }
-
+        let matches = candidates.sorted { $0.score > $1.score }.prefix(max(0, limit)).enumerated().map {
+            index, match in
+            MobileVisionMatch(
+                rank: index + 1, score: match.score, reason: match.reason, element: match.element,
+                template: match.template)
+        }
+        guard let image else { throw MobileVisionError.invalid("find needs a query or a reference image") }
         return MobileVisionFindResult(
-            image: result.image,
+            image: image,
             query: query,
             referenceImage: referenceURL?.path,
             matches: matches
@@ -379,7 +386,8 @@ public struct MobileVisionAnalyzer {
                     imageWidth: imageWidth,
                     imageHeight: imageHeight
                 ),
-                sources: raw.sources
+                sources: raw.sources,
+                symbology: raw.symbology
             )
         }
     }
@@ -399,33 +407,6 @@ public struct MobileVisionAnalyzer {
 
     private func loadImage(at url: URL) throws -> CGImage { try ScreenImage.upright(at: url) }
 
-    private func crop(_ image: CGImage, to frame: MobileVisionFrame) -> CGImage? {
-        let padding = 2.0
-        let crop = CGRect(
-            x: max(0, frame.x - padding),
-            y: max(0, frame.y - padding),
-            width: min(Double(image.width) - max(0, frame.x - padding), frame.width + padding * 2),
-            height: min(
-                Double(image.height) - max(0, frame.y - padding),
-                frame.height + padding * 2
-            )
-        ).integral
-        guard crop.width >= 4, crop.height >= 4 else { return nil }
-        return image.cropping(to: crop)
-    }
-
-    private func featurePrint(
-        for image: CGImage,
-        path: String
-    ) throws -> VNFeaturePrintObservation {
-        let request = VNGenerateImageFeaturePrintRequest()
-        request.imageCropAndScaleOption = .scaleFit
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        guard let result = request.results?.first as? VNFeaturePrintObservation else {
-            throw MobileVisionError.noFeaturePrint(path)
-        }
-        return result
-    }
 }
 
 private struct RawElement {
@@ -434,11 +415,5 @@ private struct RawElement {
     let confidence: Double
     let frame: MobileVisionFrame
     let sources: [String]
-}
-
-private struct ScoredCandidate {
-    let score: Double
-    let featureDistance: Double?
-    let reason: String
-    let element: MobileVisionElement
+    var symbology: String? = nil
 }
