@@ -84,13 +84,6 @@ enum CrashReports {
     }
 
     private static func deviceReports(since: Date, device: String) throws -> [Candidate] {
-        let list = FileManager.default.temporaryDirectory.appending(path: "mobile-control-crashes-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: list) }
-        try ProcessRunner.run(
-            [
-                "xcrun", "devicectl", "device", "info", "files", "--device", device, "--domain-type",
-                "systemCrashLogs", "--json-output", list.path, "--quiet",
-            ], capture: true)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
@@ -99,12 +92,9 @@ enum CrashReports {
             }
             return date
         }
-        let files: [FileList.File]
-        do {
-            files = try decoder.decode(FileList.self, from: Data(contentsOf: list)).result.files
-        } catch {
-            throw MobileControlError.message("devicectl returned an invalid crash log list: \(error)")
-        }
+        let files = try Devicectl.json(
+            ["device", "info", "files", "--device", device, "--domain-type", "systemCrashLogs"]
+        ) { try decoder.decode(FileList.self, from: $0).result.files }
         return files.filter { $0.relativePath.hasSuffix(".ips") && ($0.metadata?.lastModDate ?? .distantPast) >= since }
             .map { file in
                 let name = URL(fileURLWithPath: file.relativePath).lastPathComponent

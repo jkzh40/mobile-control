@@ -47,6 +47,22 @@ final class DiscoveryTests: XCTestCase {
             ])
     }
 
+    /// A devicectl response that does not decode names the subcommand, as a
+    /// bare DecodingError would not.
+    func testInvalidDevicectlOutputNamesTheSubcommand() throws {
+        let output = FileManager.default.temporaryDirectory.appending(path: "devicectl-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try Data("{}".utf8).write(to: output)
+        let arguments = ["device", "info", "apps", "--device", "PAD-1", "--include-all-apps"]
+
+        for file in [output, output.appending(path: "missing")] {
+            XCTAssertThrowsError(try Devicectl.read(file, from: arguments, decode: InstalledApps.decodeDeviceApps)) {
+                XCTAssertTrue(
+                    "\($0)".hasPrefix("devicectl device info apps returned invalid JSON: "), "\($0)")
+            }
+        }
+    }
+
     func testResolvesExactAndUnambiguousDeviceMatches() throws {
         let devices = [
             DiscoveredDevice(

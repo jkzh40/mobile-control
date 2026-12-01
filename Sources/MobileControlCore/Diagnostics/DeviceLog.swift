@@ -130,21 +130,17 @@ enum DeviceLog {
 
     /// The app's executable, by the name of its bundle on the device.
     private static func executableName(_ bundleIdentifier: String, device: String) throws -> String {
-        let output = FileManager.default.temporaryDirectory.appending(path: "mobile-control-app-\(UUID()).json")
-        defer { try? FileManager.default.removeItem(at: output) }
-        try ProcessRunner.run(
-            [
-                "xcrun", "devicectl", "device", "info", "apps", "--device", device, "--bundle-id", bundleIdentifier,
-                "--include-all-apps",
-                "--json-output", output.path, "--quiet",
-            ], capture: true)
         struct Apps: Decodable {
             struct Result: Decodable { let apps: [App] }
             struct App: Decodable { let url: String? }
             let result: Result
         }
-        guard let url = try JSONDecoder().decode(Apps.self, from: Data(contentsOf: output)).result.apps.first?.url
-        else { throw MobileControlError.message("\(bundleIdentifier) is not installed on the device") }
+        let apps = try Devicectl.json(
+            ["device", "info", "apps", "--device", device, "--bundle-id", bundleIdentifier, "--include-all-apps"]
+        ) { try JSONDecoder().decode(Apps.self, from: $0).result.apps }
+        guard let url = apps.first?.url else {
+            throw MobileControlError.message("\(bundleIdentifier) is not installed on the device")
+        }
         return URL(string: url)?.deletingPathExtension().lastPathComponent
             ?? URL(fileURLWithPath: url).deletingPathExtension().lastPathComponent
     }

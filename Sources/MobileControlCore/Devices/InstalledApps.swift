@@ -36,36 +36,17 @@ public enum InstalledApps {
             throw MobileControlError.message(
                 "simctl appinfo failed (\(result.status)): \(result.standardError.prefix(300))")
         }
-        let directory = FileManager.default.temporaryDirectory.appending(
-            path: "mobile-control-app-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let output = directory.appending(path: "apps.json")
-        try ProcessRunner.run(
+        return try !Devicectl.json(
             [
-                "xcrun", "devicectl", "device", "info", "apps", "--device", device.identifier,
-                "--bundle-id", bundleIdentifier, "--include-all-apps", "--json-output", output.path, "--quiet",
-            ], capture: true)
-        return try !decodeDeviceApps(Data(contentsOf: output)).isEmpty
+                "device", "info", "apps", "--device", device.identifier, "--bundle-id", bundleIdentifier,
+                "--include-all-apps",
+            ], decode: decodeDeviceApps
+        ).isEmpty
     }
 
     private static func listDeviceApps(on device: String) throws -> [InstalledApp] {
-        let directory = FileManager.default.temporaryDirectory.appending(
-            path: "mobile-control-apps-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let output = directory.appending(path: "apps.json")
-        try ProcessRunner.run([
-            "xcrun", "devicectl", "device", "info", "apps", "--device", device, "--include-all-apps",
-            "--json-output", output.path, "--quiet",
-        ])
-
-        do {
-            return try decodeDeviceApps(Data(contentsOf: output))
-        } catch {
-            throw MobileControlError.message("devicectl returned invalid app data: \(error)")
-        }
+        try Devicectl.json(
+            ["device", "info", "apps", "--device", device, "--include-all-apps"], decode: decodeDeviceApps)
     }
 
     private static func listSimulatorApps(on device: String, initialState: String) throws -> [InstalledApp] {

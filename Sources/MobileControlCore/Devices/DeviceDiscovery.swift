@@ -17,17 +17,12 @@ public enum DeviceDiscovery {
     /// Physical devices from devicectl and simulators from simctl. Both answer
     /// in a fraction of a second, where `xcdevice list` takes about five.
     public static func list() throws -> [DiscoveredDevice] {
-        let file = FileManager.default.temporaryDirectory.appending(
-            path: "mobile-control-devices-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try ProcessRunner.run(
-            ["xcrun", "devicectl", "list", "devices", "--json-output", file.path, "--quiet"], capture: true)
+        let physical = try Devicectl.json(["list", "devices"], decode: decodePhysical)
         let simulators = try ProcessRunner.run(["xcrun", "simctl", "list", "devices", "--json"], capture: true)
         do {
-            return sorted(
-                try decodePhysical(Data(contentsOf: file)) + decodeSimulators(Data(simulators.standardOutput.utf8)))
+            return sorted(physical + (try decodeSimulators(Data(simulators.standardOutput.utf8))))
         } catch {
-            throw MobileControlError.message("devicectl or simctl returned invalid device data: \(error)")
+            throw MobileControlError.message("simctl returned invalid device data: \(error)")
         }
     }
 
@@ -194,20 +189,8 @@ public enum DeviceActivation {
     }
 
     private static func physicalLockState(_ identifier: String) throws -> LockStateResponse.Result {
-        let directory = FileManager.default.temporaryDirectory.appending(
-            path: "mobile-control-lock-state-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-
-        let output = directory.appending(path: "lock-state.json")
-        try ProcessRunner.run([
-            "xcrun", "devicectl", "device", "info", "lockState", "--device", identifier,
-            "--json-output", output.path, "--quiet",
-        ])
-        do {
-            return try JSONDecoder().decode(LockStateResponse.self, from: Data(contentsOf: output)).result
-        } catch {
-            throw MobileControlError.message("devicectl returned invalid lock-state data: \(error)")
+        try Devicectl.json(["device", "info", "lockState", "--device", identifier]) {
+            try JSONDecoder().decode(LockStateResponse.self, from: $0).result
         }
     }
 }
