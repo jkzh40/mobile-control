@@ -136,11 +136,18 @@ extension Plan {
     /// Steps with each runPlan replaced by the called plan's start step and
     /// commands, its idle waits left to the caller. Each called step's id
     /// gets the call's id and a slash before it, and its variables take the
-    /// call's values, which may name the caller's variables. chain lists the
-    /// plan files that led here.
+    /// call's values, which may name the caller's variables. A call that
+    /// leaves another app current ends with a target of the caller's app,
+    /// id `<call id>/return`. chain lists the plan files that led here.
     private static func expanding(_ steps: [Step], calledFrom chain: [String]) throws -> [Step] {
-        try steps.flatMap { step -> [Step] in
-            guard case .runPlan(let call) = step.command else { return [step] }
+        var app: String?
+        var expanded: [Step] = []
+        for step in steps {
+            guard case .runPlan(let call) = step.command else {
+                app = step.command.bundleIdentifier ?? app
+                expanded.append(step)
+                continue
+            }
             let file = URL(fileURLWithPath: call.path).standardizedFileURL
             if chain.contains(file.path) {
                 throw MobileControlError.message(
@@ -155,12 +162,17 @@ extension Plan {
             var start = plan.startStep
             start.isPrologue = false
             let prefix = step.id ?? step.command.action
-            return try expanding([start] + plan.commandSteps, calledFrom: chain + [file.path]).map { called in
+            let called = try expanding([start] + plan.commandSteps, calledFrom: chain + [file.path]).map { called in
                 var filled = try PlanVariables.fill(called, from: call.variables)
                 filled.id = "\(prefix)/\(called.id ?? called.command.action)"
                 return filled
             }
+            expanded += called
+            if let app, called.last(where: { $0.command.bundleIdentifier != nil })?.command.bundleIdentifier != app {
+                expanded.append(Step(id: "\(prefix)/return", .target(bundleIdentifier: app)))
+            }
         }
+        return expanded
     }
 
     /// directory is the plan file's, or the current one for standard input.

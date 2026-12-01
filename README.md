@@ -663,8 +663,13 @@ session, so that a flow such as a login lives in one file:
 - The called plan's `initialState` plays as its first step, then its
   commands. The caller's idle waits hold: the called plan's `waitsForIdle`
   does not apply. Its `reportsChanges` and `failureContext` apply to its
-  steps. A called plan on another app leaves the caller's later steps on
-  that app, as a `launch` step does.
+  steps.
+- A call that leaves another app current, such as a sign-in in Safari,
+  ends with a `target` of the caller's app, with the id `<call id>/return`.
+  The caller's later steps act on its own app, and the other app stays in
+  front. Bring the caller's app forward with an `activate` before a step
+  that reads its tree: on an iPad, iPadOS 27.2.1, a `tree` of an app in the
+  background did not answer within 60 s.
 - Each called step's id gets the call's id and a slash before it, such as
   `login/submit`. Its files are named by that id, the slash a dash:
   `NN-login-submit.png`.

@@ -145,6 +145,29 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(planned.variables, ["USER": "ada", "PASSWORD": "pw"])
     }
 
+    /// Fails if a call to a plan on another app leaves the caller's later
+    /// steps on that app.
+    func testACallToAPlanOnAnotherAppEndsWithATargetOfTheCallersApp() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write(
+            #"{"version": 9, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
+            to: root.appending(path: "other.json"))
+        let main = root.appending(path: "main.json")
+        try write(
+            #"""
+            {"version": 9, "bundleIdentifier": "a", "commands": [
+              {"id": "sign-in", "action": "runPlan", "path": "other.json"},
+              {"id": "done", "action": "tap", "selector": {"label": "Done"}}]}
+            """#, to: main)
+
+        let steps = try Plan.read(main).run(variables: [:], file: main).steps
+
+        XCTAssertEqual(
+            steps.map(\.id), ["activate", "idle-waits", "sign-in/activate", "sign-in/allow", "sign-in/return", "done"])
+        XCTAssertEqual(steps[4].command, .target(bundleIdentifier: "a"))
+    }
+
     func testAPlanThatRunsItselfFailsBeforeItRuns() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
