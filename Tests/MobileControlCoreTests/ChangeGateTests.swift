@@ -108,4 +108,21 @@ final class ChangeGateTests: XCTestCase {
         XCTAssertEqual(decision?.sequence, 2)
         XCTAssertEqual(decision?.change?.turned, true)
     }
+
+    /// Fails if the gate stops telling frames that match the last scene from
+    /// frames that change it, which a watch's totals report.
+    func testTheGateCountsUnchangedFramesAndDecisions() {
+        var gate = ChangeGate()
+        _ = gate.frame(screen(10), sequence: 1, at: 0)
+        _ = gate.tick(at: 0.5)
+        _ = gate.frame(screen(10), sequence: 2, at: 1)
+        _ = gate.frame(screen(11), sequence: 3, at: 1.1)
+        _ = gate.tick(at: 2)
+        _ = gate.frame(screen(90), sequence: 4, at: 3)
+        _ = gate.frame(screen(90), sequence: 5, at: 3.1)
+        _ = gate.tick(at: 4)
+
+        XCTAssertEqual(gate.unchanged, 2)
+        XCTAssertEqual(gate.decisions, 2)
+    }
 }

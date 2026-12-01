@@ -263,6 +263,8 @@ struct WatchCommand: ParsableCommand {
                 }
             }
             watcher.run(until: done, timeout: seconds)
+            FileHandle.standardOutput.write(
+                try JSONEncoder.compact.encode(["totals": watcher.totals]) + Data("\n".utf8))
             if let failure = watcher.failure { throw MobileControlError.message(failure) }
         }
     }

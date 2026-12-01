@@ -223,6 +223,8 @@ public struct ScreenScene: Codable, Equatable, Sendable {
     public let file: String
     public let analysis: MobileVisionResult?
     public let provenance: Provenance
+    /// The frames of the whole watch, on the scene that ended a wait.
+    public var totals: WatchTotals?
 
     public init(
         sequence: Int, orientation: ScreenOrientation, file: String, analysis: MobileVisionResult?,
@@ -233,5 +235,32 @@ public struct ScreenScene: Codable, Equatable, Sendable {
         self.file = file
         self.analysis = analysis
         self.provenance = provenance
+    }
+}
+
+/// What a watch of the screen saw as a whole. The runner sends no frame for an
+/// identical capture, so a still screen leaves received at 0.
+public struct WatchTotals: Codable, Equatable, Sendable, CustomStringConvertible {
+    /// Frames the stream delivered.
+    public var received: Int
+    /// Frames a newer one replaced before the gate looked, during an analysis.
+    public var superseded: Int
+    /// Frames the gate found no different from the last scene, so they
+    /// started none.
+    public var unchanged: Int
+    public var scenes: Int
+    public var seconds: Double
+
+    public init(received: Int, superseded: Int, unchanged: Int, scenes: Int, seconds: Double) {
+        self.received = received
+        self.superseded = superseded
+        self.unchanged = unchanged
+        self.scenes = scenes
+        self.seconds = seconds
+    }
+
+    public var description: String {
+        "\(received) frames received, \(superseded) superseded, \(unchanged) unchanged, \(scenes) scenes in "
+            + String(format: "%.1f s", seconds)
     }
 }

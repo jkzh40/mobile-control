@@ -24,6 +24,9 @@ public final class ScreenWatcher: @unchecked Sendable {
     private let finished = DispatchSemaphore(value: 0)
     private var gate: ChangeGate
     private var workerFailure: String?
+    private var received = 0
+    private var superseded = 0
+    private let started = ProcessInfo.processInfo.systemUptime
 
     /// Starts watching. onScene runs on the watcher's thread; the watcher
     /// takes no frame while it runs. An error it throws ends the watch.
@@ -39,6 +42,8 @@ public final class ScreenWatcher: @unchecked Sendable {
         stream = try FrameStream(session: session, request: request) { [weak self] frame in
             guard let self else { return }
             condition.withLock {
+                received += 1
+                if pending != nil { superseded += 1 }
                 pending = frame
                 condition.signal()
             }
@@ -70,6 +75,15 @@ public final class ScreenWatcher: @unchecked Sendable {
             condition.signal()
         }
         finished.wait()
+    }
+
+    /// The watch's frames so far. Read it after run, once the gate is idle.
+    public var totals: WatchTotals {
+        condition.withLock {
+            WatchTotals(
+                received: received, superseded: superseded, unchanged: gate.unchanged, scenes: gate.decisions,
+                seconds: ProcessInfo.processInfo.systemUptime - started)
+        }
     }
 
     private func work() {
@@ -203,8 +217,12 @@ extension ScreenWatcher {
             done.signal()
         }
         watcher.run(until: done, timeout: timeout)
-        if let scene = found.get() { return scene }
-        if let failure = watcher.failure { throw MobileControlError.message(failure) }
-        throw MobileControlError.message("the screen did not \(expectation.failure) within \(timeout) s")
+        let totals = watcher.totals
+        if var scene = found.get() {
+            scene.totals = totals
+            return scene
+        }
+        if let failure = watcher.failure { throw MobileControlError.message("\(failure) (\(totals))") }
+        throw MobileControlError.message("the screen did not \(expectation.failure) within \(timeout) s: \(totals)")
     }
 }

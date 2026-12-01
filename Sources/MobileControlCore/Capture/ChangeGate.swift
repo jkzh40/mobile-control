@@ -85,6 +85,9 @@ public struct ChangeGate: Sendable {
     private var firstChange: (sequence: Int, time: Double)?
     private var lastMotion: Double = 0
     private var coalesced = 0
+    /// Frames no different from the last decision's, which start no change.
+    public private(set) var unchanged = 0
+    public private(set) var decisions = 0
 
     public init(thresholds: Thresholds = Thresholds()) { self.thresholds = thresholds }
 
@@ -94,6 +97,7 @@ public struct ChangeGate: Sendable {
         if previous.map({ thresholds.counts(signature.change(from: $0)) }) ?? true { lastMotion = time }
         previous = signature
         newest = (sequence, signature)
+        if let taken, !thresholds.counts(signature.change(from: taken)) { unchanged += 1 }
         if firstChange == nil, taken.map({ thresholds.counts(signature.change(from: $0)) }) ?? true {
             firstChange = (sequence, time)
             coalesced = 0
@@ -119,6 +123,7 @@ public struct ChangeGate: Sendable {
         taken = newest.signature
         firstChange = nil
         coalesced = 0
+        decisions += 1
         return decision
     }
 }

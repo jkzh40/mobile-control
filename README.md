@@ -424,7 +424,13 @@ changes, `wait-stable` and `wait`, for screens the tree does not describe.
 - `waitScreen` ends at the first settled scene, or at the first that shows
   `text`, or no longer shows it with `gone`, and fails at `timeout`. It
   watches the stream at the default quality and rate.
-- `watch` is not a step: it prints scenes until `--seconds` or `--scenes`.
+- `watch` is not a step: it prints scenes until `--seconds` or `--scenes`,
+  then a line of `totals`.
+- The totals tell a still screen from an unchanged one: frames `received`,
+  frames `superseded` by a newer one before the gate looked, frames
+  `unchanged` from the last scene, `scenes` and `seconds`. The runner sends
+  no frame for an identical capture, so a still screen receives none.
+  `waitScreen` puts them on the scene it returns and in its timeout error.
 
 ## Plans
 
