@@ -18,24 +18,12 @@ public struct RunnerClient: Sendable {
     /// Throws when the runner cannot be reached, closes the connection, or
     /// does not answer within timeout seconds.
     public func send(_ body: Request.Body, timeout: TimeInterval) throws -> Response {
-        guard let port = NWEndpoint.Port(rawValue: port) else { throw MobileControlError.message("bad port \(port)") }
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
-        let queue = DispatchQueue(label: "mobile-control.client")
         let exchange = Exchange()
-        connection.stateUpdateHandler = { state in
-            switch state {
-            case .ready: exchange.connected()
-            // A refused connection waits for the network to change. The
-            // runner is not listening yet, or not any more.
-            case .waiting(let error), .failed(let error): exchange.fail("cannot reach the runner: \(error)")
-            default: break
-            }
-        }
-        connection.start(queue: queue)
+        let connection = try RunnerConnection.open(
+            host: host, port: port, queue: DispatchQueue(label: "mobile-control.client"),
+            timeout: min(timeout, RunnerConnection.connectTimeout),
+            onFailure: { exchange.fail("connection failed: \($0)") })
         defer { connection.cancel() }
-        guard exchange.waitConnected(timeout: min(timeout, 10)) else {
-            throw MobileControlError.message(exchange.failure ?? "the runner did not accept a connection")
-        }
         connection.send(
             content: try LineFraming.encode(Request(token: token, body)),
             completion: .contentProcessed { error in if let error { exchange.fail("cannot send: \(error)") } })
@@ -63,7 +51,6 @@ public struct RunnerClient: Sendable {
 /// The state one request shares with the connection's queue.
 private final class Exchange: @unchecked Sendable {
     private let lock = NSLock()
-    private let ready = DispatchSemaphore(value: 0)
     private let answered = DispatchSemaphore(value: 0)
     private var buffer = Data()
     private var line: Data?
@@ -71,11 +58,8 @@ private final class Exchange: @unchecked Sendable {
 
     var failure: String? { lock.withLock { firstFailure } }
 
-    func connected() { ready.signal() }
-
     func fail(_ message: String) {
         lock.withLock { if firstFailure == nil { firstFailure = message } }
-        ready.signal()
         answered.signal()
     }
 
@@ -88,10 +72,6 @@ private final class Exchange: @unchecked Sendable {
         }
         if done { answered.signal() }
         return done
-    }
-
-    func waitConnected(timeout: TimeInterval) -> Bool {
-        ready.wait(timeout: .now() + timeout) == .success && failure == nil
     }
 
     func waitLine(timeout: TimeInterval) -> Data? {

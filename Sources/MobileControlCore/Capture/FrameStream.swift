@@ -15,9 +15,6 @@ public final class FrameStream: @unchecked Sendable {
         public let arrival: TimeInterval
     }
 
-    /// How long the runner may take to accept the connection.
-    static let connectTimeout: TimeInterval = 10
-
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "mobile-control.frames")
     private let condition = NSCondition()
@@ -27,30 +24,12 @@ public final class FrameStream: @unchecked Sendable {
     private var hasEnded = false
 
     public init(session: SessionRecord, request: FrameRequest, onFrame: @escaping @Sendable (Frame) -> Void) throws {
-        guard let port = NWEndpoint.Port(rawValue: session.port) else {
-            throw MobileControlError.message("bad port \(session.port)")
-        }
         self.onFrame = onFrame
-        connection = NWConnection(host: NWEndpoint.Host(session.host), port: port, using: .tcp)
-        let ready = DispatchSemaphore(value: 0)
-        let refused = Locked<String?>(nil)
-        connection.stateUpdateHandler = { [weak self] state in
-            switch state {
-            case .ready: ready.signal()
-            // A refused connection waits for the network to change. The
-            // runner is not listening yet, or not any more.
-            case .waiting(let error), .failed(let error):
-                refused.set("cannot reach the runner: \(error)")
-                ready.signal()
-                self?.end("the connection failed: \(error)")
-            default: break
-            }
-        }
-        connection.start(queue: queue)
-        guard ready.wait(timeout: .now() + Self.connectTimeout) == .success, refused.get() == nil else {
-            connection.cancel()
-            throw MobileControlError.message(refused.get() ?? "the runner did not accept a frames connection")
-        }
+        let owner = Owner()
+        connection = try RunnerConnection.open(
+            host: session.host, port: session.port, queue: queue,
+            onFailure: { owner.stream?.end("the connection failed: \($0)") })
+        owner.stream = self
         connection.send(
             content: try LineFraming.encode(Request(token: session.token, .frames(request))), completion: .idempotent)
         receive()
@@ -120,15 +99,10 @@ public final class FrameStream: @unchecked Sendable {
             condition.broadcast()
         }
     }
-}
 
-/// A value shared between a connection's queue and the thread that waits on it.
-public final class Locked<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
-
-    public init(_ value: Value) { self.value = value }
-    public func get() -> Value { lock.withLock { value } }
-    public func set(_ newValue: Value) { lock.withLock { value = newValue } }
-    public func modify<Result>(_ body: (inout Value) -> Result) -> Result { lock.withLock { body(&value) } }
+    /// Holds the stream weakly for the connection's handler, so the
+    /// connection does not keep the stream alive.
+    private final class Owner: @unchecked Sendable {
+        weak var stream: FrameStream?
+    }
 }

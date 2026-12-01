@@ -103,16 +103,6 @@ final class CommandServer: @unchecked Sendable {
     }
 }
 
-/// A value shared between the listener's queue and the thread that waits on it.
-final class Locked<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
-
-    init(_ value: Value) { self.value = value }
-    func get() -> Value { lock.withLock { value } }
-    func set(_ newValue: Value) { lock.withLock { value = newValue } }
-}
-
 struct RunnerError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }

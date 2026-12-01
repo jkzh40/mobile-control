@@ -58,9 +58,7 @@ struct SystemNavigator {
         from start: (Double, Double), to end: (Double, Double), seconds: Double, hold: Double = 0
     ) throws {
         let raw = try MCScreenCapture.interfaceOrientation().intValue
-        guard let orientation = ScreenOrientation(interfaceOrientation: raw) else {
-            throw RunnerError("XCTest reported interface orientation \(raw)")
-        }
+        let orientation = try ScreenOrientation(reported: raw)
         let steps = max(2, Int(seconds * 60))
         var samples = (0...steps).map { index in
             let f = Double(index) / Double(steps)

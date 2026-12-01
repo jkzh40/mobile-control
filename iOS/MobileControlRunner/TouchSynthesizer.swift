@@ -69,9 +69,7 @@ final class TouchSynthesizer {
     /// The size of an upright screenshot in pixels, in the app's interface orientation.
     private func pixelSize() throws -> CGSize {
         let raw = try MCEventSynthesis.interfaceOrientation(of: app).intValue
-        guard let orientation = ScreenOrientation(interfaceOrientation: raw) else {
-            throw RunnerError("XCTest reported interface orientation \(raw)")
-        }
+        let orientation = try ScreenOrientation(reported: raw)
         return screen.uprightSize(orientation)
     }
 

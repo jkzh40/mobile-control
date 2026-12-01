@@ -53,9 +53,7 @@ struct ScreenCapture: Sendable {
             capture = try MCScreenCapture(uniformTypeIdentifier: "public.jpeg", quality: quality)
         }
         let finished = ProcessInfo.processInfo.systemUptime
-        guard let orientation = ScreenOrientation(interfaceOrientation: capture.interfaceOrientation) else {
-            throw RunnerError("XCTest reported interface orientation \(capture.interfaceOrientation)")
-        }
+        let orientation = try ScreenOrientation(reported: capture.interfaceOrientation)
         return Image(data: capture.data, orientation: orientation, time: finished, seconds: finished - started)
     }
 

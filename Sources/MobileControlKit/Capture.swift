@@ -6,14 +6,14 @@ import Foundation
 public enum ScreenOrientation: String, Codable, Sendable, CaseIterable {
     case portrait, portraitUpsideDown, landscapeLeft, landscapeRight
 
-    /// UIInterfaceOrientation's raw value, which XCTest reports. Nil for unknown.
-    public init?(interfaceOrientation: Int) {
+    /// UIInterfaceOrientation's raw value, which XCTest reports. Throws for unknown.
+    public init(reported interfaceOrientation: Int) throws {
         switch interfaceOrientation {
         case 1: self = .portrait
         case 2: self = .portraitUpsideDown
         case 3: self = .landscapeRight
         case 4: self = .landscapeLeft
-        default: return nil
+        default: throw CommandError("XCTest reported interface orientation \(interfaceOrientation)")
         }
     }
 
