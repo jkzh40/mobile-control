@@ -55,9 +55,9 @@ final class MobileVisionTests: XCTestCase {
         )
     }
 
-    /// Vision results share Kit's Frame and Point. A change to their coding
-    /// would change every find, see and compare result.
-    func testAnElementEncodesItsFrameAndCenterAsBefore() throws {
+    /// Agents parse see, find and compare results. Their frames and points
+    /// are Kit's, so a change to Kit's coding would change this output too.
+    func testAnElementsJSONKeepsItsShape() throws {
         let element = MobileVisionElement(
             id: "icon-1", kind: .icon, label: nil, confidence: 0.5, frame: Frame(x: 10, y: 20, width: 30, height: 40),
             normalizedFrame: Frame(x: 0.1, y: 0.2, width: 0.3, height: 0.4), sources: ["visionContour"])

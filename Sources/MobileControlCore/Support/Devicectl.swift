@@ -12,10 +12,6 @@ enum Devicectl {
         let output = directory.appending(path: "output.json")
         try ProcessRunner.run(
             ["xcrun", "devicectl"] + arguments + ["--json-output", output.path, "--quiet"], capture: true)
-        return try read(output, from: arguments, decode: decode)
-    }
-
-    static func read<T>(_ output: URL, from arguments: [String], decode: (Data) throws -> T) throws -> T {
         do {
             return try decode(Data(contentsOf: output))
         } catch {

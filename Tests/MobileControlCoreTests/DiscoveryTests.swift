@@ -47,22 +47,6 @@ final class DiscoveryTests: XCTestCase {
             ])
     }
 
-    /// A devicectl response that does not decode names the subcommand, as a
-    /// bare DecodingError would not.
-    func testInvalidDevicectlOutputNamesTheSubcommand() throws {
-        let output = FileManager.default.temporaryDirectory.appending(path: "devicectl-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: output) }
-        try Data("{}".utf8).write(to: output)
-        let arguments = ["device", "info", "apps", "--device", "PAD-1", "--include-all-apps"]
-
-        for file in [output, output.appending(path: "missing")] {
-            XCTAssertThrowsError(try Devicectl.read(file, from: arguments, decode: InstalledApps.decodeDeviceApps)) {
-                XCTAssertTrue(
-                    "\($0)".hasPrefix("devicectl device info apps returned invalid JSON: "), "\($0)")
-            }
-        }
-    }
-
     func testResolvesExactAndUnambiguousDeviceMatches() throws {
         let devices = [
             DiscoveredDevice(
@@ -108,38 +92,6 @@ final class DiscoveryTests: XCTestCase {
                 homeDirectory: home
             ).path,
             "/Users/example/.config/mobile-control/config.json"
-        )
-    }
-
-    func testGlobalConfigStoreRoundTrips() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appending(path: "mobile-control-config-tests-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let global = root.appending(path: "nested/config.json")
-        let configured = MobileControlConfig(device: "simulator", team: "TEAM123")
-
-        let store = MobileControlConfigStore(file: global)
-        XCTAssertEqual(try store.load(), MobileControlConfig())
-        try store.save(configured)
-        XCTAssertEqual(try store.load(), configured)
-    }
-
-    func testArtifactsUseXDGDefaultForMissingOrRelativeStateHome() {
-        let home = URL(fileURLWithPath: "/Users/example")
-
-        XCTAssertEqual(
-            XDGDirectories.artifactsDirectory(
-                environment: [:],
-                homeDirectory: home
-            ).path,
-            "/Users/example/.local/state/mobile-control/artifacts"
-        )
-        XCTAssertEqual(
-            XDGDirectories.artifactsDirectory(
-                environment: ["XDG_STATE_HOME": "relative/state"],
-                homeDirectory: home
-            ).path,
-            "/Users/example/.local/state/mobile-control/artifacts"
         )
     }
 

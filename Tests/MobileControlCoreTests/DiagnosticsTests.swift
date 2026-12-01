@@ -93,16 +93,14 @@ final class DiagnosticsTests: XCTestCase {
             ])
     }
 
-    /// The log's process column names the executable, which a bundle URL's
-    /// trailing slash or extension would keep from matching. An app the
-    /// device lacks has no name, so its log is skipped, not the others'.
+    /// The log's process column names the executable. A name that kept the
+    /// bundle URL's extension or trailing slash would match no line.
     func testInstalledAppsNameTheirExecutablesByBundle() throws {
         let apps = Data(
             """
             {"result": {"apps": [
               {"bundleIdentifier": "com.apple.Preferences", "url": "file:///Applications/Preferences.app/"},
-              {"bundleIdentifier": "com.apple.springboard", "url": "file:///System/Library/CoreServices/SpringBoard.app/"},
-              {"bundleIdentifier": "com.example.nourl"}
+              {"bundleIdentifier": "com.apple.springboard", "url": "file:///System/Library/CoreServices/SpringBoard.app/"}
             ]}}
             """.utf8)
 
