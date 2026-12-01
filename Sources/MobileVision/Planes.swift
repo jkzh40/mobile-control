@@ -22,6 +22,8 @@ struct Plane {
 
     var sum: Float { vDSP.sum(values) }
 
+    var squared: Plane { Plane(width: width, height: height, values: vDSP.square(values)) }
+
     /// Sobel gradient magnitude. Border pixels are 0.
     var edges: Plane {
         var output = Plane(width: width, height: height)
@@ -112,32 +114,58 @@ struct Pixels {
     }
 }
 
-/// Normalized cross-correlation of a template with a window of an image,
-/// over the template's mask. 0 for a window without detail.
-func maskedCorrelation(
-    _ image: Plane, at origin: (x: Int, y: Int), template: Plane, mask: Plane
-) -> Float {
-    var n: Float = 0
-    var sumI: Float = 0
-    var sumII: Float = 0
-    var sumT: Float = 0
-    var sumTT: Float = 0
-    var sumIT: Float = 0
-    for y in 0..<template.height {
-        let imageRow = (origin.y + y) * image.width + origin.x
-        let templateRow = y * template.width
-        for x in 0..<template.width where mask.values[templateRow + x] > 0 {
-            let i = image.values[imageRow + x]
-            let t = template.values[templateRow + x]
-            n += 1
-            sumI += i
-            sumII += i * i
-            sumT += t
-            sumTT += t * t
-            sumIT += i * t
-        }
+/// A template over its mask, with the template's sums, for the normalized
+/// cross-correlation with an image at many places.
+struct MaskedTemplate {
+    let width: Int
+    let height: Int
+    private let mask: [Float]
+    private let masked: [Float]
+    private let n: Float
+    private let sumT: Float
+    private let sumTT: Float
+
+    init(_ template: Plane, mask: Plane) {
+        width = template.width
+        height = template.height
+        self.mask = mask.values
+        masked = vDSP.multiply(template.values, mask.values)
+        n = mask.sum
+        sumT = vDSP.sum(masked)
+        sumTT = vDSP.sum(vDSP.multiply(masked, template.values))
     }
-    return correlation(n: n, sumI: sumI, sumII: sumII, sumT: sumT, sumTT: sumTT, sumIT: sumIT)
+
+    /// The correlation with image, whose values squared are squared, with the
+    /// template's top left at origin. 0 where the image has no detail.
+    func correlation(with image: Plane, squared: Plane, at origin: (x: Int, y: Int)) -> Float {
+        var sumI: Float = 0
+        var sumII: Float = 0
+        var sumIT: Float = 0
+        let length = vDSP_Length(width)
+        mask.withUnsafeBufferPointer { mask in
+            masked.withUnsafeBufferPointer { masked in
+                image.values.withUnsafeBufferPointer { values in
+                    squared.values.withUnsafeBufferPointer { squares in
+                        var dot: Float = 0
+                        for y in 0..<height {
+                            let imageRow = (origin.y + y) * image.width + origin.x
+                            let templateRow = y * width
+                            vDSP_dotpr(
+                                mask.baseAddress! + templateRow, 1, values.baseAddress! + imageRow, 1, &dot, length)
+                            sumI += dot
+                            vDSP_dotpr(
+                                mask.baseAddress! + templateRow, 1, squares.baseAddress! + imageRow, 1, &dot, length)
+                            sumII += dot
+                            vDSP_dotpr(
+                                masked.baseAddress! + templateRow, 1, values.baseAddress! + imageRow, 1, &dot, length)
+                            sumIT += dot
+                        }
+                    }
+                }
+            }
+        }
+        return MobileVision.correlation(n: n, sumI: sumI, sumII: sumII, sumT: sumT, sumTT: sumTT, sumIT: sumIT)
+    }
 }
 
 /// A window whose variance is below this, per pixel, is flat: a correlation

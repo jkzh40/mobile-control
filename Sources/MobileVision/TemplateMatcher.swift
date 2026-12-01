@@ -73,8 +73,15 @@ public struct TemplateMatcher: Sendable {
         let coarse = try coarseCandidates(
             reference, in: cropped, scales: scales, shortSide: shortSide)
         var matches: [TemplateMatch] = []
+        var templates: [Double: ScaledReference] = [:]
         for candidate in coarse {
-            if let match = refine(candidate, reference: reference, screen: cropped),
+            let width = Int((Double(reference.width) * candidate.scale).rounded())
+            let height = Int((Double(reference.height) * candidate.scale).rounded())
+            guard width >= 4, height >= 4, width <= cropped.width, height <= cropped.height else { continue }
+            let template =
+                templates[candidate.scale] ?? ScaledReference(reference, width: width, height: height)
+            templates[candidate.scale] = template
+            if let match = refine(candidate, template: template, screen: cropped),
                 match.score >= configuration.minimumScore
             {
                 matches.append(
@@ -218,16 +225,25 @@ public struct TemplateMatcher: Sendable {
         return Array(found.sorted { $0.score > $1.score }.prefix(8))
     }
 
+    /// The reference drawn at one scale, in luminance and in edges.
+    struct ScaledReference {
+        let gray: MaskedTemplate
+        let edges: MaskedTemplate
+
+        init(_ reference: CGImage, width: Int, height: Int) {
+            let pixels = Pixels(reference, width: width, height: height)
+            let luminance = pixels.luminance
+            let mask = pixels.mask
+            gray = MaskedTemplate(luminance, mask: mask)
+            edges = MaskedTemplate(luminance.edges, mask: mask)
+        }
+    }
+
     /// The best full-size score within a coarse step of the candidate. Only
     /// the window around it is drawn at full size.
-    private func refine(_ candidate: Candidate, reference: CGImage, screen: CGImage) -> TemplateMatch? {
-        let width = Int((Double(reference.width) * candidate.scale).rounded())
-        let height = Int((Double(reference.height) * candidate.scale).rounded())
-        guard width >= 4, height >= 4, width <= screen.width, height <= screen.height else { return nil }
-        let pixels = Pixels(reference, width: width, height: height)
-        let template = pixels.luminance
-        let mask = pixels.mask
-        let templateEdges = template.edges
+    private func refine(_ candidate: Candidate, template: ScaledReference, screen: CGImage) -> TemplateMatch? {
+        let width = template.gray.width
+        let height = template.gray.height
         let reach = Int(candidate.step.rounded(.up)) + 1
         let left = max(0, Int(candidate.x.rounded()) - reach)
         let top = max(0, Int(candidate.y.rounded()) - reach)
@@ -241,12 +257,14 @@ public struct TemplateMatcher: Sendable {
                 to: CGRect(x: left, y: top, width: windowWidth, height: windowHeight))
         else { return nil }
         let window = Pixels(region, width: windowWidth, height: windowHeight).luminance
+        let windowSquared = window.squared
         let windowEdges = window.edges
+        let edgesSquared = windowEdges.squared
         var best: (x: Int, y: Int, gray: Float, edge: Float, score: Float)?
         for y in 0...(bottom - top) {
             for x in 0...(right - left) {
-                let gray = maskedCorrelation(window, at: (x, y), template: template, mask: mask)
-                let edge = maskedCorrelation(windowEdges, at: (x, y), template: templateEdges, mask: mask)
+                let gray = template.gray.correlation(with: window, squared: windowSquared, at: (x, y))
+                let edge = template.edges.correlation(with: windowEdges, squared: edgesSquared, at: (x, y))
                 let score = (abs(gray) + edge) / 2
                 if score > best?.score ?? -1 { best = (x, y, gray, edge, score) }
             }
