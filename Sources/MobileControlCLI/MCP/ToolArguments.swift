@@ -151,7 +151,6 @@ struct ClipArguments: ToolArguments {
 }
 
 struct JournalArguments: ToolArguments {
-    /// The start or the stop of a mark, by name.
     struct Mark: Decodable {
         var edge: JournalMark.Edge
         var name: String

@@ -4,7 +4,6 @@ import MobileControlKit
 /// Which entries of a journal an export covers.
 public enum JournalRange: Equatable, Sendable {
     case all
-    /// The steps of one run.
     case run(String)
     /// The steps of the run of the last step.
     case lastRun
@@ -50,7 +49,6 @@ public enum JournalRange: Equatable, Sendable {
 public enum JournalExport {
     public static let defaultLastSteps = 30
 
-    /// A plan of a journal's steps, and what it left out.
     public struct Export: Sendable {
         public var plan: Plan?
         /// The steps that cannot replay, and the kept steps a person should

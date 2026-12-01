@@ -22,12 +22,10 @@ final class CommandExecutor {
     private var app: (bundleIdentifier: String, app: XCUIApplication)?
     private var touches: TouchSynthesizer?
     private var refs = ElementRefs()
-    /// The last full snapshot, and its compact-tree entries.
     private var lastTree: ElementNode?
     private var lastEntries: [CompactTree.Entry]?
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
-    /// The selector the running step found its ref's element by.
     private var resolvedSelector: ElementSelector?
 
     init(issues: IssueLog, screen: ScreenCapture) {
@@ -185,8 +183,7 @@ final class CommandExecutor {
 
     // MARK: - Commands
 
-    /// Performs command. refTree is the snapshot an action at a ref finds its
-    /// element in.
+    /// refTree is the snapshot an action at a ref finds its element in.
     private func perform(_ command: Command, refTree: ElementNode?) throws -> Output? {
         switch command {
         case .launch(let launch):
@@ -390,8 +387,6 @@ final class CommandExecutor {
 }
 
 extension Command {
-    /// Whether the command acts at a ref's element: a tap, double tap, press
-    /// or type on a ref.
     var actsAtRef: Bool {
         switch self {
         case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _):

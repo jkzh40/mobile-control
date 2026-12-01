@@ -2,7 +2,6 @@ import Foundation
 import MobileControlKit
 import Network
 
-/// Opens TCP connections to a session's runner.
 enum RunnerConnection {
     /// The longest a connection may take to become ready.
     static let connectTimeout: TimeInterval = 10

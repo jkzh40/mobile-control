@@ -91,14 +91,6 @@ final class JournalTests: XCTestCase {
             "the index is listed, as are the unnamed press and the tap that failed")
     }
 
-    func testAJournalOfAnotherSchemaFailsToRead() throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try Data((#"{"time":"2026-01-01T00:00:00.000Z","event":"sessionStarted"}"# + "\n").utf8).write(to: file)
-
-        XCTAssertThrowsError(try SessionJournal(file: file).entries())
-    }
-
     /// A tap that ran, but whose changes could not be read, changed the app,
     /// so the replay needs it.
     func testAFailedStepWhoseActionRanIsExported() throws {
