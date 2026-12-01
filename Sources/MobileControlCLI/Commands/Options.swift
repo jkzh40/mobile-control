@@ -114,6 +114,8 @@ struct TargetOptions: ParsableArguments {
     func steps(_ commands: Command...) -> [Step] { plan(commands.map { Step($0) }).steps }
 }
 
+/// An element of the tree, or text or an image on the screen, as a plan's
+/// selector names it, under the same rules.
 struct SelectorOptions: ParsableArguments {
     @Option(help: "A ref from the last tree, such as e12. Excludes the other element options.")
     var ref: String?
@@ -130,6 +132,17 @@ struct SelectorOptions: ParsableArguments {
     @Option(name: .customLong("type"), help: "Element type, for example button or staticText.")
     var elementType = "any"
 
+    @Option(help: "Text on the screen, found with OCR on a screenshot. Excludes the element options.")
+    var text: String?
+
+    @Option(help: "An image to find on the screen, such as an icon cropped from a screenshot.")
+    var image: String?
+
+    @Option(help: "The lowest text or image score that counts as a match, from 0 to 1.")
+    var minimumScore: Double?
+
+    @OptionGroup var region: RegionOptions
+
     @Option(help: "Zero-based index among the matches.")
     var index: Int?
 
@@ -140,12 +153,15 @@ struct SelectorOptions: ParsableArguments {
         guard ElementTypeName(loosely: elementType) != nil else {
             throw ValidationError("unknown element type \(elementType)")
         }
-        if ref != nil, identifier != nil || label != nil || value != nil || index != nil || elementType != "any" {
-            throw ValidationError("--ref excludes --id, --label, --value, --type and --index")
-        }
         guard timeout >= 0, timeout.isFinite else { throw ValidationError("--timeout must be 0 or more") }
         if index != nil, !selector.namesAnElement {
-            throw ValidationError("--index picks among the matches of --type, --id, --label or --value")
+            throw ValidationError("--index picks among the matches of an element or a screen option")
+        }
+        guard selector.namesAnElement else { return }
+        do {
+            try selector.validate()
+        } catch let error as CommandError {
+            throw ValidationError(error.message)
         }
     }
 
@@ -156,16 +172,27 @@ struct SelectorOptions: ParsableArguments {
     /// would match the app's first element.
     func query() throws -> ElementQuery {
         guard let query = optionalQuery else {
-            throw ValidationError("name an element with --ref, --type, --id, --label or --value")
+            throw ValidationError("name an element with --ref, --type, --id, --label, --value, --text or --image")
         }
         return query
     }
 
+    private var screen: ScreenTarget? {
+        guard text != nil || image != nil || minimumScore != nil || region.frame != nil else { return nil }
+        var screen = ScreenTarget(text: text, image: image.map { absolute($0).path })
+        screen.region = region.frame
+        if let space = region.space { screen.space = space }
+        if let minimumScore { screen.minimumScore = minimumScore }
+        return screen
+    }
+
     private var selector: ElementSelector {
-        if let ref { return ElementSelector(ref: ref) }
-        return ElementSelector(
+        var selector = ElementSelector(
             type: ElementTypeName(loosely: elementType) ?? .any, identifier: identifier, label: label, value: value,
             index: index)
+        selector.ref = ref
+        selector.screen = screen
+        return selector
     }
 }
 

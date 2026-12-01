@@ -196,7 +196,18 @@ struct TypeCommand: ParsableCommand {
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.type(selection.optionalQuery, text: text))) }
+    func run() throws { try execution.run(target.steps(try screenChecked(.type(selection.optionalQuery, text: text)))) }
+}
+
+/// The command, unless its selector finds text or an image and the command
+/// acts on no such target, as a plan's decoding rejects it.
+private func screenChecked(_ command: Command) throws -> Command {
+    do {
+        try command.checkScreenSelector()
+    } catch let error as CommandError {
+        throw ValidationError(error.message)
+    }
+    return command
 }
 
 struct SwipeCommand: ParsableCommand {
@@ -211,7 +222,9 @@ struct SwipeCommand: ParsableCommand {
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.swipe(direction, on: selection.optionalQuery?.selector))) }
+    func run() throws {
+        try execution.run(target.steps(try screenChecked(.swipe(direction, on: selection.optionalQuery?.selector))))
+    }
 }
 
 struct DragCommand: ParsableCommand {

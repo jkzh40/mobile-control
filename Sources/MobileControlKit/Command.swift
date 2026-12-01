@@ -190,10 +190,15 @@ public enum Command: Sendable, Equatable {
         }
     }
 
-    var takesScreenSelector: Bool {
+    /// Throws when the command's selector finds text or an image, and the
+    /// command acts on no such target.
+    public func checkScreenSelector() throws {
         switch self {
-        case .tap, .doubleTap, .press, .wait, .waitGone, .exists: true
-        default: false
+        case .tap, .doubleTap, .press, .wait, .waitGone, .exists: return
+        default:
+            if selector?.screen != nil {
+                throw CommandError("text or an image selects for tap, doubleTap, press, wait, waitGone and exists")
+            }
         }
     }
 
@@ -455,10 +460,10 @@ extension Command: Codable {
             self = .waitScreen(try validated(wait, ScreenWait.validate))
         default: preconditionFailure("Command.fields lists \(action), which has no case")
         }
-        if selector?.screen != nil, !takesScreenSelector {
-            throw DecodingError.dataCorruptedError(
-                forKey: .selector, in: c,
-                debugDescription: "text or an image selects for tap, doubleTap, press, wait, waitGone and exists")
+        do {
+            try checkScreenSelector()
+        } catch let error as CommandError {
+            throw DecodingError.dataCorruptedError(forKey: .selector, in: c, debugDescription: error.message)
         }
     }
 

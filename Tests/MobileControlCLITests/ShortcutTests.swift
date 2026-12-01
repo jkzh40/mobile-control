@@ -23,4 +23,11 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(Set(shortcuts.keys).union(StepsCommand.actionsWithoutShortcut), Command.actions)
         XCTAssertEqual(Set(shortcuts.values).subtracting(names), [])
     }
+
+    /// Fails if the screen options bypass the rule a plan's selector keeps:
+    /// text or an image excludes the tree's fields.
+    func testAScreenSelectorOptionExcludesTheElementOptions() throws {
+        XCTAssertThrowsError(try SelectorOptions.parse(["--text", "General", "--type", "button"]))
+        XCTAssertNotNil(try SelectorOptions.parse(["--text", "General"]).optionalQuery?.selector.screen)
+    }
 }

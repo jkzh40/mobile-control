@@ -75,6 +75,7 @@ mobile-control apps [query] [--json]
 mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
 mobile-control tap <bundle-id> --ref e12            # an element of the last tree
 mobile-control tap <bundle-id> --type button --id login.submit
+mobile-control tap <bundle-id> --text General       # text or --image icon.png on the screen
 mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized
 mobile-control element-at <bundle-id> 64 108 --space pixels   # what is at a point
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
@@ -541,6 +542,10 @@ selector names text or an image on the screen instead:
   their output. The journal and an exported plan keep the selector, not the
   pixels. A failed one's `context` is a screenshot.
 - `type`, `swipe` and `assert` take no screen selector.
+- The shortcuts `tap`, `press`, `wait` and `exists` take `--text` or
+  `--image`, with `--minimum-score`, `--region x y w h`, `--region-space` and
+  `--index`, under the same rules. `--image` is relative to the current
+  directory.
 
 [Examples/settings-by-text.json](Examples/settings-by-text.json) walks an
 iPad's Settings by the text on the screen.

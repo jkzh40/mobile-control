@@ -295,16 +295,6 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         value = try container.decodeIfPresent(String.self, forKey: .value)
         index = try container.decodeIfPresent(Int.self, forKey: .index)
         ref = try container.decodeIfPresent(String.self, forKey: .ref)
-        if let index, index < 0 {
-            throw DecodingError.dataCorruptedError(forKey: .index, in: container, debugDescription: "index is negative")
-        }
-        if ref?.isEmpty == true {
-            throw DecodingError.dataCorruptedError(forKey: .ref, in: container, debugDescription: "a ref is empty")
-        }
-        if ref != nil, type != .any || identifier != nil || label != nil || value != nil || index != nil {
-            throw DecodingError.dataCorruptedError(
-                forKey: .ref, in: container, debugDescription: "a ref excludes the other selector fields")
-        }
         let screenKeys: [CodingKeys] = [.text, .image, .region, .space, .minimumScore]
         if screenKeys.contains(where: container.contains) {
             var screen = ScreenTarget(
@@ -313,27 +303,32 @@ public struct ElementSelector: Codable, Sendable, Equatable {
             screen.region = try container.decodeIfPresent(Frame.self, forKey: .region)
             screen.space = try container.decodeIfPresent(CoordinateSpace.self, forKey: .space) ?? .points
             screen.minimumScore = try container.decodeIfPresent(Double.self, forKey: .minimumScore) ?? 0.8
-            do {
-                try screen.validate()
-            } catch let error as CommandError {
-                throw DecodingError.dataCorrupted(
-                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: error.message))
-            }
-            if ref != nil || type != .any || identifier != nil || label != nil || value != nil {
-                throw DecodingError.dataCorrupted(
-                    DecodingError.Context(
-                        codingPath: decoder.codingPath,
-                        debugDescription: "text or an image excludes ref, type, identifier, label and value"))
-            }
             self.screen = screen
         }
-        guard namesAnElement else {
+        do {
+            try validate()
+        } catch let error as CommandError {
             throw DecodingError.dataCorrupted(
-                DecodingError.Context(
-                    codingPath: decoder.codingPath,
-                    debugDescription:
-                        "a selector needs a ref, a type, an identifier, a label, a value, text or an image"
-                ))
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: error.message))
+        }
+    }
+
+    /// The rules a selector's fields keep, wherever the selector comes from:
+    /// a plan, an MCP call or the CLI's options.
+    public func validate() throws {
+        if let index, index < 0 { throw CommandError("index is negative") }
+        if ref?.isEmpty == true { throw CommandError("a ref is empty") }
+        if ref != nil, type != .any || identifier != nil || label != nil || value != nil || index != nil {
+            throw CommandError("a ref excludes the other selector fields")
+        }
+        if let screen {
+            try screen.validate()
+            if ref != nil || type != .any || identifier != nil || label != nil || value != nil {
+                throw CommandError("text or an image excludes ref, type, identifier, label and value")
+            }
+        }
+        guard namesAnElement else {
+            throw CommandError("a selector needs a ref, a type, an identifier, a label, a value, text or an image")
         }
     }
 
