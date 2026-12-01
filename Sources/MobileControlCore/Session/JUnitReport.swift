@@ -4,7 +4,6 @@ import MobileControlKit
 /// Plan runs as JUnit XML, for a CI job: a testsuite per plan and a testcase
 /// per step played, finally steps included.
 public enum JUnitReport {
-    /// name is each plan's, such as its file's path.
     public static func xml(_ runs: [(name: String, report: Report)]) -> String {
         var lines = [#"<?xml version="1.0" encoding="UTF-8"?>"#]
         let all = runs.flatMap(\.report.allResults)
@@ -49,8 +48,6 @@ public enum JUnitReport {
         return lines
     }
 
-    /// The paths of the files a step wrote: its output and overlay, its
-    /// context screenshot and its app's crash report.
     private static func files(of result: StepResult) -> [String] {
         var files: [String?] = []
         switch result.output {

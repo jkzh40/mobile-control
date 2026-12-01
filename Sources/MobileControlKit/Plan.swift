@@ -31,8 +31,6 @@ public struct Step: Codable, Sendable, Equatable {
 
     enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext, optional, retry }
 
-    /// The step's keys are the command's, plus `id`, `reportsChanges`,
-    /// `failureContext`, `optional` and `retry`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decodeIfPresent(String.self, forKey: .id)
@@ -256,7 +254,6 @@ public struct Plan: Codable, Sendable, Equatable {
         [startStep, Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)] + commandSteps
     }
 
-    /// The prologue's step that starts the app as initialState says.
     public var startStep: Step {
         switch initialState {
         case .launch:
@@ -271,11 +268,8 @@ public struct Plan: Codable, Sendable, Equatable {
         }
     }
 
-    /// The commands as the runner plays them, numbered as steps says.
     public var commandSteps: [Step] { numbered(commands, prefix: "") }
 
-    /// The finally steps as the runner plays them. Steps without an id get
-    /// `finally-` and their position among them.
     public var finallySteps: [Step] { numbered(finally, prefix: "finally-") }
 
     private func numbered(_ steps: [Step], prefix: String) -> [Step] {

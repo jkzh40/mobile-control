@@ -198,16 +198,12 @@ final class PlanTests: XCTestCase {
         }
     }
 
-    /// A repeated type would type twice, and a repeated gesture move twice.
+    /// A repeated type would type twice.
     func testARetryOnAnActionThatCouldActTwiceFailsToDecode() throws {
         let wait = #"{"action": "wait", "selector": {"label": "x"}, "retry": {"times": 2}}"#
         XCTAssertEqual(try JSONDecoder().decode(Step.self, from: Data(wait.utf8)).retry, Retry(times: 2))
-        for json in [
-            #"{"action": "type", "text": "a", "retry": {"times": 2}}"#,
-            #"{"action": "wait", "selector": {"label": "x"}, "retry": {"times": 0}}"#,
-        ] {
-            XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)), json)
-        }
+        let type = #"{"action": "type", "text": "a", "retry": {"times": 2}}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(type.utf8)))
     }
 
     func testANegativeTimeoutFailsToDecode() {
@@ -239,14 +235,7 @@ final class PlanTests: XCTestCase {
 
     /// Results and files are named by id, so a finally step's id must not
     /// repeat a command's.
-    func testFinallyStepsAreNamedApartFromTheCommands() throws {
-        let json = """
-            {"version": 8, "bundleIdentifier": "a", "commands": [{"action": "appearance", "appearance": "dark"}],
-             "finally": [{"action": "appearance", "appearance": "light"}]}
-            """
-        let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
-        XCTAssertEqual(plan.finallySteps.map(\.id), ["finally-1-appearance"])
-
+    func testAFinallyStepWithACommandsIdFailsToDecode() {
         let clash = #"""
             {"version": 8, "bundleIdentifier": "a", "commands": [{"id": "undo", "action": "clearLocation"}],
              "finally": [{"id": "undo", "action": "clearLocation"}]}

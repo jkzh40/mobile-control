@@ -69,7 +69,6 @@ public struct PlanRun: Sendable {
         return (results, cleanup)
     }
 
-    /// The step to play: step with its variables filled.
     func playing(_ step: Step) throws -> Step {
         guard let variables else { return step }
         return try PlanVariables.fill(step, from: variables)

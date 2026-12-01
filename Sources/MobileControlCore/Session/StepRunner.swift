@@ -254,7 +254,6 @@ public struct Report: Codable, Sendable {
         succeeded = (results + finally).allSatisfy { $0.status != .failed }
     }
 
-    /// The results of the steps, then of the finally steps.
     public var allResults: [StepResult] { results + (finally ?? []) }
 
     /// The report for an agent: each tree as compact text.
