@@ -7,6 +7,9 @@ extension CoordinateSpace: ExpressibleByArgument {}
 extension SwipeDirection: ExpressibleByArgument {}
 extension KeyName: ExpressibleByArgument {}
 extension DeviceOrientation: ExpressibleByArgument {}
+extension DeviceButton: ExpressibleByArgument {}
+extension Appearance: ExpressibleByArgument {}
+extension SystemSurface: ExpressibleByArgument {}
 
 extension GestureVelocity: ExpressibleByArgument {
     public init?(argument: String) { self.init(argument) }

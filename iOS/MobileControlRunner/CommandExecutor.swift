@@ -18,6 +18,7 @@ final class CommandExecutor {
 
     private let issues: IssueLog
     private let screen: ScreenCapture
+    private var system: SystemNavigator { SystemNavigator(screen: screen) }
     private var app: (bundleIdentifier: String, app: XCUIApplication)?
     private var touches: TouchSynthesizer?
     private var refs = ElementRefs()
@@ -262,8 +263,20 @@ final class CommandExecutor {
             return nil
         case .location, .locationRoute, .clearLocation:
             throw RunnerError("\(command.action) runs on the Mac, not in the runner")
-        case .home:
-            XCUIDevice.shared.press(.home)
+        case .button(let button):
+            try system.press(button)
+            return nil
+        case .openURL(let url):
+            system.open(url)
+            return nil
+        case .siri(let text):
+            system.ask(text)
+            return nil
+        case .appearance(let appearance):
+            system.set(appearance)
+            return nil
+        case .show(let surface):
+            try system.show(surface)
             return nil
         case .screenshot:
             let image = try screen.capture(.png)
@@ -351,10 +364,11 @@ final class CommandExecutor {
 
 extension Command {
     /// Whether the command runs after the app exited on its own: a launch or
-    /// terminate restarts or ends it anyway, and a target only names it.
+    /// terminate restarts or ends it anyway, a target only names it, and the
+    /// system's buttons, URLs, Siri, appearance and surfaces do not need it.
     var mayFollowExit: Bool {
         switch self {
-        case .launch, .terminate, .target: true
+        case .launch, .terminate, .target, .button, .openURL, .siri, .appearance, .show: true
         default: false
         }
     }

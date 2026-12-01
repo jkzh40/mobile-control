@@ -245,4 +245,28 @@ static id<MCDaemonSession> MCDaemon(long long *screenID, NSError **error) {
     return [[MCScreenCapture alloc] initWithData:data interfaceOrientation:(NSInteger)orientation];
 }
 
++ (nullable NSNumber *)interfaceOrientationWithError:(NSError **)error {
+    long long screenID = 0;
+    id<MCDaemonSession> session = MCDaemon(&screenID, error);
+    if (!session) return nil;
+    dispatch_group_t answer = dispatch_group_create();
+    __block long long orientation = 0;
+    __block NSError *failure;
+    dispatch_group_enter(answer);
+    [session getInterfaceOrientationWithReply:^(long long value, NSError *orientationError) {
+        orientation = value;
+        failure = orientationError;
+        dispatch_group_leave(answer);
+    }];
+    if (!MCWait(answer, 10)) {
+        MCFail(error, @"the test daemon did not answer the interface orientation within 10 s");
+        return nil;
+    }
+    if (failure) {
+        if (error) *error = failure;
+        return nil;
+    }
+    return @(orientation);
+}
+
 @end

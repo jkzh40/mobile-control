@@ -54,6 +54,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable MCScreenCapture *)captureWithUniformTypeIdentifier:(NSString *)uti
                                                        quality:(double)quality
                                                          error:(NSError **)error;
+// The interface orientation alone, as UIInterfaceOrientation's raw value.
++ (nullable NSNumber *)interfaceOrientationWithError:(NSError **)error;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -73,7 +73,10 @@ final class MCPTools {
             Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
             Device: orientation (portrait, portraitUpsideDown, landscapeLeft, landscapeRight). location (latitude, \
             longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, interval in s or distance \
-            in m). clearLocation. home.
+            in m). clearLocation.
+            System, over whichever app is in front: button (button home, volumeUp, volumeDown, action or camera). \
+            openURL (url). siri (text). appearance (light or dark). show (surface appSwitcher, notificationCenter, \
+            controlCenter or spotlight); then read and tap it in com.apple.springboard with initialState none.
             App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
             terminate. idleWaits (enabled).
             Read: screenshot, which returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit.

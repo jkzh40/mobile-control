@@ -59,6 +59,22 @@ struct ScreenCapture: Sendable {
         return Image(data: capture.data, orientation: orientation, time: finished, seconds: finished - started)
     }
 
+    /// The screen point under a point of the upright screen, from 0 to 1 on
+    /// each axis, inset a point from the edges. Screen points keep the
+    /// panel's layout; the turns match the orientation's EXIF tag.
+    func screenPoint(upright point: (x: Double, y: Double), orientation: ScreenOrientation) -> CGPoint {
+        let (x, y): (Double, Double) =
+            switch orientation {
+            case .portrait: (point.x, point.y)
+            case .portraitUpsideDown: (1 - point.x, 1 - point.y)
+            case .landscapeLeft: (point.y, 1 - point.x)
+            case .landscapeRight: (1 - point.y, point.x)
+            }
+        let width = panel.width / scale
+        let height = panel.height / scale
+        return CGPoint(x: min(max(x * width, 1), width - 1), y: min(max(y * height, 1), height - 1))
+    }
+
     /// The screen's size in pixels as it shows the interface.
     func uprightSize(_ orientation: ScreenOrientation) -> CGSize {
         orientation.isLandscape ? CGSize(width: panel.height, height: panel.width) : panel

@@ -38,8 +38,8 @@ final class SessionTests: XCTestCase {
                 StepResult(
                     id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0,
                     output: .artifact(Artifact(fileExtension: "png", data: Data(step.id!.utf8))))
-            case .home:
-                StepResult(id: step.id ?? "", action: "home", status: .failed, seconds: 0, error: "no", output: nil)
+            case .button(.home):
+                StepResult(id: step.id ?? "", action: "button", status: .failed, seconds: 0, error: "no", output: nil)
             default:
                 StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
             }
@@ -50,7 +50,7 @@ final class SessionTests: XCTestCase {
         let session = runner.session(directory: root)
 
         let results = try StepRunner(session: session, store: SessionStore(directory: root), artifacts: artifacts).run([
-            Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .home),
+            Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .button(.home)),
             Step(id: "never", .screenshot),
         ])
 

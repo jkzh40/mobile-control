@@ -205,6 +205,21 @@ public enum DeviceOrientation: String, Codable, Sendable, CaseIterable {
     case portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown
 }
 
+/// A hardware button. Volume buttons exist on devices only, the action
+/// button on some iPhones, and the camera button on fewer.
+public enum DeviceButton: String, Codable, Sendable, CaseIterable {
+    case home, volumeUp, volumeDown, action, camera
+}
+
+public enum Appearance: String, Codable, Sendable, CaseIterable {
+    case light, dark
+}
+
+/// A part of the system over the apps, shown by its gesture.
+public enum SystemSurface: String, Codable, Sendable, CaseIterable {
+    case appSwitcher, notificationCenter, controlCenter, spotlight
+}
+
 /// A place on Earth in decimal degrees.
 public struct Coordinate: Codable, Sendable, Equatable {
     public var latitude: Double

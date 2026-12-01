@@ -82,10 +82,15 @@ mobile-control wait-screen [--text Continue [--gone]] [--quiet 0.3] [--timeout 1
 mobile-control watch [--seconds 30] [--scenes N] [--no-analysis]                     # a JSON line per scene
 mobile-control exists <bundle-id> --type searchField
 mobile-control press <bundle-id> --label Photo --seconds 2
-mobile-control home <bundle-id> --current-state
 mobile-control swipe <bundle-id> up
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control orientation <bundle-id> landscapeLeft
+mobile-control home                                  # System, over whichever app is in front
+mobile-control button volumeUp                       # home, volumeUp, volumeDown, action or camera
+mobile-control show controlCenter                    # appSwitcher, notificationCenter, controlCenter, spotlight
+mobile-control open-url https://example.com          # or an app's deep link
+mobile-control siri "What time is it"
+mobile-control appearance dark
 mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
@@ -317,7 +322,7 @@ fails. The report lists every step played, the failed one with its error.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -365,7 +370,11 @@ fails. The report lists every step played, the failed one with its error.
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
 | `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment` for launch) | Switch or restart the app later steps act on |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
-| `home` | — | Press Home |
+| `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
+| `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](#system-navigation) |
+| `openURL` | `url` | Open a URL as the system does: a web page in Safari, a deep link in its app |
+| `siri` | `text` | Ask Siri, as if the text were spoken |
+| `appearance` | `appearance` | Switch the system to light or dark |
 
 A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
 "index"}`, each optional. `type` is an XCUIElement type name such as
@@ -373,6 +382,25 @@ A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
 identifier, then a label. `space` is `points` (the default), `normalized` (0
 to 1 across the app) or `pixels` (of a full-screen screenshot, upright). Points
 and normalized coordinates follow the app's interface orientation.
+
+## System navigation
+
+`button`, `show`, `openURL`, `siri` and `appearance` act on the system,
+whichever app is in front. They run after the app exited, and report no
+changes.
+
+- `show` plays the surface's gesture on the upright screen, so it reaches
+  the same edge in every orientation: Notification Center down from the
+  top-left corner, Control Center down from the top-right corner, the App
+  Switcher up from the bottom edge with a rest before the lift, and
+  Spotlight down from the middle of the home screen, after Home.
+- SpringBoard holds the App Switcher, Notification Center and Control
+  Center: read and tap them with `tree com.apple.springboard
+  --current-state`. Spotlight is `com.apple.Spotlight`.
+- XCTest decides which buttons a device has. The Simulator has no volume or
+  camera buttons. XCTest reports an action button on an iPad Pro 11-inch
+  (4th generation), whose press takes about 6 s.
+- The App Switcher gesture is for devices without a Home button.
 
 ## Timed gestures
 
@@ -456,7 +484,7 @@ step with an error naming what is missing.
 ## Development
 
 ```sh
-bin/check     # swift-format, swift test, the project against project.yml, an unsigned runner build
+bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator
 ```
 
 After editing `project.yml`, run `xcodegen generate` and commit the project.

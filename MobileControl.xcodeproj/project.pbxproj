@@ -11,6 +11,7 @@
 		5391FFC9E3FED0F4D31E1C67 /* MobileControlHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D2C2DC9B9EF0B452BBCB27 /* MobileControlHostApp.swift */; };
 		6FA0ABCA46A0A00DD4B780C8 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AFCFEFF0FBB8E5CAEDADF62 /* RunnerTests.swift */; };
 		7C872513EC8C7B88E18D979F /* EventSynthesis.m in Sources */ = {isa = PBXBuildFile; fileRef = D0761B391EEFCFE30AE5765D /* EventSynthesis.m */; };
+		87408C16641BCF6D61C3CF5E /* SystemNavigator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A014A86F88C18F7114CA370 /* SystemNavigator.swift */; };
 		90BEA627D2F49C20DD56D5EB /* MobileControlKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8D40C2766D2771813B871954 /* MobileControlKit */; };
 		943A3B6B9340A864639A66B7 /* ScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0EDC9ACB50D46EBC207EF0 /* ScreenCapture.swift */; };
 		A12A242D92ECB5A5868380BA /* CommandServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E0DB8F8AF9C0B1EDBC2482F /* CommandServer.swift */; };
@@ -41,6 +42,7 @@
 		833A341910949A8B40005318 /* mobile-control */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "mobile-control"; path = .; sourceTree = SOURCE_ROOT; };
 		908501678CB1876461254767 /* MobileControlRunner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "MobileControlRunner-Bridging-Header.h"; sourceTree = "<group>"; };
 		9238781DB9EC931C6611A9FA /* EventSynthesis.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EventSynthesis.h; sourceTree = "<group>"; };
+		9A014A86F88C18F7114CA370 /* SystemNavigator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemNavigator.swift; sourceTree = "<group>"; };
 		9AFCFEFF0FBB8E5CAEDADF62 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		A0D2C2DC9B9EF0B452BBCB27 /* MobileControlHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileControlHostApp.swift; sourceTree = "<group>"; };
 		D0761B391EEFCFE30AE5765D /* EventSynthesis.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EventSynthesis.m; sourceTree = "<group>"; };
@@ -106,6 +108,7 @@
 				908501678CB1876461254767 /* MobileControlRunner-Bridging-Header.h */,
 				9AFCFEFF0FBB8E5CAEDADF62 /* RunnerTests.swift */,
 				4B0EDC9ACB50D46EBC207EF0 /* ScreenCapture.swift */,
+				9A014A86F88C18F7114CA370 /* SystemNavigator.swift */,
 				7ABC3A5E2F5CE326053857C3 /* TouchSynthesizer.swift */,
 			);
 			path = MobileControlRunner;
@@ -221,6 +224,7 @@
 				AFBB67849589AB8CE3A3F456 /* FrameStreamer.swift in Sources */,
 				6FA0ABCA46A0A00DD4B780C8 /* RunnerTests.swift in Sources */,
 				943A3B6B9340A864639A66B7 /* ScreenCapture.swift in Sources */,
+				87408C16641BCF6D61C3CF5E /* SystemNavigator.swift in Sources */,
 				BDA4C5E281AF7DB8C1EF4E6E /* TouchSynthesizer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

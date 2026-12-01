@@ -6,7 +6,7 @@ final class PlanTests: XCTestCase {
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
-            {"version": 3, "bundleIdentifier": "com.example.app", "initialState": "launch",
+            {"version": 4, "bundleIdentifier": "com.example.app", "initialState": "launch",
              "launchArguments": ["-flag"], "waitsForIdle": false, "reportsChanges": true,
              "commands": [
                {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 7},
@@ -55,7 +55,9 @@ final class PlanTests: XCTestCase {
             .gesture(
                 try Gesture(
                     space: .normalized, touches: [[TouchSample(x: 0, y: 0, t: 0), TouchSample(x: 1, y: 1, t: 1)]])),
-            .pause(seconds: 1), .home, .screenshot, .describe, .tree(maxDepth: 4), .audit,
+            .pause(seconds: 1), .button(.home), .button(.volumeUp), .openURL(URL(string: "https://example.com/a?b=1")!),
+            .siri(text: "What time is it"), .appearance(.dark), .show(.controlCenter), .screenshot, .describe,
+            .tree(maxDepth: 4), .audit,
             .tap(ElementQuery(ElementSelector(ref: "e3"), timeout: 2)), .waitStable(quietSeconds: 0.2, timeout: 3),
             .orientation(.landscapeLeft), .location(try Coordinate(latitude: -33.9, longitude: 151.2)),
             .locationRoute(
@@ -70,6 +72,11 @@ final class PlanTests: XCTestCase {
         }
     }
 
+    func testAnOpenURLNeedsAScheme() {
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(Command.self, from: Data(#"{"action": "openURL", "url": "example.com"}"#.utf8)))
+    }
+
     func testAGestureRejectsWhatXCTestCannotPlay() {
         let press = TouchSample(x: 0, y: 0, t: 1)
         XCTAssertThrowsError(try Gesture(touches: [[press]]))
@@ -81,7 +88,8 @@ final class PlanTests: XCTestCase {
     func testStepsStartTheAppThenTurnIdleWaitsOffAndNameTheRest() throws {
         let plan = Plan(
             bundleIdentifier: "com.example.app", initialState: .launch, launchArguments: ["-x"], waitsForIdle: false,
-            reportsChanges: true, commands: [Step(.screenshot), Step(id: "mine", .home, reportsChanges: false)])
+            reportsChanges: true,
+            commands: [Step(.screenshot), Step(id: "mine", .button(.home), reportsChanges: false)])
 
         XCTAssertEqual(
             plan.steps,
@@ -89,7 +97,7 @@ final class PlanTests: XCTestCase {
                 Step(id: "launch", .launch(Launch(bundleIdentifier: "com.example.app", arguments: ["-x"]))),
                 Step(id: "idle-waits-off", .idleWaits(enabled: false)),
                 Step(id: "1-screenshot", .screenshot, reportsChanges: true),
-                Step(id: "mine", .home, reportsChanges: false),
+                Step(id: "mine", .button(.home), reportsChanges: false),
             ])
         XCTAssertEqual(
             Plan(bundleIdentifier: "a", initialState: .none, commands: []).steps,

@@ -284,12 +284,3 @@ struct PressCommand: ParsableCommand {
 
     func run() throws { try execution.run(target.steps(.press(selection.query, seconds: seconds))) }
 }
-
-struct HomeCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "home", abstract: "Press the Home button.")
-
-    @OptionGroup var target: TargetOptions
-    @OptionGroup var execution: ExecutionOptions
-
-    func run() throws { try execution.run(target.steps(.home)) }
-}

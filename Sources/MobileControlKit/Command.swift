@@ -114,7 +114,15 @@ public enum Command: Sendable, Equatable {
     case locationRoute(LocationRoute)
     /// Returns the device to its real location.
     case clearLocation
-    case home
+    case button(DeviceButton)
+    /// Opens a URL as the system does: a web page in Safari, a deep link in
+    /// its app.
+    case openURL(URL)
+    /// Asks Siri, as if the text were spoken.
+    case siri(text: String)
+    case appearance(Appearance)
+    /// Shows a system surface by its gesture, over whichever app is in front.
+    case show(SystemSurface)
     case screenshot
     case describe
     case tree(maxDepth: Int?)
@@ -147,7 +155,11 @@ public enum Command: Sendable, Equatable {
         case .location: "location"
         case .locationRoute: "locationRoute"
         case .clearLocation: "clearLocation"
-        case .home: "home"
+        case .button: "button"
+        case .openURL: "openURL"
+        case .siri: "siri"
+        case .appearance: "appearance"
+        case .show: "show"
         case .screenshot: "screenshot"
         case .describe: "describe"
         case .tree: "tree"
@@ -168,7 +180,7 @@ public enum Command: Sendable, Equatable {
     public var changesScreen: Bool {
         switch self {
         case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .drag, .gesture,
-            .orientation, .home:
+            .orientation, .button, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit:
@@ -188,6 +200,7 @@ extension Command: Codable {
         case action, bundleIdentifier, arguments, environment, enabled, selector, timeout, seconds, text
         case key, direction, x, y, endX, endY, space, pressSeconds, velocity, holdSeconds, touches, maxDepth
         case quiet, orientation, latitude, longitude, waypoints, speed, interval, distance
+        case button, url, appearance, surface
     }
 
     // swiftlint:disable:next cyclomatic_complexity - one case per action
@@ -273,7 +286,17 @@ extension Command: Codable {
                 throw DecodingError.dataCorruptedError(forKey: .waypoints, in: c, debugDescription: error.message)
             }
         case "clearLocation": self = .clearLocation
-        case "home": self = .home
+        case "button": self = .button(try c.decode(DeviceButton.self, forKey: .button))
+        case "openURL":
+            let text = try c.decode(String.self, forKey: .url)
+            guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .url, in: c, debugDescription: "\(text) is not a URL with a scheme")
+            }
+            self = .openURL(url)
+        case "siri": self = .siri(text: try c.decode(String.self, forKey: .text))
+        case "appearance": self = .appearance(try c.decode(Appearance.self, forKey: .appearance))
+        case "show": self = .show(try c.decode(SystemSurface.self, forKey: .surface))
         case "screenshot": self = .screenshot
         case "describe": self = .describe
         case "tree": self = .tree(maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth))
@@ -343,7 +366,12 @@ extension Command: Codable {
             case .distance(let meters): try c.encode(meters, forKey: .distance)
             }
         case .tree(let maxDepth): try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
-        case .terminate, .home, .screenshot, .describe, .audit, .clearLocation: break
+        case .button(let button): try c.encode(button, forKey: .button)
+        case .openURL(let url): try c.encode(url.absoluteString, forKey: .url)
+        case .siri(let text): try c.encode(text, forKey: .text)
+        case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)
+        case .show(let surface): try c.encode(surface, forKey: .surface)
+        case .terminate, .screenshot, .describe, .audit, .clearLocation: break
         }
     }
 }

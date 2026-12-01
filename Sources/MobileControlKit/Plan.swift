@@ -43,7 +43,7 @@ public enum InitialState: String, Codable, Sendable {
 
 /// A JSON automation plan: the app, how it starts, and the commands to run.
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 3
+    public static let version = 4
 
     public var bundleIdentifier: String
     public var initialState: InitialState
