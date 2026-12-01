@@ -108,6 +108,9 @@ public enum Command: Sendable, Equatable {
     case type(ElementQuery?, text: String)
     case key(KeyName)
     case swipe(SwipeDirection, on: ElementSelector?)
+    /// Swipes the selector's within element, or the app, until the
+    /// selector's element shows inside it, at most maxSwipes times.
+    case scrollTo(ElementSelector, direction: SwipeDirection, maxSwipes: Int)
     case tapAt(Point, space: CoordinateSpace)
     /// Reports the elements at a point, from the accessibility tree.
     case elementAt(Point, space: CoordinateSpace)
@@ -177,6 +180,7 @@ public enum Command: Sendable, Equatable {
         case .type: "type"
         case .key: "key"
         case .swipe: "swipe"
+        case .scrollTo: "scrollTo"
         case .tapAt: "tapAt"
         case .elementAt: "elementAt"
         case .drag: "drag"
@@ -244,8 +248,8 @@ public enum Command: Sendable, Equatable {
     /// screen is worth reporting.
     public var changesScreen: Bool {
         switch self {
-        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .drag, .gesture,
-            .orientation, .button, .openURL, .siri, .appearance, .show:
+        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt, .drag,
+            .gesture, .orientation, .button, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .screenshot, .describe, .tree, .audit,
@@ -317,7 +321,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables
+        case path, variables, maxSwipes
     }
 
     static let readingFields: Set<Key> = [
@@ -337,6 +341,7 @@ extension Command: Codable {
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text], "key": [.key], "swipe": [.direction, .selector],
+        "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
         "drag": [.x, .y, .endX, .endY, .space, .pressSeconds, .velocity, .holdSeconds],
         "gesture": [.touches, .space], "pause": [.seconds], "waitStable": [.quiet, .timeout],
@@ -453,6 +458,15 @@ extension Command: Codable {
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
                 on: try c.decodeIfPresent(ElementSelector.self, forKey: .selector))
+        case "scrollTo":
+            let maxSwipes = try c.decodeIfPresent(Int.self, forKey: .maxSwipes) ?? 10
+            guard maxSwipes >= 1 else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .maxSwipes, in: c, debugDescription: "maxSwipes must be 1 or more")
+            }
+            self = .scrollTo(
+                try c.decode(ElementSelector.self, forKey: .selector),
+                direction: try c.decodeIfPresent(SwipeDirection.self, forKey: .direction) ?? .up, maxSwipes: maxSwipes)
         case "tapAt": self = .tapAt(try point(.x, .y), space: space)
         case "elementAt": self = .elementAt(try point(.x, .y), space: space)
         case "drag":
@@ -604,6 +618,10 @@ extension Command: Codable {
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)
+        case .scrollTo(let selector, let direction, let maxSwipes):
+            try c.encode(selector, forKey: .selector)
+            try c.encode(direction, forKey: .direction)
+            try c.encode(maxSwipes, forKey: .maxSwipes)
         case .tapAt(let point, let space), .elementAt(let point, let space):
             try c.encode(point.x, forKey: .x)
             try c.encode(point.y, forKey: .y)
@@ -694,7 +712,7 @@ extension Command {
             .assert(let query, _):
             query.selector
         case .type(let query, _): query?.selector
-        case .exists(let selector): selector
+        case .exists(let selector), .scrollTo(let selector, _, _): selector
         case .swipe(_, let selector): selector
         default: nil
         }
@@ -712,6 +730,8 @@ extension Command {
         case .exists: return .exists(selector)
         case .assert(let q, let expectation): return .assert(query(q), expectation)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)
+        case .scrollTo(_, let direction, let maxSwipes):
+            return .scrollTo(selector, direction: direction, maxSwipes: maxSwipes)
         default: return self
         }
     }

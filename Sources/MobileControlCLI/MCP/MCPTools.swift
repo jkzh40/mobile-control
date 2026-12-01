@@ -79,6 +79,8 @@ final class MCPTools {
             hittable or count) fails \
             with the actual values unless the element meets each expectation.
             Touch: key (return, delete, tab or space). swipe (direction up, down, left or right, optional selector). \
+            scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the app, until \
+            the element shows, and returns it with its ref. \
             tapAt (x, y, space). drag (x, y, endX, endY, space, velocity slow, default, fast or points per second, \
             pressSeconds, holdSeconds). gesture (touches: each finger a list of {x, y, t}, space).
             space: points (default), normalized from 0 to 1, or pixels of a full screenshot. A gesture takes points \

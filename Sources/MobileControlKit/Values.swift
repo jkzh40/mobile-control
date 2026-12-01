@@ -226,6 +226,16 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         return index < matches.count ? matches[index] : nil
     }
 
+    /// The match, when its centre lies inside tree's frame and the within
+    /// element's, as a scroll looks for it. A list can hold rows outside
+    /// the screen.
+    public func shownMatch(in tree: ElementNode) -> ElementNode? {
+        guard let node = match(in: tree) else { return nil }
+        let area = within.map { $0.match(in: tree)?.frame } ?? tree.frame
+        guard let area, tree.frame.contains(node.frame.center), area.contains(node.frame.center) else { return nil }
+        return node
+    }
+
     /// The elements a selector that found nothing may have meant: those
     /// whose identifier or label equals the selector's identifier or label,
     /// whatever their type, then those whose identifier or label is close to

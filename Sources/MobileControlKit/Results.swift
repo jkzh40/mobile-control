@@ -5,6 +5,8 @@ import Foundation
 public struct ElementSnapshot: Codable, Sendable, Equatable {
     public var exists: Bool
     public var hittable: Bool?
+    /// The element's ref, when it came from a snapshot.
+    public var ref: String?
     public var type: String?
     public var identifier: String?
     public var label: String?
@@ -15,10 +17,11 @@ public struct ElementSnapshot: Codable, Sendable, Equatable {
 
     public init(
         exists: Bool, hittable: Bool?, type: String? = nil, identifier: String? = nil, label: String? = nil,
-        value: String? = nil, enabled: Bool? = nil, selected: Bool? = nil, frame: Frame? = nil
+        value: String? = nil, enabled: Bool? = nil, selected: Bool? = nil, frame: Frame? = nil, ref: String? = nil
     ) {
         self.exists = exists
         self.hittable = hittable
+        self.ref = ref
         self.type = type
         self.identifier = identifier
         self.label = label

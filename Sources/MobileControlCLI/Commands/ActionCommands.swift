@@ -247,6 +247,35 @@ struct SwipeCommand: ParsableCommand {
     }
 }
 
+struct ScrollToCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "scroll-to", abstract: "Swipe until an element shows.",
+        discussion: """
+            Swipes the --within-* element, or the app, until a snapshot shows the element with its centre inside \
+            it. Fails after --max-swipes, or when a swipe changes nothing: the end of the content.
+            """)
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var selection: SelectorOptions
+
+    @Option(help: "The swipe's direction: up shows what is below.")
+    var direction: SwipeDirection = .up
+
+    @Option(help: "The most swipes.")
+    var maxSwipes = 10
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func validate() throws {
+        guard maxSwipes >= 1 else { throw ValidationError("--max-swipes must be 1 or more") }
+    }
+
+    func run() throws {
+        let command = Command.scrollTo(try selection.query().selector, direction: direction, maxSwipes: maxSwipes)
+        try execution.run(target.steps(try screenChecked(command)))
+    }
+}
+
 struct DragCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "drag", abstract: "Drag between two coordinates.")
 

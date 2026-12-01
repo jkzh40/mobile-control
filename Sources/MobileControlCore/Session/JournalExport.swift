@@ -304,7 +304,7 @@ extension Command {
     /// at a point, or on an element a snapshot shows.
     fileprivate var actsAtOnce: Bool {
         switch self {
-        case .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .drag, .gesture: true
+        case .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt, .drag, .gesture: true
         default: false
         }
     }

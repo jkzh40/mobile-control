@@ -88,6 +88,7 @@ mobile-control watch [--seconds 30] [--scenes N] [--no-analysis]                
 mobile-control exists <bundle-id> --type searchField
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]     # the app, or an element
+mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control orientation <bundle-id> landscapeLeft
 mobile-control home                                  # System, over whichever app is in front
@@ -543,6 +544,7 @@ failed one with its error.
 | `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
+| `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe the selector's `within` element, or the app, until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
 | `elementAt` | `x`, `y`, `space` | The elements at a coordinate, outermost first |
 | `drag` | `x`, `y`, `endX`, `endY`, `space`, `pressSeconds` (0.05), `velocity` (fast), `holdSeconds` (0) | One-finger drag. `velocity` is slow, default, fast or points per second |
@@ -612,6 +614,24 @@ and normalized coordinates follow the app's interface orientation.
   `--label-matches`, `--value`, `--value-contains`, `--value-matches`, and
   `--within-type`, `--within-id` and `--within-label` for `within`.
 
+### Scrolling to an element
+
+`scrollTo` swipes until a snapshot shows the selector's element, for a row
+below the fold or a lazy list that creates rows as they near the screen:
+
+```json
+{"action": "scrollTo", "selector": {"type": "button", "label": "Privacy & Security", "within": {"type": "collectionView"}}, "direction": "up"}
+```
+
+- It swipes the selector's `within` element, or the app, in `direction`:
+  `up` shows what is below.
+- An element shows when its frame's centre lies inside the app and the
+  `within` element. One the tree holds outside them does not count.
+- It fails after `maxSwipes`, or at a swipe after which the tree did not
+  change, the end of the content, with the swipe count.
+- Its output is the element, with its ref. It takes no screen selector and
+  no `retry`: a repeat would swipe again.
+
 ### Screen selectors
 
 On a screen the tree does not describe, such as a game, a map or a canvas, a
@@ -636,7 +656,7 @@ selector names text or an image on the screen instead:
 - These steps run on the Mac, as `find` does, and report the matches as
   their output. The journal and an exported plan keep the selector, not the
   pixels. A failed one's `context` is a screenshot.
-- `type`, `swipe` and `assert` take no screen selector.
+- `type`, `swipe`, `scrollTo` and `assert` take no screen selector.
 - The shortcuts `tap`, `press`, `wait` and `exists` take `--text` or
   `--image`, with `--minimum-score`, `--region x y w h`, `--region-space` and
   `--index`, under the same rules. `--image` is relative to the current

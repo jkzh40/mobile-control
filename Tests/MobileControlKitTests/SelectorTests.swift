@@ -68,4 +68,25 @@ final class SelectorTests: XCTestCase {
             XCTAssertThrowsError(try selector(json), json)
         }
     }
+
+    /// Fails if a scroll stops at a row the list holds below the screen, or
+    /// below the list's own frame.
+    func testAShownMatchHasItsCentreInsideTheAppAndTheWithinElement() throws {
+        func row(_ label: String, y: Double) -> ElementNode {
+            var row = node("cell", label: label)
+            row.frame = Frame(x: 0, y: y, width: 100, height: 40)
+            return row
+        }
+        var list = node("table", id: "list", [row("Top", y: 0), row("Below list", y: 450), row("Off screen", y: 990)])
+        list.frame = Frame(x: 0, y: 0, width: 100, height: 400)
+        var tree = node("application", [list])
+        tree.frame = Frame(x: 0, y: 0, width: 100, height: 1000)
+
+        for (label, shown) in [("Top", true), ("Below list", false), ("Off screen", false)] {
+            var selector = ElementSelector(type: .cell, label: label)
+            selector.within = ElementSelector(identifier: "list")
+            XCTAssertEqual(selector.shownMatch(in: tree) != nil, shown, label)
+        }
+        XCTAssertNotNil(ElementSelector(label: "Below list").shownMatch(in: tree), "without within, the app's frame")
+    }
 }

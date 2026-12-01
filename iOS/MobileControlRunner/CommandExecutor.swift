@@ -250,13 +250,10 @@ final class CommandExecutor {
         case .swipe(let direction, let selector):
             let app = try current()
             let element = try selector.map { try ElementFinder(app: app).existing(located(ElementQuery($0))) } ?? app
-            switch direction {
-            case .up: element.swipeUp()
-            case .down: element.swipeDown()
-            case .left: element.swipeLeft()
-            case .right: element.swipeRight()
-            }
+            element.swipe(direction)
             return nil
+        case .scrollTo(let selector, let direction, let maxSwipes):
+            return try scrolling(to: selector, direction: direction, maxSwipes: maxSwipes)
         case .tapAt(let point, let space):
             try synthesizer().coordinate(point, space: space).tap()
             return nil
@@ -395,6 +392,33 @@ final class CommandExecutor {
         }
     }
 
+    /// Swipes the selector's within element, or the app, until a snapshot
+    /// shows the selector's element. Fails after maxSwipes, or at a swipe after which the
+    /// tree did not change: the end of the content.
+    private func scrolling(to selector: ElementSelector, direction: SwipeDirection, maxSwipes: Int) throws -> Output {
+        let app = try current()
+        let swiped = try selector.within.map { try ElementFinder(app: app).existing(ElementQuery($0)) } ?? app
+        var swipes = 0
+        var previous: [CompactTree.Entry]?
+        while true {
+            let tree = try snapshot()
+            if let node = selector.shownMatch(in: tree) {
+                if selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+                return .element(ElementSnapshot(node))
+            }
+            let count = swipes == 1 ? "1 swipe" : "\(swipes) swipes"
+            if swipes > 0, lastEntries == previous {
+                throw RunnerError("no element \(selector.description) shows: the content ended after \(count)")
+            }
+            guard swipes < maxSwipes else {
+                throw RunnerError("no element \(selector.description) shows after \(count)")
+            }
+            previous = lastEntries
+            swiped.swipe(direction)
+            swipes += 1
+        }
+    }
+
     /// Acts at the centre of the selector's element when tree, a fresh
     /// snapshot, shows it inside the app, and otherwise on the element
     /// XCUITest finds, which waits for it and scrolls to it. XCUITest's query
@@ -453,7 +477,18 @@ extension ElementSnapshot {
     init(_ node: ElementNode) {
         self.init(
             exists: true, hittable: nil, type: node.type, identifier: node.identifier, label: node.label,
-            value: node.value, enabled: node.enabled, selected: node.selected, frame: node.frame)
+            value: node.value, enabled: node.enabled, selected: node.selected, frame: node.frame, ref: node.ref)
+    }
+}
+
+extension XCUIElement {
+    func swipe(_ direction: SwipeDirection) {
+        switch direction {
+        case .up: swipeUp()
+        case .down: swipeDown()
+        case .left: swipeLeft()
+        case .right: swipeRight()
+        }
     }
 }
 
