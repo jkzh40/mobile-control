@@ -309,7 +309,9 @@ mobile-control journal --export-plan login.json --mark login
 ```
 
 `journal --export-plan plan.json` writes the steps whose action ran as a
-plan, with `initialState` `none` on the first app a step acted on.
+plan on the first app a step acted on. A `launch` or `activate` of that app
+as the first step becomes the plan's `initialState`, with the launch's
+arguments and environment. Otherwise `initialState` is `none`.
 [Examples/exported-general-about.json](Examples/exported-general-about.json)
 is one, exported from a session with ref steps on an iPad's Settings.
 

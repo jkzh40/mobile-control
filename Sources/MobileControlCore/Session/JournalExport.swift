@@ -62,6 +62,9 @@ public enum JournalExport {
     /// The steps of range whose action ran, as a plan on the first app a
     /// step acted on.
     ///
+    /// - A launch or an activate of that app as the first step becomes the
+    ///   plan's initialState, so that the replay starts the app as the
+    ///   session did. Otherwise the plan leaves the app as it is.
     /// - A waitStable goes before a step that acts at once, such as a tap or
     ///   a drag, when the step before it changed the screen and the tree
     ///   then settled. A session's pauses between calls let the screen
@@ -132,7 +135,19 @@ public enum JournalExport {
             }
         }
         if let bundleIdentifier {
-            export.plan = Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands)
+            var plan = Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands)
+            switch commands.first?.command {
+            case .launch(let launch) where launch.bundleIdentifier == bundleIdentifier:
+                plan.initialState = .launch
+                plan.launchArguments = launch.arguments
+                plan.launchEnvironment = launch.environment
+                plan.commands.removeFirst()
+            case .activate(bundleIdentifier):
+                plan.initialState = .activate
+                plan.commands.removeFirst()
+            default: break
+            }
+            export.plan = plan
         }
         return export
     }

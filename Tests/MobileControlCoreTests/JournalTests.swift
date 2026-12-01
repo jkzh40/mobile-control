@@ -78,7 +78,6 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(
             plan?.commands.map(\.command),
             [
-                .activate(bundleIdentifier: "com.example.app"),
                 .tap(ElementQuery(save)),
                 .swipe(.up, on: row),
                 .waitGone(ElementQuery(save)),
@@ -123,13 +122,13 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(
             export.plan?.commands.map(\.command),
             [
-                .activate(bundleIdentifier: "com.example.app"), tap("one"), .button(.home),
+                tap("one"), .button(.home),
                 .activate(bundleIdentifier: "com.example.app"), tap("two"), .idleWaits(enabled: false),
             ])
         XCTAssertEqual(export.readsLeftOut, 1)
         XCTAssertEqual(
             try JournalExport.plan(entries, range: .lastRun).plan?.commands.map(\.command),
-            [.activate(bundleIdentifier: "com.example.app"), tap("two"), .idleWaits(enabled: false)])
+            [tap("two"), .idleWaits(enabled: false)])
     }
 
     /// A session's pauses let the screen settle between calls. A replay
@@ -155,6 +154,25 @@ final class JournalTests: XCTestCase {
                 tap("open"), .waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: 5), point,
                 tap("spinner"), point, tap("next"), .wait(ElementQuery(ElementSelector(identifier: "done"))),
             ])
+    }
+
+    /// A replay starts the app as the session did, instead of acting on
+    /// whatever screen it is on.
+    func testAnExportThatBeginsWithALaunchOrAnActivateStartsTheAppThatWay() throws {
+        let launch = Launch(bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "test"])
+
+        let launched = try XCTUnwrap(JournalExport.plan([ok(.launch(launch)), ok(tap("one"))]).plan)
+        let activated = try XCTUnwrap(
+            JournalExport.plan([ok(.activate(bundleIdentifier: "com.example.app")), ok(tap("one"))]).plan)
+        let neither = try XCTUnwrap(JournalExport.plan([ok(tap("one"))]).plan)
+
+        XCTAssertEqual(launched.initialState, .launch)
+        XCTAssertEqual(launched.launchArguments, ["-demo"])
+        XCTAssertEqual(launched.launchEnvironment, ["MODE": "test"])
+        XCTAssertEqual(launched.commands.map(\.command), [tap("one")])
+        XCTAssertEqual(activated.initialState, .activate)
+        XCTAssertEqual(activated.commands.map(\.command), [tap("one")])
+        XCTAssertEqual(neither.initialState, .none)
     }
 
     func testAnExportWithAMarkLeavesOutTheStepsBeforeAndAfterIt() throws {

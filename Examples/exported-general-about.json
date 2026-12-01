@@ -1,31 +1,24 @@
 {
   "version": 6,
   "bundleIdentifier": "com.apple.Preferences",
-  "initialState": "none",
+  "initialState": "launch",
   "launchArguments": [],
   "launchEnvironment": {},
   "waitsForIdle": true,
   "reportsChanges": false,
   "commands": [
     {
-      "action": "activate",
-      "bundleIdentifier": "com.apple.Preferences"
+      "action": "tap",
+      "selector": {
+        "identifier": "com.apple.settings.general",
+        "type": "button"
+      },
+      "timeout": 5
     },
     {
-      "action": "swipe",
-      "direction": "up",
-      "selector": {
-        "identifier": "com.apple.settings.general.airDrop",
-        "type": "button"
-      }
-    },
-    {
-      "action": "swipe",
-      "direction": "down",
-      "selector": {
-        "identifier": "com.apple.settings.general.airDrop",
-        "type": "button"
-      }
+      "action": "waitStable",
+      "quiet": 0.2,
+      "timeout": 5
     },
     {
       "action": "tap",
@@ -36,17 +29,38 @@
       "timeout": 5
     },
     {
-      "action": "waitGone",
-      "selector": {
-        "identifier": "com.apple.settings.general.deviceStorage",
-        "type": "button"
-      },
+      "action": "waitStable",
+      "quiet": 0.2,
       "timeout": 5
     },
     {
       "action": "tap",
       "selector": {
-        "identifier": "com.apple.settings.general",
+        "identifier": "BackButton",
+        "type": "button"
+      },
+      "timeout": 5
+    },
+    {
+      "action": "waitStable",
+      "quiet": 0.2,
+      "timeout": 5
+    },
+    {
+      "action": "tapAt",
+      "space": "points",
+      "x": 610,
+      "y": 391
+    },
+    {
+      "action": "waitStable",
+      "quiet": 0.2,
+      "timeout": 5
+    },
+    {
+      "action": "tap",
+      "selector": {
+        "identifier": "BackButton",
         "type": "button"
       },
       "timeout": 5
