@@ -50,29 +50,15 @@ final class DiscoveryTests: XCTestCase {
     func testResolvesExactAndUnambiguousDeviceMatches() throws {
         let devices = [
             DiscoveredDevice(
-                name: "Personal iPhone",
-                identifier: "PHONE-1",
-                kind: .physical,
-                available: true,
-                operatingSystemVersion: "26.5"
-            ),
+                name: "Personal iPhone", identifier: "PHONE-1", kind: .physical, available: true,
+                operatingSystemVersion: "26.5"),
             DiscoveredDevice(
-                name: "iPhone Simulator",
-                identifier: "SIM-1",
-                kind: .simulator,
-                available: true,
-                operatingSystemVersion: "26.5"
-            ),
+                name: "iPhone Simulator", identifier: "SIM-1", kind: .simulator, available: true,
+                operatingSystemVersion: "26.5"),
         ]
 
-        XCTAssertEqual(
-            try DeviceDiscovery.resolve("PHONE-1", in: devices),
-            devices[0]
-        )
-        XCTAssertEqual(
-            try DeviceDiscovery.resolve("simulator", in: devices),
-            devices[1]
-        )
+        XCTAssertEqual(try DeviceDiscovery.resolve("PHONE-1", in: devices), devices[0])
+        XCTAssertEqual(try DeviceDiscovery.resolve("simulator", in: devices), devices[1])
         XCTAssertThrowsError(try DeviceDiscovery.resolve("iphone", in: devices))
     }
 
@@ -80,19 +66,13 @@ final class DiscoveryTests: XCTestCase {
         let home = URL(fileURLWithPath: "/Users/example")
 
         XCTAssertEqual(
-            XDGDirectories.configurationFile(
-                environment: [:],
-                homeDirectory: home
-            ).path,
-            "/Users/example/.config/mobile-control/config.json"
-        )
+            XDGDirectories.configurationFile(environment: [:], homeDirectory: home).path,
+            "/Users/example/.config/mobile-control/config.json")
         XCTAssertEqual(
             XDGDirectories.configurationFile(
-                environment: ["XDG_CONFIG_HOME": "relative/config"],
-                homeDirectory: home
+                environment: ["XDG_CONFIG_HOME": "relative/config"], homeDirectory: home
             ).path,
-            "/Users/example/.config/mobile-control/config.json"
-        )
+            "/Users/example/.config/mobile-control/config.json")
     }
 
     func testInstalledAppsMatchNamesAndBundleIdentifiers() {
@@ -101,14 +81,8 @@ final class DiscoveryTests: XCTestCase {
             InstalledApp(name: "Example", bundleIdentifier: "com.example.mobile"),
         ]
 
-        XCTAssertEqual(
-            InstalledApps.matching("settings", in: apps),
-            [apps[0]]
-        )
-        XCTAssertEqual(
-            InstalledApps.matching("EXAMPLE.MOB", in: apps),
-            [apps[1]]
-        )
+        XCTAssertEqual(InstalledApps.matching("settings", in: apps), [apps[0]])
+        XCTAssertEqual(InstalledApps.matching("EXAMPLE.MOB", in: apps), [apps[1]])
         XCTAssertEqual(InstalledApps.matching(nil, in: apps), apps)
     }
 
@@ -124,16 +98,14 @@ final class DiscoveryTests: XCTestCase {
                 ]
               }
             }
-            """.utf8
-        )
+            """.utf8)
 
         XCTAssertEqual(
             try InstalledApps.decodeDeviceApps(data),
             [
                 InstalledApp(name: "Example", bundleIdentifier: "com.example.mobile"),
                 InstalledApp(name: "Settings", bundleIdentifier: "com.apple.Preferences"),
-            ]
-        )
+            ])
     }
 
     func testDecodesSimulatorAppPropertyList() throws {
@@ -141,18 +113,13 @@ final class DiscoveryTests: XCTestCase {
             "com.apple.Preferences": ["CFBundleDisplayName": "Settings"],
             "com.example.mobile": ["CFBundleName": "Example"],
         ]
-        let data = try PropertyListSerialization.data(
-            fromPropertyList: propertyList,
-            format: .xml,
-            options: 0
-        )
+        let data = try PropertyListSerialization.data(fromPropertyList: propertyList, format: .xml, options: 0)
 
         XCTAssertEqual(
             try InstalledApps.decodeSimulatorApps(data),
             [
                 InstalledApp(name: "Example", bundleIdentifier: "com.example.mobile"),
                 InstalledApp(name: "Settings", bundleIdentifier: "com.apple.Preferences"),
-            ]
-        )
+            ])
     }
 }

@@ -9,24 +9,16 @@ import XCTest
 
 final class MobileVisionTests: XCTestCase {
     func testAnalyzerRecognizesTextAndUsesTopLeftPixelCoordinates() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appending(path: "mobile-vision-\(UUID().uuidString).png")
+        let url = FileManager.default.temporaryDirectory.appending(path: "mobile-vision-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: url) }
         try writeTestImage(text: "Sign In", to: url)
 
         let analyzer = MobileVisionAnalyzer(
             configuration: MobileVisionConfiguration(
-                minimumTextHeight: 0.01,
-                detectsControls: false,
-                detectsIcons: false
-            )
-        )
+                minimumTextHeight: 0.01, detectsControls: false, detectsIcons: false))
         let result = try analyzer.analyze(imageAt: url)
         let match = try XCTUnwrap(
-            result.elements.first {
-                MobileVisionTextMatcher.score(query: "Sign In", candidate: $0.label ?? "") > 0.8
-            }
-        )
+            result.elements.first { MobileVisionTextMatcher.score(query: "Sign In", candidate: $0.label ?? "") > 0.8 })
 
         XCTAssertEqual(result.image.width, 800)
         XCTAssertEqual(result.image.height, 400)
@@ -37,22 +29,10 @@ final class MobileVisionTests: XCTestCase {
     }
 
     func testTextMatcherHandlesCaseDiacriticsAndFuzzyText() {
-        XCTAssertEqual(
-            MobileVisionTextMatcher.score(query: "settings", candidate: "Settings"),
-            1
-        )
-        XCTAssertEqual(
-            MobileVisionTextMatcher.score(query: "resume", candidate: "Résumé"),
-            1
-        )
-        XCTAssertGreaterThan(
-            MobileVisionTextMatcher.score(query: "sign in", candidate: "Sign In securely"),
-            0.8
-        )
-        XCTAssertLessThan(
-            MobileVisionTextMatcher.score(query: "settings", candidate: "Continue"),
-            0.45
-        )
+        XCTAssertEqual(MobileVisionTextMatcher.score(query: "settings", candidate: "Settings"), 1)
+        XCTAssertEqual(MobileVisionTextMatcher.score(query: "resume", candidate: "Résumé"), 1)
+        XCTAssertGreaterThan(MobileVisionTextMatcher.score(query: "sign in", candidate: "Sign In securely"), 0.8)
+        XCTAssertLessThan(MobileVisionTextMatcher.score(query: "settings", candidate: "Continue"), 0.45)
     }
 
     /// Agents parse see, find and compare results. Their frames and points
@@ -93,15 +73,10 @@ final class MobileVisionTests: XCTestCase {
                 element(id: "text-1", label: "General", y: 100),
                 element(id: "text-2", label: "General Settings", y: 200),
                 element(id: "text-3", label: "Privacy", y: 300),
-            ]
-        )
+            ])
 
         let found = try MobileVisionAnalyzer().find(
-            query: "General",
-            in: result,
-            screenshotAt: URL(fileURLWithPath: image.path),
-            limit: 2
-        )
+            query: "General", in: result, screenshotAt: URL(fileURLWithPath: image.path), limit: 2)
 
         XCTAssertEqual(found.matches.map(\.element.id), ["text-1", "text-2"])
         XCTAssertEqual(found.matches.map(\.rank), [1, 2])
@@ -111,14 +86,8 @@ final class MobileVisionTests: XCTestCase {
     private func element(id: String, label: String, y: Double) -> MobileVisionElement {
         let frame = Frame(x: 10, y: y, width: 200, height: 40)
         return MobileVisionElement(
-            id: id,
-            kind: .text,
-            label: label,
-            confidence: 0.9,
-            frame: frame,
-            normalizedFrame: frame.normalized(imageWidth: 1200, imageHeight: 2600),
-            sources: ["test"]
-        )
+            id: id, kind: .text, label: label, confidence: 0.9, frame: frame,
+            normalizedFrame: frame.normalized(imageWidth: 1200, imageHeight: 2600), sources: ["test"])
     }
 
     private func writeTestImage(text: String, to url: URL) throws {
@@ -127,39 +96,22 @@ final class MobileVisionTests: XCTestCase {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let context = try XCTUnwrap(
             CGContext(
-                data: nil,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        )
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName(
-                "Helvetica" as CFString,
-                72,
-                nil
-            ),
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(
-                gray: 0,
-                alpha: 1
-            ),
+                "Helvetica" as CFString, 72, nil),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1),
         ]
-        let line = CTLineCreateWithAttributedString(
-            NSAttributedString(string: text, attributes: attributes)
-        )
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         context.textPosition = CGPoint(x: 100, y: 160)
         CTLineDraw(line, context)
 
         let image = try XCTUnwrap(context.makeImage())
-        let destination = try XCTUnwrap(
-            CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil)
-        )
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
     }
