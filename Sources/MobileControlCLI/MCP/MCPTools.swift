@@ -28,7 +28,9 @@ final class MCPTools {
         4. Check status, appExited, crash and logErrors in every result.
         5. Take a screenshot only for what the tree does not show, and crop it with ref or region.
         6. Wait with waitStable or wait, not pause.
-        7. Call journal at the end for a summary of the session, or a plan that replays it.
+        7. On a screen the tree does not describe, such as a game or a map, read it with see, find text or an \
+        icon with find, wait with wait_for_screen, and act with tapAt in pixels at a match's center.
+        8. Call journal at the end for a summary of the session, or a plan that replays it.
         A tool starts the device's session when it has none. The sessions the server started stop when it exits.
         """
 
@@ -184,6 +186,19 @@ final class MCPTools {
                 "overlay": boolean("Also return the screenshot with a box over each match."),
             ], required: ["bundleIdentifier"], readOnly: true),
         tool(
+            "wait_for_screen",
+            """
+            Wait until the screen's pixels hold still, or until Apple Vision reads text on it, or no longer does. \
+            The pixel counterpart of waitStable and wait, for screens the tree does not describe, such as games. \
+            Returns the scene: its frame's file, the text and controls read, and how long it took to settle.
+            """,
+            [
+                "device": deviceProperty, "text": string("Text to wait for, matched loosely."),
+                "gone": boolean("Wait until text is no longer on the screen."),
+                "quiet": number("Seconds without a change that count as settled. Defaults to 0.3."),
+                "timeout": number("Seconds to wait. Defaults to 10."),
+            ], readOnly: true),
+        tool(
             "compare",
             """
             Compare a region of the screen with a reference image scaled to fill it. Returns score, the grey and \
@@ -300,6 +315,8 @@ final class MCPTools {
                                 x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
                         }))
                 return try withOverlay(.json(result), arguments, screen, VisionOverlay.boxes(result))
+            case "wait_for_screen":
+                return try waitForScreen(arguments)
             case "compare":
                 let (screen, scale) = try screenshotFile(arguments)
                 let region = try (arguments["region"] ?? .null).decode(Frame.self)
@@ -430,6 +447,37 @@ final class MCPTools {
         return .text(
             ([("wrote \(path): \(plan.commands.count) steps")] + skipped.map { "skipped \($0)" })
                 .joined(separator: "\n"))
+    }
+
+    private func waitForScreen(_ arguments: JSONValue) throws -> ToolResult {
+        let automation = try automation(arguments)
+        if try automation.session() == nil { try start(automation, options: SessionOptions()) }
+        guard let session = try automation.session() else {
+            return .text("\(automation.device.name) has no session", isError: true)
+        }
+        let query = arguments["text"]?.string
+        let gone = arguments["gone"] == .bool(true)
+        let timeout = try arguments["timeout"]?.decode(Double.self) ?? 10
+        let quiet = try arguments["quiet"]?.decode(Double.self) ?? 0.3
+        let scene = try ScreenWatcher.wait(
+            session: session, request: try FrameRequest(),
+            thresholds: ChangeGate.Thresholds(settle: quiet, longest: max(2, quiet)),
+            analyzer: MobileVisionAnalyzer(configuration: MobileVisionConfiguration(recognitionLevel: .fast)),
+            directory: session.newRunDirectory(), timeout: timeout
+        ) { scene in
+            guard let query else { return scene.provenance.settled }
+            let shows =
+                scene.analysis?.elements.contains {
+                    MobileVisionTextMatcher.score(query: query, candidate: $0.label ?? "") >= 0.8
+                } ?? false
+            return shows != gone
+        }
+        guard let scene else {
+            return .text(
+                "the screen did not \(query.map { gone ? "lose \($0)" : "show \($0)" } ?? "settle") within \(timeout) s",
+                isError: true)
+        }
+        return try .json(scene)
     }
 
     /// A screenshot's file and its pixels per point.

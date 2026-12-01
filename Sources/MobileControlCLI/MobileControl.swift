@@ -13,7 +13,7 @@ struct MobileControl: ParsableCommand {
             ExistsCommand.self,
             PressCommand.self, HomeCommand.self, SwipeCommand.self, DragCommand.self, ScreenshotCommand.self,
             DescribeCommand.self, AuditCommand.self, SeeCommand.self, FindCommand.self, CompareCommand.self,
-            WaitStableCommand.self,
+            WaitStableCommand.self, WatchCommand.self, WaitScreenCommand.self,
             OrientationCommand.self, LocationCommand.self, FramesCommand.self, RecordCommand.self,
             RecordWorkerCommand.self, ClipCommand.self, JournalCommand.self,
             MCPCommand.self,

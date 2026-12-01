@@ -146,12 +146,12 @@ public final class FrameStream: @unchecked Sendable {
 }
 
 /// A value shared between a connection's queue and the thread that waits on it.
-final class Locked<Value>: @unchecked Sendable {
+public final class Locked<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Value
 
-    init(_ value: Value) { self.value = value }
-    func get() -> Value { lock.withLock { value } }
-    func set(_ newValue: Value) { lock.withLock { value = newValue } }
-    func modify<Result>(_ body: (inout Value) -> Result) -> Result { lock.withLock { body(&value) } }
+    public init(_ value: Value) { self.value = value }
+    public func get() -> Value { lock.withLock { value } }
+    public func set(_ newValue: Value) { lock.withLock { value = newValue } }
+    public func modify<Result>(_ body: (inout Value) -> Result) -> Result { lock.withLock { body(&value) } }
 }

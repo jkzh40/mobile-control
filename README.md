@@ -78,6 +78,8 @@ mobile-control type <bundle-id> "more text"          # into the focused element
 mobile-control key <bundle-id> return               # return, delete, tab or space
 mobile-control wait <bundle-id> --type button --label Done [--gone]
 mobile-control wait-stable <bundle-id> [--quiet 0.3] [--timeout 5]
+mobile-control wait-screen [--text Continue [--gone]] [--quiet 0.3] [--timeout 10]   # by pixels
+mobile-control watch [--seconds 30] [--scenes N] [--no-analysis]                     # a JSON line per scene
 mobile-control exists <bundle-id> --type searchField
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control home <bundle-id> --current-state
@@ -286,6 +288,27 @@ its id or rank.
   references from an upright screenshot of the same device to match at
   scale 1.
 
+### Watching the screen
+
+`watch` and `wait-screen` follow the frames stream and take a scene each time
+the screen changes and settles. They are the pixel counterparts of the tree's
+changes, `wait-stable` and `wait`, for screens the tree does not describe.
+
+- Each frame becomes a 64 by 64 grey signature, decoded at a fraction of the
+  frame's size. A frame changes the screen when its signature differs from
+  the last scene's by a mean of 1.5 grey levels, or by 12 in one of the 8 by
+  8 cells, so a badge counts and JPEG noise does not. A turn counts too.
+- A scene is taken once the screen holds still for `--quiet` seconds, or
+  after `--longest` seconds of change. Frames that arrive meanwhile, or while
+  a scene is read, are coalesced: the gate looks only at the newest frame. A
+  still screen sends no frames and costs nothing.
+- Each scene writes its frame as a JPEG and reads it with Apple Vision,
+  about 0.1 s with `--fast` on an 11-inch iPad Pro. Its provenance gives the
+  frames coalesced, the seconds waited, whether it settled, the change and
+  the analysis's time.
+- `wait-screen` ends at the first settled scene, or at the first that shows
+  `--text`, or no longer shows it with `--gone`, and exits 1 at `--timeout`.
+
 ## Plans
 
 A plan is a JSON file of steps run in one session, stopping at the first that
@@ -379,8 +402,8 @@ What XCTest does with the timeline:
 `mobile-control mcp` serves the tools over the Model Context Protocol on
 standard input and output: `list_devices`, `list_apps`, `start_session`,
 `stop_session`, `run_steps`, `screenshot`, `tree`, `element_at`, `see`,
-`find`, `compare`, `location`, `start_recording`, `stop_recording`,
-`clip_video` and `journal`.
+`find`, `compare`, `wait_for_screen`, `location`, `start_recording`,
+`stop_recording`, `clip_video` and `journal`.
 A tool that drives a device starts a session when the device has none, and
 the sessions the server started stop when its input closes.
 
@@ -391,6 +414,8 @@ The output is shaped for a model:
   and `maxElements` filters. `format: "json"` returns every attribute.
 - `run_steps` reports each action's `changes` unless `reportsChanges` is
   false, and returns trees as compact text unless `treeFormat` is `json`.
+- `see` and `find` with `overlay` add the screenshot with their boxes, as a
+  JPEG.
 - Screenshots come back as JPEG, scaled to 1024 px on the long edge
   (`maxSize`), and `screenshot` crops to a `ref` or a `region` in points. The
   full PNG stays in the session directory.
@@ -421,7 +446,7 @@ step with an error naming what is missing.
 | Path | Holds |
 | --- | --- |
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, element refs and the compact tree |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, frame streams, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |

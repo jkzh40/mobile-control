@@ -203,3 +203,137 @@ struct CompareCommand: ParsableCommand {
         if comparison.score < minimumScore { throw ExitCode.failure }
     }
 }
+
+/// When a watched screen counts as changed and settled.
+struct ChangeOptions: ParsableArguments {
+    @Option(help: "Seconds without a change before the screen counts as settled.")
+    var quiet = 0.3
+
+    @Option(help: "Seconds of change after which the newest frame is taken anyway.")
+    var longest = 2.0
+
+    func validate() throws {
+        guard quiet > 0, longest >= quiet else { throw ValidationError("--quiet must be above 0 and up to --longest") }
+    }
+
+    var thresholds: ChangeGate.Thresholds { ChangeGate.Thresholds(settle: quiet, longest: longest) }
+}
+
+struct WatchCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "watch", abstract: "Print a JSON line per scene: each time the screen changes and settles.",
+        discussion: """
+            Each scene is the newest frame once the screen holds still for --quiet, written as a JPEG and read \
+            with Apple Vision. A still screen costs nothing, and frames that arrive while a scene is read are \
+            coalesced.
+            """)
+
+    @OptionGroup var destination: DestinationOptions
+    @OptionGroup var session: SessionFlags
+    @OptionGroup var frames: FrameOptions
+    @OptionGroup var change: ChangeOptions
+    @OptionGroup var vision: VisionOptions
+
+    @Option(help: "Scenes to print before stopping.")
+    var scenes: Int?
+
+    @Option(help: "Seconds to watch.")
+    var seconds = 30.0
+
+    @Flag(help: "Only detect scenes; do not read them.")
+    var noAnalysis = false
+
+    @Option(help: "The directory for the scenes' JPEGs. Defaults to a new one in the session's.")
+    var output: String?
+
+    func validate() throws {
+        guard seconds > 0 else { throw ValidationError("--seconds must be above 0") }
+        if let scenes, scenes < 1 { throw ValidationError("--scenes must be 1 or more") }
+    }
+
+    func run() throws {
+        let request = try frames.request()
+        let analyzer = noAnalysis ? nil : vision.analyzer
+        let limit = scenes
+        try destination.automation().withSession(options: session.options()) { record in
+            let directory = output.map(absolute) ?? record.newRunDirectory()
+            let printed = Locked(0)
+            let done = DispatchSemaphore(value: 0)
+            let watcher = try ScreenWatcher(
+                session: record, request: request, thresholds: change.thresholds, analyzer: analyzer,
+                directory: directory
+            ) { scene in
+                guard let line = try? JSONEncoder.compact.encode(scene) else { return }
+                FileHandle.standardOutput.write(line + Data("\n".utf8))
+                if printed.modify({ count in
+                    count += 1
+                    return count
+                }) == limit {
+                    done.signal()
+                }
+            }
+            let deadline = Date().addingTimeInterval(seconds)
+            while done.wait(timeout: .now() + 0.1) == .timedOut, Date() < deadline, !watcher.ended {}
+            watcher.stop()
+            if let failure = watcher.failure { throw MobileControlError.message(failure) }
+        }
+    }
+}
+
+struct WaitScreenCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "wait-screen",
+        abstract: "Wait until the screen's pixels settle, or until Apple Vision reads text on it, or no longer does.",
+        discussion: """
+            The pixel counterpart of wait-stable and wait, for screens the accessibility tree does not describe. \
+            Prints the scene that ended the wait, and exits 1 at --timeout.
+            """)
+
+    @OptionGroup var destination: DestinationOptions
+    @OptionGroup var session: SessionFlags
+    @OptionGroup var frames: FrameOptions
+    @OptionGroup var change: ChangeOptions
+    @OptionGroup var vision: VisionOptions
+
+    @Option(help: "Text to wait for, matched loosely.")
+    var text: String?
+
+    @Flag(help: "Wait until --text is no longer on the screen.")
+    var gone = false
+
+    @Option(help: "The lowest fuzzy text score that counts as a match, from 0 to 1.")
+    var minimumScore = 0.8
+
+    @Option(help: "Seconds to wait before failing.")
+    var timeout = 10.0
+
+    func validate() throws {
+        if gone, text == nil { throw ValidationError("--gone needs --text") }
+        guard timeout > 0 else { throw ValidationError("--timeout must be above 0") }
+    }
+
+    func run() throws {
+        let request = try frames.request()
+        let query = text
+        let threshold = minimumScore
+        let waitsGone = gone
+        let scene = try destination.automation().withSession(options: session.options()) { record in
+            try ScreenWatcher.wait(
+                session: record, request: request, thresholds: change.thresholds,
+                analyzer: query == nil ? nil : vision.analyzer, directory: record.newRunDirectory(), timeout: timeout
+            ) { scene in
+                guard let query else { return scene.provenance.settled }
+                let shows =
+                    scene.analysis?.elements.contains {
+                        MobileVisionTextMatcher.score(query: query, candidate: $0.label ?? "") >= threshold
+                    } ?? false
+                return shows != waitsGone
+            }
+        }
+        guard let scene else {
+            throw MobileControlError.message(
+                "the screen did not \(text.map { gone ? "lose \($0)" : "show \($0)" } ?? "settle") within \(timeout) s")
+        }
+        try printJSON(scene)
+    }
+}
