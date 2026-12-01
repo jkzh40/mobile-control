@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "failureContext": "screenshot",
@@ -26,7 +26,16 @@
         "type": "textField",
         "identifier": "login.email"
       },
-      "text": "person@example.com"
+      "text": "${EMAIL}"
+    },
+    {
+      "id": "enter-password",
+      "action": "type",
+      "selector": {
+        "type": "secureTextField",
+        "identifier": "login.password"
+      },
+      "text": "${PASSWORD}"
     },
     {
       "id": "submit",

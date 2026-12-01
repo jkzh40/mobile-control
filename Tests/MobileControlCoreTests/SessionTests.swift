@@ -52,10 +52,11 @@ final class SessionTests: XCTestCase {
         let artifacts = root.appending(path: "run")
         let session = runner.session(directory: root)
 
-        let results = try StepRunner(session: session, store: SessionStore(directory: root), artifacts: artifacts).run([
-            Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .button(.home)),
-            Step(id: "never", .screenshot),
-        ])
+        let results = try StepRunner(session: session, store: SessionStore(directory: root), artifacts: artifacts).run(
+            PlanRun(steps: [
+                Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .button(.home)),
+                Step(id: "never", .screenshot),
+            ]))
 
         XCTAssertEqual(results.map(\.id), ["first", "second", "fails"])
         XCTAssertEqual(runner.received.map(\.id), ["first", "second", "fails"])
@@ -99,8 +100,8 @@ extension SessionTests {
             session: runner.session(directory: root), store: SessionStore(directory: root),
             artifacts: root.appending(path: "run"))
 
-        let withContext = try stepRunner.run([Step(id: "save", tap, failureContext: .tree)])
-        let without = try stepRunner.run([Step(id: "save", tap, failureContext: FailureContext.none)])
+        let withContext = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: .tree)]))
+        let without = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: FailureContext.none)]))
 
         let context = try XCTUnwrap(withContext.last?.context)
         XCTAssertEqual(context.tree?.contains("e3 button #cancel"), true)
@@ -134,10 +135,11 @@ extension SessionTests {
 
         let results = try StepRunner(
             session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run")
-        ).run([
-            Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "find", .find(find)),
-            Step(id: "compare", .compare(compare)),
-        ])
+        ).run(
+            PlanRun(steps: [
+                Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "find", .find(find)),
+                Step(id: "compare", .compare(compare)),
+            ]))
 
         XCTAssertEqual(results.map(\.status), [.ok, .ok, .failed])
         guard case .found(let found, _) = results[1].output, case .compared(let comparison, _) = results[2].output
@@ -170,7 +172,7 @@ extension SessionTests {
         let results = try StepRunner(
             session: runner.session(directory: root), store: SessionStore(directory: root),
             artifacts: root.appending(path: "run")
-        ).run([Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "tap", tap)])
+        ).run(PlanRun(steps: [Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "tap", tap)]))
 
         XCTAssertEqual(results.map(\.status), [.ok, .ok])
         XCTAssertEqual(runner.received.map(\.command.action), ["target", "screenshot", "tapAt"])
@@ -181,6 +183,29 @@ extension SessionTests {
         XCTAssertEqual(
             plan?.commands.map(\.command), [.target(bundleIdentifier: "com.example.app"), tap],
             "the export keeps the selector, not the pixels")
+    }
+
+    /// The runner gets the value and the journal the name, so that a
+    /// password stays out of the session's record.
+    func testAVariableReachesTheRunnerFilledAndTheJournalAsWritten() throws {
+        let runner = try FakeRunner { step in
+            StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = runner.session(directory: root)
+        let plan = Plan(
+            bundleIdentifier: "com.example.app", initialState: .none,
+            commands: [Step(id: "password", .type(nil, text: "${PASSWORD}"))])
+
+        XCTAssertThrowsError(try plan.run(variables: ["OTHER": "x"]))
+        _ = try StepRunner(
+            session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run")
+        )
+        .run(try plan.run(variables: ["PASSWORD": "hunter2"]))
+
+        XCTAssertEqual(runner.received.last?.command, .type(nil, text: "hunter2"))
+        XCTAssertEqual(try session.journal.entries().last?.step?.command, .type(nil, text: "${PASSWORD}"))
     }
 
     /// A grey PNG with an asymmetric dark glyph, 48 pixels square, at origin

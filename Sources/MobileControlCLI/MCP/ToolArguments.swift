@@ -156,9 +156,10 @@ struct ClipArguments: ToolArguments {
 struct RunPlanArguments: ToolArguments {
     var device: String?
     var path: String
+    var variables: [String: String]?
     var verbose: Bool?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case device, path, verbose }
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, path, variables, verbose }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 

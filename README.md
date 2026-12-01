@@ -111,7 +111,7 @@ mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a re
 mobile-control journal [--since N] [--follow]       # the session in short, or new entries
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
 mobile-control journal mark start login | mark stop login   # name a range of the journal
-mobile-control run plan.json                        # or - for a plan on standard input
+mobile-control run plan.json [--var EMAIL=a@b.c]   # or - for a plan on standard input
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]'
 ```
 
@@ -441,7 +441,7 @@ fails. The report lists every step played, the failed one with its error.
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -557,6 +557,31 @@ selector names text or an image on the screen instead:
 [Examples/settings-by-text.json](Examples/settings-by-text.json) walks an
 iPad's Settings by the text on the screen.
 
+### Variables
+
+`${NAME}` in a plan's strings is a variable. `run --var NAME=value` gives
+its value, or else the environment does. MCP `run_plan` takes `variables`
+over the server's environment.
+
+```json
+{"action": "type", "selector": {"type": "secureTextField", "identifier": "login.password"}, "text": "${PASSWORD}"}
+```
+
+```sh
+PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=person@example.com
+```
+
+- A name is letters, digits and `_`, not starting with a digit. A variable
+  goes in any string: a `text`, a selector's field, a `url`, a bundle
+  identifier, the launch arguments and environment. A number, a boolean or
+  an option such as `orientation` takes none.
+- A plan that uses a variable without a value fails before it runs.
+- The journal records each step as the plan wrote it, with `${NAME}`, so
+  an export of the plan's run keeps the variables. Steps from shortcuts,
+  `steps` and MCP `run_steps` take no variables, and an export keeps the
+  literal values they typed. A result can still show a value: the tree after
+  a `type` shows the typed text, unless the field is secure.
+
 ### Assertions
 
 `assert` checks what the steps before it produced, so that a batch's `ok`
@@ -648,9 +673,9 @@ The output is shaped for a model:
   false, and returns trees as compact text unless `treeFormat` is `json`. A
   failed step's `context` is the tree unless `failureContext` says
   otherwise. A context screenshot comes back as a JPEG.
-- `run_plan` runs a plan file as CLI `run` does, and returns `succeeded`,
-  the step count, the `failed` step with its error and context, and the last
-  step's `changes`. The full report goes to `report.json` in the run's
+- `run_plan` runs a plan file as CLI `run` does, with `variables` for its
+  `${NAME}`, and returns `succeeded`, the step count, the `failed` step with
+  its error and context, and the last step's `changes`. The full report goes to `report.json` in the run's
   directory, and `report` gives its path. `verbose` returns every result,
   as `run_steps` does.
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of

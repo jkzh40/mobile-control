@@ -6,7 +6,7 @@ final class PlanTests: XCTestCase {
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
-            {"version": 7, "bundleIdentifier": "com.example.app", "initialState": "launch",
+            {"version": 8, "bundleIdentifier": "com.example.app", "initialState": "launch",
              "launchArguments": ["-flag"], "waitsForIdle": false, "reportsChanges": true,
              "commands": [
                {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 7},
@@ -92,7 +92,7 @@ final class PlanTests: XCTestCase {
     /// images resolve against the plan's directory.
     func testScreenStepsDecodeWithDefaultsAndReferencesFromThePlansDirectory() throws {
         let json = """
-            {"version": 7, "bundleIdentifier": "a", "commands": [
+            {"version": 8, "bundleIdentifier": "a", "commands": [
               {"action": "see", "icons": true},
               {"action": "find", "reference": "icons/play.png", "region": {"x": 0, "y": 0, "width": 10, "height": 10}},
               {"action": "compare", "reference": "/abs/slot.png", "region": {"x": 0, "y": 0, "width": 4, "height": 4}},
@@ -181,7 +181,7 @@ final class PlanTests: XCTestCase {
     /// A misspelled key would otherwise fall back to a default: a tap on the
     /// app's first element, or an app left running instead of launched.
     func testAMisspelledKeyFailsAtEachLevel() {
-        let plan = #"{"version": 7, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
+        let plan = #"{"version": 8, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
         let step = #"{"action": "tap", "selector": {"identifier": "x"}, "timout": 30}"#
         let selector = #"{"action": "tap", "selector": {"identifer": "x"}}"#
         let foreign = #"{"action": "screenshot", "selector": {"identifier": "x"}}"#
@@ -207,10 +207,22 @@ final class PlanTests: XCTestCase {
         for (initialState, ids) in [("activate", ["x", "x"]), ("launch", ["launch"])] {
             let commands = ids.map { #"{"id": "\#($0)", "action": "screenshot"}"# }.joined(separator: ",")
             let json = #"""
-                {"version": 7, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
+                {"version": 8, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
                 """#
             XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8)), json)
         }
+    }
+
+    /// URL percent-encodes the braces of a variable in a url, and a name
+    /// without a value is left for a later fill.
+    func testAVariableFillsAURLAndLeavesANameWithoutAValue() throws {
+        let url = Step(id: "open", .openURL(URL(string: "myapp://item/${ID}")!))
+        let text = Step(id: "name", .type(nil, text: "${FIRST} ${LAST}"))
+
+        XCTAssertEqual(try PlanVariables.names(in: url), ["ID"])
+        XCTAssertEqual(
+            try PlanVariables.fill(url, from: ["ID": "42"]).command, .openURL(URL(string: "myapp://item/42")!))
+        XCTAssertEqual(try PlanVariables.fill(text, from: ["FIRST": "Ada"]).command, .type(nil, text: "Ada ${LAST}"))
     }
 
     func testLineFramingKeepsAPartialLineForLater() throws {

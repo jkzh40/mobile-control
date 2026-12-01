@@ -20,21 +20,29 @@ public struct StepRunner: Sendable {
     /// is written as `NN-<id>.<extension>`, NN its position among the steps
     /// after the prologue, as default ids count, and 00 in the prologue. Its
     /// result carries the path. The journal names the steps' run by the time
-    /// it started.
-    public func run(_ steps: [Step]) throws -> [StepResult] {
+    /// it started, and records each step as written, before its variables
+    /// are filled.
+    public func run(_ planned: PlanRun) throws -> [StepResult] {
         let run = Timestamp.directoryName(Date())
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         var session = self.session
         var app: String?
         var results: [StepResult] = []
         var position = 0
-        for step in steps {
-            if !step.isPrologue { position += 1 }
+        for written in planned.steps {
+            if !written.isPrologue { position += 1 }
             let name = String(
-                format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
+                format: "%02d-%@", written.isPrologue ? 0 : position,
+                Self.fileName(written.id ?? written.command.action))
+            let filled = Result { try planned.playing(written) }
+            let step = (try? filled.get()) ?? written
             app = step.command.bundleIdentifier ?? app
             var result: StepResult
-            if let missing = try Self.missingApp(step, session: &session) {
+            if case .failure(let error) = filled {
+                result = StepResult(
+                    id: written.id ?? written.command.action, action: written.command.action, status: .failed,
+                    seconds: 0, error: "cannot fill the step's variables: \(error)", output: nil)
+            } else if let missing = try Self.missingApp(step, session: &session) {
                 result = missing
             } else {
                 if let app {
@@ -67,7 +75,7 @@ public struct StepRunner: Sendable {
             if let app { diagnose(&result, app: app, session: &session) }
             try session.journal.append(
                 .step(
-                    step, result: result, run: run, bundleIdentifier: app,
+                    written, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
                     logOffset: app.flatMap { session.logOffsets[$0] }))
             results.append(result)

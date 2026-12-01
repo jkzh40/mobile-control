@@ -50,20 +50,21 @@ public struct Automation: Sendable {
 
     /// Plays steps and reports them. artifacts defaults to a new directory in
     /// the session's. video records the run from the session's frames.
-    public func run(_ steps: [Step], options: SessionOptions, video: FrameRequest? = nil, artifacts: URL? = nil)
+    public func run(_ planned: PlanRun, options: SessionOptions, video: FrameRequest? = nil, artifacts: URL? = nil)
         throws -> Report
     {
         let running = try session()
-        if running == nil, video == nil, !steps.contains(where: \.command.needsSession) {
+        if running == nil, video == nil, !planned.steps.contains(where: \.command.needsSession) {
             let directory = artifacts ?? Self.newArtifactsDirectory()
             return Report(
                 device: device.identifier, artifacts: directory,
-                results: steps.map { StepRunner.location($0, on: device) }, videos: [])
+                results: try planned.steps.map { StepRunner.location(try planned.playing($0), on: device) },
+                videos: [])
         }
         return try withSession(options: options) { session in
             let directory = artifacts ?? session.newRunDirectory()
             let (results, videos) = try recording(video, session, into: directory) {
-                try StepRunner(session: session, store: launcher.store, artifacts: directory).run(steps)
+                try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned)
             }
             return Report(device: device.identifier, artifacts: directory, results: results, videos: videos)
         }

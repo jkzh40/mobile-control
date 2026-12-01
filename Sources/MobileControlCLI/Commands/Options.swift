@@ -73,16 +73,41 @@ struct ExecutionOptions: ParsableArguments {
 
     /// Prints the report as JSON, each tree as compact text unless json is
     /// set. Exits 1 when a step failed.
-    func run(_ steps: [Step], json: Bool = true) throws {
-        let report = try execute(steps)
+    func run(_ steps: [Step], json: Bool = true) throws { try run(PlanRun(steps: steps), json: json) }
+
+    func run(_ planned: PlanRun, json: Bool = true) throws {
+        let report = try execute(planned)
         try printJSON(json ? report : report.compacted())
         if !report.succeeded { throw ExitCode.failure }
     }
 
-    func execute(_ steps: [Step]) throws -> Report {
-        let all = screenshot ? steps + [Step(id: "final", .screenshot)] : steps
+    func execute(_ steps: [Step]) throws -> Report { try execute(PlanRun(steps: steps)) }
+
+    func execute(_ planned: PlanRun) throws -> Report {
+        var planned = planned
+        if screenshot { planned.steps.append(Step(id: "final", .screenshot)) }
         return try destination.automation().run(
-            all, options: session.options(), video: video ? try videoRequest() : nil, artifacts: output.map(absolute))
+            planned, options: session.options(), video: video ? try videoRequest() : nil,
+            artifacts: output.map(absolute))
+    }
+}
+
+/// The values of a plan's variables: --var, then the environment.
+struct VariableOptions: ParsableArguments {
+    @Option(name: .customLong("var"), help: ArgumentHelp("A value for ${NAME} in the plan.", valueName: "NAME=value"))
+    var assignments: [String] = []
+
+    func validate() throws { _ = try values() }
+
+    func values() throws -> [String: String] {
+        var values = ProcessInfo.processInfo.environment
+        for assignment in assignments {
+            guard let equals = assignment.firstIndex(of: "="), equals != assignment.startIndex else {
+                throw ValidationError("--var \(assignment) is not NAME=value")
+            }
+            values[String(assignment[..<equals])] = String(assignment[assignment.index(after: equals)...])
+        }
+        return values
     }
 }
 

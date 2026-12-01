@@ -143,6 +143,12 @@ final class MCPTools {
             [
                 "device": deviceProperty,
                 "path": string("The plan file: absolute, or relative to the server's working directory."),
+                "variables": .object([
+                    "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
+                    "description": .string(
+                        "Values for ${NAME} in the plan's strings, over the server's environment. The journal keeps "
+                            + "the names."),
+                ]),
                 "verbose": boolean("Return every step's result, as run_steps does."),
             ], required: ["path"]),
         tool(
@@ -442,8 +448,9 @@ final class MCPTools {
     }
 
     private func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
-        let steps = try Plan.read(absolute(request.path)).steps
-        let report = try reportOf(steps, request.device)
+        let planned = try Plan.read(absolute(request.path)).run(
+            variables: ProcessInfo.processInfo.environment.merging(request.variables ?? [:]) { $1 })
+        let report = try reportOf(planned, request.device)
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -541,7 +548,7 @@ final class MCPTools {
         let action = clear ? "clearLocation" : arguments["waypoints"] != nil ? "locationRoute" : "location"
         let request = try CommandArguments(action, from: arguments, app: false, except: ["clear"])
         let report = try automation(request.device).run(
-            [Step(id: action, request.command)], options: SessionOptions())
+            PlanRun(steps: [Step(id: action, request.command)]), options: SessionOptions())
         return try .json(report, isError: !report.succeeded)
     }
 
@@ -599,9 +606,13 @@ final class MCPTools {
 
     /// Runs steps in the device's session, starting one that lasts until shutdown.
     private func reportOf(_ steps: [Step], _ device: String?) throws -> Report {
+        try reportOf(PlanRun(steps: steps), device)
+    }
+
+    private func reportOf(_ planned: PlanRun, _ device: String?) throws -> Report {
         let automation = try automation(device)
         try ensureSession(automation)
-        return try automation.run(steps, options: SessionOptions())
+        return try automation.run(planned, options: SessionOptions())
     }
 
     /// The device's session, or one started that lasts until shutdown.

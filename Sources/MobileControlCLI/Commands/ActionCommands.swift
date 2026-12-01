@@ -7,11 +7,15 @@ import UniformTypeIdentifiers
 struct RunCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "run", abstract: "Run a JSON plan.",
-        discussion: "Reads the plan from standard input when the file is -. Its references then resolve from here.")
+        discussion: """
+            Reads the plan from standard input when the file is -. Its references then resolve from here. \
+            ${NAME} in the plan's strings takes the value of --var NAME=value, or else of the environment.
+            """)
 
     @Argument(help: "The plan file, or - for standard input.")
     var plan: String
 
+    @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws {
@@ -20,7 +24,7 @@ struct RunCommand: ParsableCommand {
             ? try Plan.decode(
                 FileHandle.standardInput.readDataToEndOfFile(), source: "standard input", referencesIn: absolute("."))
             : try Plan.read(absolute(plan))
-        try execution.run(decoded.steps)
+        try execution.run(try decoded.run(variables: try variables.values()))
     }
 }
 
