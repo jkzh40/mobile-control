@@ -160,8 +160,8 @@ public struct ScreenWait: Sendable, Equatable {
 
 extension Plan {
     /// The plan with each relative reference image path, the path of each
-    /// plan it runs, of each app it installs and of each push payload, resolved against directory,
-    /// the plan file's.
+    /// plan it runs, of each app it installs and of each push payload,
+    /// resolved against directory, the plan file's.
     public func resolvingReferences(relativeTo directory: URL) -> Plan {
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path

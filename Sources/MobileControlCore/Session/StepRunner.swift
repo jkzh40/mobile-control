@@ -135,8 +135,6 @@ public struct StepRunner: Sendable {
             error: "\(app) is not installed on \(session.device.name); list its apps with apps", output: nil)
     }
 
-    /// A step the Mac performs on the device. changing gets each app whose
-    /// installation the step changes.
     static func onDevice(_ step: Step, on device: DiscoveredDevice, changing: (String) -> Void = { _ in })
         -> StepResult
     {

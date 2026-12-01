@@ -395,8 +395,8 @@ final class CommandExecutor {
     }
 
     /// Swipes the selector's within element, or the app, until a snapshot
-    /// shows the selector's element. Fails after maxSwipes, or at a swipe after which the
-    /// tree did not change: the end of the content.
+    /// shows the selector's element. Fails after maxSwipes, or at a swipe
+    /// after which the tree did not change: the end of the content.
     private func scrolling(to selector: ElementSelector, direction: SwipeDirection, maxSwipes: Int) throws -> Output {
         let app = try current()
         let swiped = try selector.within.map { try ElementFinder(app: app).existing(ElementQuery($0)) } ?? app

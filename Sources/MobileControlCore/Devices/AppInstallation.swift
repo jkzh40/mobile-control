@@ -3,7 +3,6 @@ import Foundation
 /// Installs and removes apps with simctl on a simulator and devicectl on a
 /// device, without the runner.
 enum AppInstallation {
-    /// Installs the .app or .ipa at path.
     static func install(_ path: String, on device: DiscoveredDevice) throws {
         if device.kind == .simulator {
             try ProcessRunner.run(["xcrun", "simctl", "install", device.identifier, path], capture: true)

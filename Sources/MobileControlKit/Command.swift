@@ -129,7 +129,6 @@ public enum Command: Sendable, Equatable {
     case locationRoute(LocationRoute)
     /// Returns the device to its real location.
     case clearLocation
-    /// Installs the .app or .ipa at path, from the Mac.
     case install(path: String)
     case uninstall(bundleIdentifier: String)
     /// Uninstalls the app and installs it again, which clears its data and
