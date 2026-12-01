@@ -56,7 +56,8 @@ final class CaptureTests: XCTestCase {
 
     /// Through a real socket: every frame lands in the video at its device
     /// time, a landscape frame turns upright, and a frame of the other aspect
-    /// is letterboxed into the first frame's size.
+    /// is letterboxed into the first frame's size. The video ends when the
+    /// stream ended, one frame after the last, not when stop is called.
     func testTheRecorderWritesEachFrameUprightAtItsDeviceTime() throws {
         let jpeg = try image(.jpeg)
         let script: [(ScreenOrientation, Double)] = [
@@ -74,6 +75,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(server.finished.wait(timeout: .now() + 5) == .success)
         let deadline = Date().addingTimeInterval(5)
         while !recorder.streamEnded, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        Thread.sleep(forTimeInterval: 0.3)
         let summary = try recorder.stop()
 
         XCTAssertEqual(summary.frames, 4)
@@ -81,7 +83,7 @@ final class CaptureTests: XCTestCase {
         let asset = AVURLAsset(url: file)
         let track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
         XCTAssertEqual(track.naturalSize, CGSize(width: Self.height, height: Self.width))
-        XCTAssertEqual(CMTimeGetSeconds(asset.duration), 1.5, accuracy: 0.3)
+        XCTAssertEqual(CMTimeGetSeconds(asset.duration), 1.5 + 1 / 60, accuracy: 0.05)
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(
             track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])

@@ -22,6 +22,7 @@ public final class FrameStream: @unchecked Sendable {
     private var decoder = FrameDecoder()
     private var endReason: String?
     private var hasEnded = false
+    private var endTime: TimeInterval?
 
     public init(session: SessionRecord, request: FrameRequest, onFrame: @escaping @Sendable (Frame) -> Void) throws {
         self.onFrame = onFrame
@@ -42,6 +43,10 @@ public final class FrameStream: @unchecked Sendable {
     public var failure: String? { condition.withLock { endReason } }
 
     public var ended: Bool { condition.withLock { hasEnded } }
+
+    /// Seconds since the Mac started, when the stream ended: at its last
+    /// byte, at a failure, or at stop.
+    public var endedAt: TimeInterval? { condition.withLock { endTime } }
 
     /// Waits until the stream ends. False at timeout.
     public func waitUntilEnded(timeout: TimeInterval) -> Bool {
@@ -95,6 +100,7 @@ public final class FrameStream: @unchecked Sendable {
         condition.withLock {
             guard !hasEnded else { return }
             hasEnded = true
+            endTime = ProcessInfo.processInfo.systemUptime
             endReason = reason
             condition.broadcast()
         }

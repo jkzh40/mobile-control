@@ -24,6 +24,7 @@ public final class StreamRecorder: @unchecked Sendable {
     private let state = Locked(Progress())
     private let firstFrame = DispatchSemaphore(value: 0)
     private var pipeline: Pipeline?
+    private let framesPerSecond: Double
 
     struct Progress {
         var written = 0
@@ -44,6 +45,7 @@ public final class StreamRecorder: @unchecked Sendable {
     /// first frame is written, or throws when none arrives within timeout.
     public init(session: SessionRecord, file: URL, request: FrameRequest, timeout: TimeInterval = 10) throws {
         self.file = file
+        framesPerSecond = request.framesPerSecond
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: file)
         stream = try FrameStream(session: session, request: request) { [weak self] frame in self?.enqueue(frame) }
@@ -67,7 +69,12 @@ public final class StreamRecorder: @unchecked Sendable {
         queue.sync {}
         let progress = state.get()
         guard let pipeline else { throw MobileControlError.message(progress.failure ?? "the recording has no frame") }
-        let held = progress.lastArrival.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
+        // The last frame shows until the stream ended, which is before stop
+        // when the session ended it, and not while stop drains the queue. It
+        // shows for at least one frame at the stream's rate, or the video
+        // would end at its time and leave it out.
+        let ended = stream?.endedAt ?? ProcessInfo.processInfo.systemUptime
+        let held = max(progress.lastArrival.map { ended - $0 } ?? 0, 1 / framesPerSecond)
         let end = (progress.lastTime ?? pipeline.firstTime) - pipeline.firstTime + held
         try pipeline.finish(at: end)
         if let failure = progress.failure { throw MobileControlError.message("the recording failed: \(failure)") }
