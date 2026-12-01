@@ -24,7 +24,6 @@ public struct ScreenshotCrop: Sendable {
 
     public var commands: [Command] { (ref.map { [.exists(ElementSelector(ref: $0))] } ?? []) + [.screenshot] }
 
-    /// The screenshot the steps took, and its image cropped and scaled.
     /// report holds the results of commands, after any that start the app.
     public func image(from report: Report) throws -> (screenshot: String, image: Data) {
         guard report.succeeded, case .artifact(let artifact)? = report.results.last?.output,

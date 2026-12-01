@@ -433,7 +433,6 @@ final class MCPTools {
         return .text(CompactTree.text(tree, filter: filter))
     }
 
-    /// A plan's run in short. The failed step brings its error and context.
     private struct PlanSummary: Encodable {
         let succeeded: Bool
         let steps: Int
@@ -508,10 +507,7 @@ final class MCPTools {
     private func watch(_ request: WatchArguments) throws -> ToolResult {
         let thresholds = try request.thresholds()
         let automation = try automation(request.device)
-        try ensureSession(automation)
-        guard let session = try automation.session() else {
-            return .text("\(automation.device.name) has no session", isError: true)
-        }
+        let session = try ensureSession(automation)
         let scenes = Locked<[ScreenScene]>([])
         let totals = try ScreenWatcher.watch(
             session: session, request: try FrameRequest(), thresholds: thresholds,
@@ -608,9 +604,10 @@ final class MCPTools {
         return try automation.run(steps, options: SessionOptions())
     }
 
-    /// Starts a session that lasts until shutdown when the device has none.
-    private func ensureSession(_ automation: Automation) throws {
-        if try automation.session() == nil { try start(automation, options: SessionOptions()) }
+    /// The device's session, or one started that lasts until shutdown.
+    @discardableResult
+    private func ensureSession(_ automation: Automation) throws -> SessionRecord {
+        try automation.session() ?? start(automation, options: SessionOptions())
     }
 
     @discardableResult

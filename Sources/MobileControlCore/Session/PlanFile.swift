@@ -2,9 +2,7 @@ import Foundation
 import MobileControlKit
 
 extension Plan {
-    /// Decodes a plan and resolves its references against directory: the
-    /// plan file's, or the current one for standard input. source names the
-    /// plan in the error.
+    /// directory is the plan file's, or the current one for standard input.
     public static func decode(_ data: Data, source: String, referencesIn directory: URL) throws -> Plan {
         do {
             return try JSONDecoder().decode(Plan.self, from: data).resolvingReferences(relativeTo: directory)
@@ -13,7 +11,6 @@ extension Plan {
         }
     }
 
-    /// The plan in file, its references resolved against the file's directory.
     public static func read(_ file: URL) throws -> Plan {
         let data: Data
         do {

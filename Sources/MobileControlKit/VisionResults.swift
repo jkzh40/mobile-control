@@ -244,7 +244,6 @@ public struct ScreenScene: Codable, Equatable, Sendable {
 /// What a watch of the screen saw as a whole. The runner sends no frame for an
 /// identical capture, so a still screen leaves received at 0.
 public struct WatchTotals: Codable, Equatable, Sendable, CustomStringConvertible {
-    /// Frames the stream delivered.
     public var received: Int
     /// Frames a newer one replaced before the gate looked, during an analysis.
     public var superseded: Int

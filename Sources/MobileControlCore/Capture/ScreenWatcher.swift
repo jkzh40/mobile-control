@@ -77,7 +77,7 @@ public final class ScreenWatcher: @unchecked Sendable {
         finished.wait()
     }
 
-    /// The watch's frames so far. Read it after run, once the gate is idle.
+    /// Read it after run, once the gate is idle.
     public var totals: WatchTotals {
         condition.withLock {
             WatchTotals(
@@ -201,8 +201,7 @@ enum ScreenExpectation: Sendable {
 }
 
 extension ScreenWatcher {
-    /// Watches for seconds, or until limit scenes, passing each to onScene.
-    /// Returns the totals. Throws when the stream or onScene failed.
+    /// Throws when the stream or onScene failed, with the totals in the message.
     public static func watch(
         session: SessionRecord, request: FrameRequest, thresholds: ChangeGate.Thresholds = .init(),
         analyzer: MobileVisionAnalyzer?, directory: URL, seconds: TimeInterval, scenes limit: Int?,

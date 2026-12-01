@@ -193,8 +193,6 @@ struct TypeCommand: ParsableCommand {
     func run() throws { try execution.run(target.steps(try screenChecked(.type(selection.optionalQuery, text: text)))) }
 }
 
-/// The command, unless its selector finds text or an image and the command
-/// acts on no such target, as a plan's decoding rejects it.
 private func screenChecked(_ command: Command) throws -> Command {
     do {
         try command.checkScreenSelector()
