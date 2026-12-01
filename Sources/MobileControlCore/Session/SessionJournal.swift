@@ -1,7 +1,6 @@
 import Foundation
 import MobileControlKit
 
-/// One line of a session's journal.
 public struct JournalEntry: Codable, Sendable, Equatable {
     public enum Event: String, Codable, Sendable {
         case sessionStarted, step, recordingStarted, recordingStopped, sessionStopped
@@ -20,7 +19,6 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// The app's log, and how far it ran when the step ended, in bytes.
     public var log: String?
     public var logOffset: UInt64?
-    /// A recording's file.
     public var file: String?
     /// The device logs a session wrote when it stopped, and their errors.
     public var logs: [String]?

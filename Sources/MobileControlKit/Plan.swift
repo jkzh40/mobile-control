@@ -46,7 +46,6 @@ public enum InitialState: String, Codable, Sendable {
     case none
 }
 
-/// A JSON automation plan: the app, how it starts, and the commands to run.
 public struct Plan: Codable, Sendable, Equatable {
     public static let version = 5
 

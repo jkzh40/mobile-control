@@ -31,7 +31,6 @@ public enum ScreenOrientation: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// What a frames request asks the runner to stream.
 public struct FrameRequest: Codable, Sendable, Equatable {
     /// JPEG quality 0.6 keeps OCR and template matching as they are on a
     /// lossless capture, at about 220 KB a frame on an 11-inch iPad Pro, which
@@ -49,8 +48,6 @@ public struct FrameRequest: Codable, Sendable, Equatable {
     /// the connection closes.
     public var count: Int?
 
-    /// Throws when quality is outside 0 (excluded) to 1, the rate is not
-    /// positive, or count is below 1.
     public init(
         quality: Double = defaultQuality, framesPerSecond: Double = defaultFramesPerSecond, count: Int? = nil
     ) throws {
@@ -74,7 +71,6 @@ public struct FrameHeader: Codable, Sendable, Equatable {
     public var byteCount: Int
     /// Seconds since the device started, when the capture finished.
     public var time: Double
-    /// How long the capture took on the device.
     public var captureSeconds: Double
     public var orientation: ScreenOrientation
     /// Pixels per point.

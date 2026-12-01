@@ -239,7 +239,6 @@ public struct Coordinate: Codable, Sendable, Equatable {
     public var latitude: Double
     public var longitude: Double
 
-    /// Throws when latitude is outside -90...90 or longitude outside -180...180.
     public init(latitude: Double, longitude: Double) throws {
         guard (-90...90).contains(latitude), (-180...180).contains(longitude) else {
             throw CommandError("latitude runs from -90 to 90 and longitude from -180 to 180")
@@ -273,7 +272,6 @@ public struct LocationRoute: Sendable, Equatable {
     public var speed: Double
     public var updates: Updates
 
-    /// Throws without two waypoints, or without a positive speed and update step.
     public init(waypoints: [Coordinate], speed: Double, updates: Updates = .interval(1)) throws {
         guard waypoints.count >= 2 else { throw CommandError("a route needs at least two waypoints") }
         let step: Double

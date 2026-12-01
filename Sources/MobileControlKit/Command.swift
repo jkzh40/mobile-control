@@ -1,6 +1,5 @@
 import Foundation
 
-/// An element to find, and how long to wait for it to exist.
 public struct ElementQuery: Sendable, Equatable {
     public var selector: ElementSelector
     public var timeout: Double
@@ -52,8 +51,6 @@ public struct Gesture: Sendable, Equatable {
     public var space: CoordinateSpace
     public var touches: [[TouchSample]]
 
-    /// Throws when a finger has fewer than two samples, a time is negative or
-    /// not finite, or a finger's times decrease. Pixels are not accepted.
     public init(space: CoordinateSpace = .points, touches: [[TouchSample]]) throws {
         guard space != .pixels else { throw CommandError("a gesture's coordinates are points or normalized") }
         guard !touches.isEmpty else { throw CommandError("a gesture needs at least one finger") }
@@ -128,7 +125,6 @@ public enum Command: Sendable, Equatable {
     case tree(maxDepth: Int?)
     case audit
 
-    /// The JSON `action` of each case.
     public var action: String {
         switch self {
         case .launch: "launch"
@@ -224,7 +220,6 @@ extension Command: Codable {
 
     /// Decodes the command from an object that may also hold the keys in
     /// alongside, such as a step's id.
-    // swiftlint:disable:next cyclomatic_complexity - one case per action
     init(from decoder: any Decoder, alongside: Set<String>) throws {
         let c = try decoder.container(keyedBy: Key.self)
         let action = try c.decode(String.self, forKey: .action)
@@ -337,7 +332,6 @@ extension Command: Codable {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity - one case per action
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
         try c.encode(action, forKey: .action)
@@ -408,7 +402,6 @@ extension Command: Codable {
 }
 
 extension Command {
-    /// The element the command acts on, when it takes a selector.
     public var selector: ElementSelector? {
         switch self {
         case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _):
@@ -420,7 +413,6 @@ extension Command {
         }
     }
 
-    /// The command with its selector replaced.
     public func replacingSelector(with selector: ElementSelector) -> Command {
         func query(_ query: ElementQuery) -> ElementQuery { ElementQuery(selector, timeout: query.timeout) }
         switch self {

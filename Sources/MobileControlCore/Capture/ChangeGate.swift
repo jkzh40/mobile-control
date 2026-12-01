@@ -44,7 +44,6 @@ public struct ChangeEvidence: Codable, Equatable, Sendable {
     public let mean: Double
     /// The same over the most changed of the 8 by 8 cells.
     public let cell: Double
-    /// The interface turned.
     public let turned: Bool
 }
 

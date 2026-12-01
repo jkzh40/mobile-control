@@ -77,7 +77,6 @@ public struct SessionStore: Sendable {
 
     func remove(_ device: String) { try? FileManager.default.removeItem(at: recordFile(device)) }
 
-    /// A new directory for a session on the device.
     func newSessionDirectory(_ device: String) -> URL {
         directory.appending(path: "\(Timestamp.directoryName(Date()))-\(device)")
     }

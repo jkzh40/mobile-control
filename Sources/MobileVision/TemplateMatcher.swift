@@ -25,7 +25,6 @@ public struct TemplateMatchConfiguration: Sendable {
     }
 }
 
-/// Where a reference image shows on the screen.
 public struct TemplateMatch: Codable, Equatable, Sendable {
     /// In screenshot pixels.
     public let frame: Frame

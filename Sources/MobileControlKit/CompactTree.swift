@@ -1,6 +1,5 @@
 import Foundation
 
-/// Which elements a compact tree shows.
 public struct TreeFilter: Codable, Sendable, Equatable {
     /// Only controls an agent can act on: buttons, fields, switches, cells.
     public var interactiveOnly: Bool
@@ -24,10 +23,10 @@ public struct TreeFilter: Codable, Sendable, Equatable {
 /// The line holds the ref, the type, the label, `#` and the identifier, `=`
 /// and the value, the frame in points, and `disabled` or `selected`. A value
 /// that holds a JSON object shows as compact JSON with sorted keys, since
-/// apps write such keys in any order. An
-/// element shows when it has an identifier, a label, a value or a
-/// placeholder, or takes input, and its frame is not empty. Text that repeats
-/// its shown parent's label is left out, and a keyboard shows as one line.
+/// apps write such keys in any order. An element shows when it has an
+/// identifier, a label, a value or a placeholder, or takes input, and its
+/// frame is not empty. Text that repeats its shown parent's label is left
+/// out, and a keyboard shows as one line.
 public enum CompactTree {
     static let interactiveTypes: Set<String> = [
         "button", "link", "textField", "secureTextField", "searchField", "textView", "switch", "toggle", "slider",
@@ -113,7 +112,6 @@ public enum CompactTree {
         return (lines + (omitted > 0 ? ["… \(omitted) more elements"] : [])).joined(separator: "\n")
     }
 
-    /// The element whose ref is ref.
     public static func find(_ ref: String, in tree: ElementNode) -> ElementNode? {
         if tree.ref == ref { return tree }
         for child in tree.children ?? [] {

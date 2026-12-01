@@ -113,7 +113,6 @@ public struct Artifact: Codable, Sendable, Equatable {
     }
 }
 
-/// What a command returns, by kind.
 public enum Output: Codable, Sendable, Equatable {
     case element(ElementSnapshot)
     case tree(ElementNode)

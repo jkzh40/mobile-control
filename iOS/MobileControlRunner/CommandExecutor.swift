@@ -168,7 +168,6 @@ final class CommandExecutor {
 
     // MARK: - Commands
 
-    // swiftlint:disable:next cyclomatic_complexity - one case per command
     private func perform(_ command: Command) throws -> Output? {
         switch command {
         case .launch(let launch):
@@ -416,7 +415,6 @@ final class IssueLog: @unchecked Sendable {
 
     func begin() { lock.withLock { messages = [] } }
 
-    /// Stops collecting and returns what was collected.
     func end() -> [String] {
         lock.withLock {
             defer { messages = nil }

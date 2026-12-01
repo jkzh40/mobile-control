@@ -5,17 +5,16 @@ import Foundation
 ///
 /// An element keeps its ref across snapshots while it keeps its key. An
 /// element whose identifier no other element of its type has shared in the
-/// session is keyed by
-/// its type and identifier, so it keeps its ref when the app moves it to
-/// another container. Any other element is keyed by its type and its label,
-/// or its shared identifier, under two landmarks: its nearest ancestor with a
-/// unique identifier, and the last element with a unique identifier before
-/// it under that ancestor. Its place among the elements with that key there
-/// tells equal ones apart. In a list, a row's text and icons keep their refs
-/// while rows above them scroll away. Containers without identifiers come
-/// and go as a screen changes, so they take no part. An element's frame and
-/// value can change, and so can an identified element's label. A ref never
-/// names a different key later in the session.
+/// session is keyed by its type and identifier, so it keeps its ref when the
+/// app moves it to another container. Any other element is keyed by its type
+/// and its label, or its shared identifier, under two landmarks: its nearest
+/// ancestor with a unique identifier, and the last element with a unique
+/// identifier before it under that ancestor. Its place among the elements
+/// with that key there tells equal ones apart. In a list, a row's text and
+/// icons keep their refs while rows above them scroll away. Containers
+/// without identifiers come and go as a screen changes, so they take no
+/// part. An element's frame and value can change, and so can an identified
+/// element's label. A ref never names a different key later in the session.
 public struct ElementRefs: Sendable {
     private var refs: [String: String] = [:]
     /// Identifiers two elements of a type have shared in a snapshot. One

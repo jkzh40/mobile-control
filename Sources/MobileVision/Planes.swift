@@ -48,7 +48,6 @@ struct Pixels {
     let blue: Plane
     let alpha: Plane
 
-    /// image drawn into width by height, which scales it.
     init(_ image: CGImage, width: Int, height: Int) {
         let count = width * height
         var bytes = [UInt8](repeating: 0, count: count * 4)

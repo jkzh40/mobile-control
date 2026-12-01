@@ -49,7 +49,6 @@ struct VisionOptions: ParsableArguments {
     }
 }
 
-/// A region of the screenshot, in points or pixels.
 struct RegionOptions: ParsableArguments {
     @Option(parsing: .upToNextOption, help: "x y width height.")
     var region: [Double] = []

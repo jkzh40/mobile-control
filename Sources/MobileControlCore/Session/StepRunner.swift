@@ -90,7 +90,6 @@ public struct StepRunner: Sendable {
             error: "\(app) is not installed on \(session.device.name); list its apps with apps", output: nil)
     }
 
-    /// Performs a step that runs on the Mac.
     static func host(_ step: Step, on device: DiscoveredDevice) -> StepResult {
         let started = Date()
         let id = step.id ?? step.command.action

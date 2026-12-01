@@ -228,7 +228,6 @@ struct RecordWorkerCommand: ParsableCommand {
     @Option var output: String
     @OptionGroup var frames: FrameOptions
 
-    /// The command line of a worker for device.
     static func arguments(device: String, file: URL, request: FrameRequest) throws -> [String] {
         guard let executable = Bundle.main.executableURL?.path else {
             throw MobileControlError.message("cannot find the mobile-control executable")

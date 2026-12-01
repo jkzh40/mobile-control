@@ -33,7 +33,6 @@ public final class StreamRecorder: @unchecked Sendable {
         var lastArrival: TimeInterval?
     }
 
-    /// What a recording wrote.
     public struct Summary: Codable, Sendable {
         public let file: String
         public let frames: Int

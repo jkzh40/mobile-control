@@ -71,12 +71,10 @@ extension XCUIElement.ElementType {
     private static let names: [UInt: String] = Dictionary(
         uniqueKeysWithValues: ElementTypeName.allCases.map { ($0.elementType.rawValue, $0.rawValue) })
 
-    /// The ElementTypeName of the type, or its raw value for a type that has none.
     var name: String { Self.names[rawValue] ?? "type-\(rawValue)" }
 }
 
 extension ElementTypeName {
-    // swiftlint:disable:next cyclomatic_complexity - one case per type
     var elementType: XCUIElement.ElementType {
         switch self {
         case .any: .any

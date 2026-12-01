@@ -26,8 +26,6 @@ public final class FrameStream: @unchecked Sendable {
     private var endReason: String?
     private var hasEnded = false
 
-    /// Connects to the session's runner and asks it for frames. Throws when
-    /// the runner does not accept the connection.
     public init(session: SessionRecord, request: FrameRequest, onFrame: @escaping @Sendable (Frame) -> Void) throws {
         guard let port = NWEndpoint.Port(rawValue: session.port) else {
             throw MobileControlError.message("bad port \(session.port)")

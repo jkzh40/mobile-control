@@ -29,7 +29,6 @@ final class CommandServer: @unchecked Sendable {
         self.streamer = streamer
     }
 
-    /// Returns once the listener is ready, or throws when it fails.
     func start() throws {
         let ready = DispatchSemaphore(value: 0)
         let failure = Locked<NWError?>(nil)

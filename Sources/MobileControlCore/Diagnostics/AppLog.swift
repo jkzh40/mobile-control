@@ -14,7 +14,6 @@ import MobileControlKit
 ///
 /// A device's log needs root through `log collect`, so devices have none.
 enum AppLog {
-    /// The file an app's stream writes to.
     static func file(_ bundleIdentifier: String, session: SessionRecord) -> URL {
         session.directory.appending(path: "logs/\(bundleIdentifier).ndjson")
     }
