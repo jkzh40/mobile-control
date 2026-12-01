@@ -88,7 +88,9 @@ final class MCPTools {
             openURL (url). siri (text). appearance (light or dark). show (surface appSwitcher, notificationCenter, \
             controlCenter or spotlight); then read and tap it in com.apple.springboard with initialState none.
             App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
-            terminate. idleWaits (enabled).
+            terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). uninstall \
+            (bundleIdentifier). resetApp (bundleIdentifier, path) uninstalls and installs again, which clears the \
+            app's data: a device needs path, a simulator reinstalls its installed bundle without one.
             Read: screenshot, which returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit.
             Screen, read with Apple Vision on the Mac: see, find, compare and waitScreen take the fields of the \
             see, find, compare and wait_for_screen tools.

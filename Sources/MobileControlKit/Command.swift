@@ -126,6 +126,13 @@ public enum Command: Sendable, Equatable {
     case locationRoute(LocationRoute)
     /// Returns the device to its real location.
     case clearLocation
+    /// Installs the .app or .ipa at path, from the Mac.
+    case install(path: String)
+    case uninstall(bundleIdentifier: String)
+    /// Uninstalls the app and installs it again, which clears its data and
+    /// permissions: from path, or on a simulator without one, from the
+    /// installed bundle.
+    case resetApp(bundleIdentifier: String, path: String?)
     case button(DeviceButton)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
@@ -180,6 +187,9 @@ public enum Command: Sendable, Equatable {
         case .location: "location"
         case .locationRoute: "locationRoute"
         case .clearLocation: "clearLocation"
+        case .install: "install"
+        case .uninstall: "uninstall"
+        case .resetApp: "resetApp"
         case .button: "button"
         case .openURL: "openURL"
         case .siri: "siri"
@@ -201,7 +211,9 @@ public enum Command: Sendable, Equatable {
     /// a screen selector finds its target on the Mac.
     public var runsOnHost: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation, .see, .find, .compare, .waitScreen, .runPlan: true
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .see, .find, .compare,
+            .waitScreen, .runPlan:
+            true
         default: selector?.screen != nil
         }
     }
@@ -219,11 +231,11 @@ public enum Command: Sendable, Equatable {
         }
     }
 
-    /// Whether the command needs a session: all but the location commands,
-    /// which devicectl performs.
+    /// Whether the command needs a session: all but those the Mac performs
+    /// on the device itself, with devicectl or simctl.
     public var needsSession: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation: false
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp: false
         default: true
         }
     }
@@ -236,8 +248,8 @@ public enum Command: Sendable, Equatable {
             .orientation, .button, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
-            .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit, .see, .find, .compare,
-            .waitScreen, .runPlan:
+            .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .screenshot, .describe, .tree, .audit,
+            .see, .find, .compare, .waitScreen, .runPlan:
             false
         }
     }
@@ -316,7 +328,8 @@ extension Command: Codable {
         "drag": [.x, .y, .endX, .endY, .space, .pressSeconds, .velocity, .holdSeconds],
         "gesture": [.touches, .space], "pause": [.seconds], "waitStable": [.quiet, .timeout],
         "orientation": [.orientation], "location": [.latitude, .longitude],
-        "locationRoute": [.waypoints, .speed, .interval, .distance], "clearLocation": [], "button": [.button],
+        "locationRoute": [.waypoints, .speed, .interval, .distance], "clearLocation": [], "install": [.path],
+        "uninstall": [.bundleIdentifier], "resetApp": [.bundleIdentifier, .path], "button": [.button],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -464,6 +477,12 @@ extension Command: Codable {
                 throw DecodingError.dataCorruptedError(forKey: .waypoints, in: c, debugDescription: error.message)
             }
         case "clearLocation": self = .clearLocation
+        case "install": self = .install(path: try c.decode(String.self, forKey: .path))
+        case "uninstall": self = .uninstall(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
+        case "resetApp":
+            self = .resetApp(
+                bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier),
+                path: try c.decodeIfPresent(String.self, forKey: .path))
         case "button": self = .button(try c.decode(DeviceButton.self, forKey: .button))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
@@ -540,8 +559,12 @@ extension Command: Codable {
             try c.encode(launch.bundleIdentifier, forKey: .bundleIdentifier)
             try c.encode(launch.arguments, forKey: .arguments)
             try c.encode(launch.environment, forKey: .environment)
-        case .activate(let bundleIdentifier), .target(let bundleIdentifier):
+        case .activate(let bundleIdentifier), .target(let bundleIdentifier), .uninstall(let bundleIdentifier):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
+        case .install(let path): try c.encode(path, forKey: .path)
+        case .resetApp(let bundleIdentifier, let path):
+            try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
+            try c.encodeIfPresent(path, forKey: .path)
         case .idleWaits(let enabled): try c.encode(enabled, forKey: .enabled)
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)

@@ -127,7 +127,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 8
+    public static let version = 9
 
     /// Whether steps report what they changed on the screen when nothing
     /// says. A plan file does not, since a replay checks its steps' results

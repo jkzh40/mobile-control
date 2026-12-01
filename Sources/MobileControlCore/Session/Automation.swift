@@ -56,7 +56,7 @@ public struct Automation: Sendable {
         let running = try session()
         if running == nil, video == nil, !planned.steps.contains(where: \.command.needsSession) {
             let directory = artifacts ?? Self.newArtifactsDirectory()
-            let played = try planned.play { StepRunner.location(try planned.playing($1), on: device) }
+            let played = try planned.play { StepRunner.onDevice(try planned.playing($1), on: device) }
             return Report(
                 device: device.identifier, artifacts: directory, results: played.results, finally: played.finally,
                 videos: [])

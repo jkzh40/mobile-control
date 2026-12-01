@@ -50,7 +50,9 @@ public struct StepRunner: Sendable {
             if let app {
                 Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
             }
-            if !step.command.needsSession { return Self.location(step, on: session.device) }
+            if !step.command.needsSession {
+                return Self.onDevice(step, on: session.device) { session.installedApps[$0] = nil }
+            }
             if step.command.runsOnHost { return screen(step, session: session, name: names[index]) }
             return try runner(step)
         }
@@ -133,9 +135,13 @@ public struct StepRunner: Sendable {
             error: "\(app) is not installed on \(session.device.name); list its apps with apps", output: nil)
     }
 
-    static func location(_ step: Step, on device: DiscoveredDevice) -> StepResult {
+    /// A step the Mac performs on the device. changing gets each app whose
+    /// installation the step changes.
+    static func onDevice(_ step: Step, on device: DiscoveredDevice, changing: (String) -> Void = { _ in })
+        -> StepResult
+    {
         timed(step) {
-            try LocationSimulation.perform(step.command, on: device.identifier)
+            try DeviceSteps.perform(step.command, on: device, changing: changing)
             return (nil, nil)
         }
     }

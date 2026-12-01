@@ -7,7 +7,8 @@ struct MobileControl: ParsableCommand {
         abstract: "Drive an installed iOS app on a device or simulator through a signed XCUITest runner.",
         version: "1.0.0",
         subcommands: [
-            DevicesCommand.self, ActivateDeviceCommand.self, AppsCommand.self, ConfigureCommand.self,
+            DevicesCommand.self, ActivateDeviceCommand.self, AppsCommand.self, InstallCommand.self,
+            UninstallCommand.self, ResetAppCommand.self, ConfigureCommand.self,
             BuildCommand.self, SessionCommand.self, RunCommand.self, StepsCommand.self, TreeCommand.self,
             TapCommand.self,
             TapAtCommand.self, ElementAtCommand.self, TypeCommand.self, KeyCommand.self, WaitCommand.self,

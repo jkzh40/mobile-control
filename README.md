@@ -99,6 +99,9 @@ mobile-control appearance dark
 mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
+mobile-control install build/Example.app            # or an .ipa
+mobile-control uninstall <bundle-id>
+mobile-control reset-app <bundle-id> [--path build/Example.app]
 mobile-control screenshot <bundle-id> [--ref e12 | --region x y w h] [--max-size 1024] [--jpeg]
 mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--output DIR]
 mobile-control describe <bundle-id>
@@ -143,6 +146,15 @@ mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "
   hardware keyboard, and without one they report success and do nothing.
 - `location` runs on the Mac through devicectl, for devices and simulators,
   with or without a session. A route goes on moving while later commands run.
+- `install`, `uninstall` and `reset-app` run on the Mac, through simctl on
+  a simulator and devicectl on a device, with or without a session.
+  `reset-app` uninstalls the app and installs it again, which clears its
+  data and permissions. It installs from `--path`, or on a simulator
+  without it, from a copy of the installed bundle. A device needs `--path`:
+  devicectl cannot copy an installed app off the device. A path that holds
+  another app fails the reset before it uninstalls. In a session, a launch
+or activate of an app that is not installed fails at once, also after an
+`uninstall`.
 - `orientation` runs in the runner, through XCTest, for devices and
   simulators. An app that supports one orientation on a device stays in it.
 - `see`, `find`, `compare` and `wait-screen` run the plan steps of the same
@@ -458,7 +470,7 @@ failed one with its error.
 
 ```json
 {
-  "version": 8,
+  "version": 9,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -541,6 +553,9 @@ failed one with its error.
 | `location` | `latitude`, `longitude` | Simulate the location, from the Mac |
 | `locationRoute` | `waypoints` (`[{latitude, longitude}]`), `speed` (m/s), `interval` (s, 1) or `distance` (m) | Simulate movement along a route, from the Mac |
 | `clearLocation` | — | Return to the real location |
+| `install` | `path` | Install a .app or .ipa from the Mac |
+| `uninstall` | `bundleIdentifier` | Remove an app and its data |
+| `resetApp` | `bundleIdentifier`, optional `path` | Uninstall the app and install it again from `path`, or on a simulator from its installed bundle |
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
 | `tree` | `maxDepth` | The accessibility tree |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
@@ -559,8 +574,9 @@ failed one with its error.
 
 The reading fields say how Apple Vision reads the screen: `fast` (false),
 `languages`, `minimumTextHeight` (0.006 of the height), `controls` (true),
-`icons`, `objects` and `barcodes` (false). A relative `reference` path
-resolves against the plan file's directory.
+`icons`, `objects` and `barcodes` (false). A relative `reference` path, and
+the `path` of `install` and `resetApp`, resolve against the plan file's
+directory.
 
 A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
 "index"}`, each optional, with at least a type other than `any`, an identifier,
