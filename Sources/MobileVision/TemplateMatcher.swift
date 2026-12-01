@@ -275,6 +275,8 @@ final class Correlator {
     private let log2Width: vDSP_Length
     private let log2Height: vDSP_Length
     private let setup: FFTSetup
+    /// The product of the last correlation, which the inverse transform overwrites.
+    private var product: Spectrum
 
     static func powerOfTwo(_ value: Int) -> Int {
         var size = 1
@@ -288,6 +290,9 @@ final class Correlator {
         log2Width = vDSP_Length(paddedWidth.trailingZeroBitCount)
         log2Height = vDSP_Length(paddedHeight.trailingZeroBitCount)
         setup = vDSP_create_fftsetup(max(log2Width, log2Height), FFTRadix(kFFTRadix2))!
+        let count = paddedWidth * paddedHeight
+        product = Spectrum(
+            real: [Float](repeating: 0, count: count), imaginary: [Float](repeating: 0, count: count))
     }
 
     deinit { vDSP_destroy_fftsetup(setup) }
@@ -306,23 +311,26 @@ final class Correlator {
     }
 
     /// The image's correlation with the kernel at each offset, row by row in
-    /// the padded width.
+    /// the padded width. vDSP_zvmul only reads the spectra, so they are not
+    /// copied, and the product reuses the correlator's buffer.
     func correlate(_ image: Spectrum, _ kernel: Spectrum) -> [Float] {
         let count = image.real.count
-        var product = Spectrum(
-            real: [Float](repeating: 0, count: count), imaginary: [Float](repeating: 0, count: count))
-        var imageCopy = image
-        var kernelCopy = kernel
-        imageCopy.real.withUnsafeMutableBufferPointer { imageReal in
-            imageCopy.imaginary.withUnsafeMutableBufferPointer { imageImaginary in
-                kernelCopy.real.withUnsafeMutableBufferPointer { kernelReal in
-                    kernelCopy.imaginary.withUnsafeMutableBufferPointer { kernelImaginary in
+        // Moved out, not copied, so that its two buffers can be written at once.
+        var product = Spectrum(real: [], imaginary: [])
+        swap(&product, &self.product)
+        defer { swap(&product, &self.product) }
+        image.real.withUnsafeBufferPointer { imageReal in
+            image.imaginary.withUnsafeBufferPointer { imageImaginary in
+                kernel.real.withUnsafeBufferPointer { kernelReal in
+                    kernel.imaginary.withUnsafeBufferPointer { kernelImaginary in
                         product.real.withUnsafeMutableBufferPointer { productReal in
                             product.imaginary.withUnsafeMutableBufferPointer { productImaginary in
                                 var a = DSPSplitComplex(
-                                    realp: kernelReal.baseAddress!, imagp: kernelImaginary.baseAddress!)
+                                    realp: UnsafeMutablePointer(mutating: kernelReal.baseAddress!),
+                                    imagp: UnsafeMutablePointer(mutating: kernelImaginary.baseAddress!))
                                 var b = DSPSplitComplex(
-                                    realp: imageReal.baseAddress!, imagp: imageImaginary.baseAddress!)
+                                    realp: UnsafeMutablePointer(mutating: imageReal.baseAddress!),
+                                    imagp: UnsafeMutablePointer(mutating: imageImaginary.baseAddress!))
                                 var c = DSPSplitComplex(
                                     realp: productReal.baseAddress!, imagp: productImaginary.baseAddress!)
                                 // conj(kernel) times image.
