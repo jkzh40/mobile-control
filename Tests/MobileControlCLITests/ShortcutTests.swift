@@ -27,7 +27,21 @@ final class ShortcutTests: XCTestCase {
     /// Fails if the screen options bypass the rule a plan's selector keeps:
     /// text or an image excludes the tree's fields.
     func testAScreenSelectorOptionExcludesTheElementOptions() throws {
-        XCTAssertThrowsError(try SelectorOptions.parse(["--text", "General", "--type", "button"]))
+        XCTAssertThrowsError(try SelectorOptions.parse(["--text", "General", "--type", "button"])) {
+            XCTAssertEqual(
+                SelectorOptions.message(for: $0),
+                "--text or --image excludes --ref, --type, --id, --label and --value")
+        }
         XCTAssertNotNil(try SelectorOptions.parse(["--text", "General"]).optionalQuery?.selector.screen)
+    }
+
+    /// Fails when a selector field has no flag, so a CLI error would name
+    /// the plan's field, or when a flag in the table is not an option.
+    func testEverySelectorFieldHasAFlag() {
+        let help = SelectorOptions.helpMessage()
+        for field in ElementSelector.CodingKeys.allCases {
+            guard let flag = SelectorOptions.flags[field] else { return XCTFail("\(field.rawValue) has no flag") }
+            XCTAssertTrue(help.contains(flag + " "), "\(flag) is not an option")
+        }
     }
 }

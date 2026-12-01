@@ -316,19 +316,22 @@ public struct ElementSelector: Codable, Sendable, Equatable {
     /// The rules a selector's fields keep, wherever the selector comes from:
     /// a plan, an MCP call or the CLI's options.
     public func validate() throws {
-        if let index, index < 0 { throw CommandError("index is negative") }
-        if ref?.isEmpty == true { throw CommandError("a ref is empty") }
+        if let index, index < 0 { throw CommandError("\(.index) is negative") }
+        if ref?.isEmpty == true { throw CommandError("\(.ref) is empty") }
         if ref != nil, type != .any || identifier != nil || label != nil || value != nil || index != nil {
-            throw CommandError("a ref excludes the other selector fields")
+            throw CommandError(
+                "\(.ref) excludes \(.type), \(.identifier), \(.label), \(.value) and \(.index)")
         }
         if let screen {
             try screen.validate()
             if ref != nil || type != .any || identifier != nil || label != nil || value != nil {
-                throw CommandError("text or an image excludes ref, type, identifier, label and value")
+                throw CommandError(
+                    "\(.text) or \(.image) excludes \(.ref), \(.type), \(.identifier), \(.label) and \(.value)")
             }
         }
         guard namesAnElement else {
-            throw CommandError("a selector needs a ref, a type, an identifier, a label, a value, text or an image")
+            throw CommandError(
+                "a selector needs \(.ref), \(.type), \(.identifier), \(.label), \(.value), \(.text) or \(.image)")
         }
     }
 
@@ -350,7 +353,7 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         try container.encodeIfPresent(ref, forKey: .ref)
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable {
+    public enum CodingKeys: String, CodingKey, CaseIterable {
         case type, identifier, label, value, index, ref, text, image, region, space, minimumScore
     }
 

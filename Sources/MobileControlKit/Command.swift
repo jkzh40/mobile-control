@@ -213,7 +213,8 @@ public enum Command: Sendable, Equatable {
         case .tap, .doubleTap, .press, .wait, .waitGone, .exists: return
         default:
             if selector?.screen != nil {
-                throw CommandError("text or an image selects for tap, doubleTap, press, wait, waitGone and exists")
+                throw CommandError(
+                    "\(.text) or \(.image) selects for tap, doubleTap, press, wait, waitGone and exists")
             }
         }
     }
@@ -242,10 +243,47 @@ public enum Command: Sendable, Equatable {
     }
 }
 
+/// A broken rule of a command's fields. The message names selector fields
+/// as a plan writes them. A caller with other names for the fields, such as
+/// the CLI's flags, renders it with message(naming:).
 public struct CommandError: LocalizedError, Equatable {
-    public let message: String
-    public init(_ message: String) { self.message = message }
+    public enum Part: Equatable, Sendable {
+        case text(String)
+        case field(ElementSelector.CodingKeys)
+    }
+
+    public struct Message: ExpressibleByStringInterpolation, Equatable, Sendable {
+        public struct StringInterpolation: StringInterpolationProtocol {
+            var parts: [Part] = []
+            public init(literalCapacity: Int, interpolationCount: Int) {}
+            public mutating func appendLiteral(_ literal: String) { parts.append(.text(literal)) }
+            public mutating func appendInterpolation(_ field: ElementSelector.CodingKeys) {
+                parts.append(.field(field))
+            }
+            public mutating func appendInterpolation(_ value: some Any) {
+                parts.append(.text(String(describing: value)))
+            }
+        }
+
+        let parts: [Part]
+        public init(stringLiteral value: String) { parts = [.text(value)] }
+        public init(stringInterpolation: StringInterpolation) { parts = stringInterpolation.parts }
+    }
+
+    let parts: [Part]
+    public init(_ message: Message) { parts = message.parts }
+
+    public var message: String { message(naming: \.rawValue) }
     public var errorDescription: String? { message }
+
+    public func message(naming name: (ElementSelector.CodingKeys) -> String) -> String {
+        parts.map { part in
+            switch part {
+            case .text(let text): text
+            case .field(let field): name(field)
+            }
+        }.joined()
+    }
 }
 
 extension Command: Codable {

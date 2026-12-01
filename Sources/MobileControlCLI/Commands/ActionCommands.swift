@@ -225,7 +225,7 @@ private func screenChecked(_ command: Command) throws -> Command {
     do {
         try command.checkScreenSelector()
     } catch let error as CommandError {
-        throw ValidationError(error.message)
+        throw SelectorOptions.validationError(error)
     }
     return command
 }

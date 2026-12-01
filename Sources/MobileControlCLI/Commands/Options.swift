@@ -215,8 +215,20 @@ struct SelectorOptions: ParsableArguments {
         do {
             try selector.validate()
         } catch let error as CommandError {
-            throw ValidationError(error.message)
+            throw Self.validationError(error)
         }
+    }
+
+    /// The flag of each selector field.
+    static let flags: [ElementSelector.CodingKeys: String] = [
+        .type: "--type", .identifier: "--id", .label: "--label", .value: "--value", .index: "--index",
+        .ref: "--ref", .text: "--text", .image: "--image", .region: "--region", .space: "--region-space",
+        .minimumScore: "--minimum-score",
+    ]
+
+    /// error, naming the flags instead of the plan's fields.
+    static func validationError(_ error: CommandError) -> ValidationError {
+        ValidationError(error.message { flags[$0] ?? $0.rawValue })
     }
 
     /// Nil when no option names an element.

@@ -86,9 +86,9 @@ public struct ScreenTarget: Sendable, Equatable {
 
     public func validate() throws {
         guard (text?.isEmpty == false) != (image?.isEmpty == false) else {
-            throw CommandError("a screen selector needs text or an image, not both")
+            throw CommandError("a screen selector needs \(.text) or \(.image), not both")
         }
-        guard (0...1).contains(minimumScore) else { throw CommandError("minimumScore runs from 0 to 1") }
+        guard (0...1).contains(minimumScore) else { throw CommandError("\(.minimumScore) runs from 0 to 1") }
         try region.map(ScreenComparison.validate)
     }
 
