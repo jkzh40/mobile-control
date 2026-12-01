@@ -176,6 +176,23 @@ struct WatchArguments: ToolArguments {
     var quiet: Double?
     var longest: Double?
     var images: Bool?
+    var reading: ScreenReading
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        device = try c.decodeIfPresent(String.self, forKey: .device)
+        seconds = try c.decode(Double.self, forKey: .seconds)
+        scenes = try c.decode(Int.self, forKey: .scenes)
+        quiet = try c.decodeIfPresent(Double.self, forKey: .quiet)
+        longest = try c.decodeIfPresent(Double.self, forKey: .longest)
+        images = try c.decodeIfPresent(Bool.self, forKey: .images)
+        reading = try ScreenReading(from: decoder)
+        do {
+            try reading.validate()
+        } catch let error as CommandError {
+            throw MobileControlError.message(error.message)
+        }
+    }
 
     func thresholds() throws -> ChangeGate.Thresholds {
         guard seconds > 0, seconds <= Self.longestSeconds else {
@@ -194,7 +211,8 @@ struct WatchArguments: ToolArguments {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable { case device, seconds, scenes, quiet, longest, images }
-    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue)).union(
+        ScreenReading.CodingKeys.allCases.map(\.rawValue))
 }
 
 struct JournalArguments: ToolArguments {

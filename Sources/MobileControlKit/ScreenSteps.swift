@@ -25,6 +25,28 @@ public struct ScreenReading: Sendable, Equatable {
     }
 }
 
+/// The reading fields sit in the object of the step or tool call that reads
+/// the screen, beside its other fields. A missing field keeps its default.
+extension ScreenReading: Codable {
+    public enum CodingKeys: String, CodingKey, CaseIterable {
+        case fast, languages, minimumTextHeight, controls, icons, objects, barcodes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func optional<T: Decodable>(_ key: CodingKeys, _ value: inout T) throws {
+            if let decoded = try c.decodeIfPresent(T.self, forKey: key) { value = decoded }
+        }
+        try optional(.fast, &fast)
+        try optional(.languages, &languages)
+        try optional(.minimumTextHeight, &minimumTextHeight)
+        try optional(.controls, &controls)
+        try optional(.icons, &icons)
+        try optional(.objects, &objects)
+        try optional(.barcodes, &barcodes)
+    }
+}
+
 /// A search of the screen for text, a reference image, or both. A region in
 /// space limits the search. The step fails when nothing matches.
 public struct ScreenSearch: Sendable, Equatable {

@@ -347,9 +347,7 @@ extension Command: Codable {
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
-    static let readingFields: Set<Key> = [
-        .fast, .languages, .minimumTextHeight, .controls, .icons, .objects, .barcodes,
-    ]
+    static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
 
     /// The keys each action reads besides `action`. A step's object holds
     /// these and no others.
@@ -421,17 +419,7 @@ extension Command: Codable {
         func optional<T: Decodable>(_ key: Key, _ value: inout T) throws {
             if let decoded = try c.decodeIfPresent(T.self, forKey: key) { value = decoded }
         }
-        func reading() throws -> ScreenReading {
-            var reading = ScreenReading()
-            try optional(.fast, &reading.fast)
-            try optional(.languages, &reading.languages)
-            try optional(.minimumTextHeight, &reading.minimumTextHeight)
-            try optional(.controls, &reading.controls)
-            try optional(.icons, &reading.icons)
-            try optional(.objects, &reading.objects)
-            try optional(.barcodes, &reading.barcodes)
-            return reading
-        }
+        func reading() throws -> ScreenReading { try ScreenReading(from: decoder) }
         func validated<T>(_ value: T, _ validate: (T) -> () throws -> Void) throws -> T {
             do {
                 try validate(value)()
@@ -786,15 +774,7 @@ extension Command: Codable {
             try c.encode(call.variables, forKey: .variables)
         case .terminate, .screenshot, .describe, .audit, .clearLocation: break
         }
-        func encode(_ reading: ScreenReading) throws {
-            try c.encode(reading.fast, forKey: .fast)
-            try c.encode(reading.languages, forKey: .languages)
-            try c.encode(reading.minimumTextHeight, forKey: .minimumTextHeight)
-            try c.encode(reading.controls, forKey: .controls)
-            try c.encode(reading.icons, forKey: .icons)
-            try c.encode(reading.objects, forKey: .objects)
-            try c.encode(reading.barcodes, forKey: .barcodes)
-        }
+        func encode(_ reading: ScreenReading) throws { try reading.encode(to: encoder) }
     }
 }
 

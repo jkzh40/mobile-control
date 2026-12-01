@@ -63,4 +63,17 @@ final class MCPToolsTests: XCTestCase {
             XCTAssertTrue(text.contains("unknown key"), "\(tool): \(text)")
         }
     }
+
+    /// Fails when watch decodes a reading field but drops it.
+    func testWatchReadsTheScreenAsItsReadingFieldsSay() throws {
+        let arguments = try JSONValue.object([
+            "seconds": .number(5), "scenes": .number(3), "fast": .bool(true), "controls": .bool(false),
+            "languages": .array([.string("de-DE")]),
+        ]).arguments(WatchArguments.self)
+        var expected = ScreenReading()
+        expected.fast = true
+        expected.controls = false
+        expected.languages = ["de-DE"]
+        XCTAssertEqual(arguments.reading, expected)
+    }
 }

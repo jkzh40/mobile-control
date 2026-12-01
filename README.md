@@ -901,7 +901,8 @@ The output is shaped for a model:
   `scenes` (up to 20), both required. Each scene comes back as its `time`,
   its `text` and `controls` as `label @x,y,widthxheight` in pixels, and its
   frame's file, then the totals. `images` adds up to 4 frames spread over
-  the scenes, as JPEGs.
+  the scenes, as JPEGs. It takes the reading fields of `see`: `fast` reads
+  each scene sooner, and `controls: false` leaves the `controls` list out.
 - `journal` takes the CLI's options as `since`, `exportPlan`, `run`,
   `lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or
   `{"stop": name}` starts or stops a mark.

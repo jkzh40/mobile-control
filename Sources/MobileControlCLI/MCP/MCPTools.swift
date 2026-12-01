@@ -270,7 +270,7 @@ final class MCPTools {
             pixels, and its frame's file, then the watch's totals. Use it to follow a sequence, such as an \
             animation, a game round or a carousel, that wait_for_screen would see one scene of.
             """,
-            [
+            readingProperties.merging([
                 "device": deviceProperty,
                 "seconds": number("Seconds to watch, up to \(Int(WatchArguments.longestSeconds))."),
                 "scenes": integer("The most scenes to take, up to \(WatchArguments.mostScenes)."),
@@ -278,7 +278,7 @@ final class MCPTools {
                 "longest": number("Seconds of change after which the newest frame is taken anyway. Defaults to 2."),
                 "images": boolean(
                     "Also return up to \(MCPTools.watchImages) frames, spread over the scenes, as scaled JPEGs."),
-            ], required: ["seconds", "scenes"], readOnly: true),
+            ]) { $1 }, required: ["seconds", "scenes"], readOnly: true),
         tool(
             "compare",
             """
@@ -509,16 +509,16 @@ final class MCPTools {
     static let watchImages = 4
 
     /// A scene as a model reads it: text and controls as label @x,y,widthxheight
-    /// in pixels.
+    /// in pixels. A watch that reads no controls leaves their list out.
     private struct CompactScene: Encodable {
         let time: Double
         let sequence: Int
         let settled: Bool
         let file: String
         let text: [String]
-        let controls: [String]
+        let controls: [String]?
 
-        init(_ scene: ScreenScene) {
+        init(_ scene: ScreenScene, controls read: Bool) {
             time = (scene.time * 100).rounded() / 100
             sequence = scene.sequence
             settled = scene.provenance.settled
@@ -530,7 +530,7 @@ final class MCPTools {
                 return element.label.map { "\($0) \(box)" } ?? box
             }
             text = elements.filter { $0.kind == .text }.map(line)
-            controls = elements.filter { $0.kind == .control }.map(line)
+            controls = read ? elements.filter { $0.kind == .control }.map(line) : nil
         }
     }
 
@@ -541,7 +541,7 @@ final class MCPTools {
         let scenes = Locked<[ScreenScene]>([])
         let totals = try ScreenWatcher.watch(
             session: session, request: try FrameRequest(), thresholds: thresholds,
-            analyzer: MobileVisionAnalyzer(ScreenReading()), directory: session.newRunDirectory(),
+            analyzer: MobileVisionAnalyzer(request.reading), directory: session.newRunDirectory(),
             seconds: request.seconds, scenes: request.scenes
         ) { scene in scenes.modify { $0.append(scene) } }
         let taken = scenes.get()
@@ -549,7 +549,8 @@ final class MCPTools {
             let scenes: [CompactScene]
             let totals: WatchTotals
         }
-        var result = try ToolResult.json(Reply(scenes: taken.map(CompactScene.init), totals: totals))
+        var result = try ToolResult.json(
+            Reply(scenes: taken.map { CompactScene($0, controls: request.reading.controls) }, totals: totals))
         if request.images == true {
             for scene in Self.spread(taken, most: Self.watchImages) {
                 result.addImage(
@@ -706,7 +707,7 @@ final class MCPTools {
         .object(["type": .string("object"), "description": .string(description)])
     }
 
-    /// How Apple Vision reads the screen, for see, find and wait_for_screen.
+    /// How Apple Vision reads the screen, for see, find, wait_for_screen and watch.
     private static let readingProperties: [String: JSONValue] = [
         "fast": boolean("Favour OCR speed over accuracy."),
         "languages": .object([
