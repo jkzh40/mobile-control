@@ -2,6 +2,7 @@ import ArgumentParser
 import Foundation
 import MobileControlCore
 import MobileControlKit
+import UniformTypeIdentifiers
 
 struct RunCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -246,12 +247,68 @@ struct DragCommand: ParsableCommand {
 }
 
 struct ScreenshotCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "screenshot", abstract: "Capture the screen.")
+    static let configuration = CommandConfiguration(
+        commandName: "screenshot", abstract: "Capture the screen.",
+        discussion: """
+            Writes the full PNG. --ref, --region, --max-size or --jpeg also write the screenshot cropped, scaled \
+            or as JPEG next to it, and the report's last result names that file.
+            """)
 
     @OptionGroup var target: TargetOptions
+
+    @Option(help: "Crop to this element of the last tree, such as e12.")
+    var ref: String?
+
+    @Option(parsing: .upToNextOption, help: "Crop to x y width height in points.")
+    var region: [Double] = []
+
+    @Option(help: "The long edge in pixels.")
+    var maxSize: Int?
+
+    @Flag(help: "Write a JPEG instead of a PNG.")
+    var jpeg = false
+
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.screenshot)) }
+    private var reshapes: Bool { ref != nil || !region.isEmpty || maxSize != nil || jpeg }
+
+    func validate() throws {
+        guard region.isEmpty || region.count == 4 else { throw ValidationError("--region takes x y width height") }
+        if reshapes, execution.screenshot {
+            throw ValidationError("--screenshot goes with none of --ref, --region, --max-size and --jpeg")
+        }
+        _ = try crop()
+    }
+
+    private func crop() throws -> ScreenshotCrop {
+        do {
+            return try ScreenshotCrop(
+                ref: ref,
+                region: region.count == 4
+                    ? Frame(x: region[0], y: region[1], width: region[2], height: region[3]) : nil,
+                longEdge: maxSize ?? 0, type: jpeg ? .jpeg : .png)
+        } catch {
+            throw ValidationError(error.localizedDescription)
+        }
+    }
+
+    func run() throws {
+        guard reshapes else { return try execution.run(target.steps(.screenshot)) }
+        let crop = try crop()
+        var report = try execution.execute(target.plan(crop.commands.map { Step($0) }).steps)
+        if report.succeeded {
+            let (screenshot, image) = try crop.image(from: report)
+            let extensionName = jpeg ? "jpg" : "png"
+            let file = URL(fileURLWithPath: screenshot).deletingPathExtension()
+            let written = file.deletingLastPathComponent().appending(
+                path: "\(file.lastPathComponent)-cropped.\(extensionName)")
+            try image.write(to: written)
+            report.results[report.results.count - 1].output = .artifact(
+                Artifact(fileExtension: extensionName, path: written.path))
+        }
+        try printJSON(report)
+        if !report.succeeded { throw ExitCode.failure }
+    }
 }
 
 struct DescribeCommand: ParsableCommand {

@@ -98,7 +98,7 @@ mobile-control appearance dark
 mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
-mobile-control screenshot <bundle-id>
+mobile-control screenshot <bundle-id> [--ref e12 | --region x y w h] [--max-size 1024] [--jpeg]
 mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--output DIR]
 mobile-control describe <bundle-id>
 mobile-control audit <bundle-id>
@@ -139,6 +139,10 @@ mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "
   contour-based icon candidates, which take seconds more. `--objects` adds
   regions that stand out as objects, and `--barcodes` QR codes and barcodes
   with their payloads, 0.4 s more. See [Vision](#vision).
+- `screenshot` writes the full PNG. `--ref` or `--region` in points crops it,
+  `--max-size` fits its long edge, and `--jpeg` encodes it as JPEG, as MCP
+  `screenshot` does. The result goes next to the PNG as `<name>-cropped`, and
+  the report's last result names it.
 - `frames` reports the stream's rate, gaps and frame sizes. `--output` writes
   each frame as a JPEG.
 

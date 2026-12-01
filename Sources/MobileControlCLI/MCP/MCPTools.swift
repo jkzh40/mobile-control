@@ -2,6 +2,7 @@ import Foundation
 import MobileControlCore
 import MobileControlKit
 import MobileVision
+import UniformTypeIdentifiers
 
 /// The MCP server's tools. A tool that drives a device uses the device's
 /// session, and starts one when it has none. The sessions this server started
@@ -400,25 +401,14 @@ final class MCPTools {
     }
 
     private func screenshot(_ request: ScreenshotArguments) throws -> ToolResult {
-        let commands: [Command] = (request.ref.map { [.exists(ElementSelector(ref: $0))] } ?? []) + [.screenshot]
-        let report = try reportOf(Plan.steps(commands, on: request.bundleIdentifier), request.device)
-        guard report.succeeded, case .artifact(let artifact)? = report.results.last?.output,
-            let path = artifact.path, let png = FileManager.default.contents(atPath: path)
-        else { return try .json(report, isError: true) }
-        var crop = request.region
-        if let ref = request.ref {
-            let found = report.results.dropLast().last?.output
-            guard case .element(let element)? = found, element.exists, let frame = element.frame else {
-                return .text("no element \(ref) on the screen", isError: true)
-            }
-            crop = frame
-        }
+        let crop = try ScreenshotCrop(
+            ref: request.ref, region: request.region, longEdge: request.maxSize ?? ModelImage.defaultLongEdge,
+            type: .jpeg)
+        let report = try reportOf(Plan.steps(crop.commands, on: request.bundleIdentifier), request.device)
+        guard report.succeeded else { return try .json(report, isError: true) }
+        let (path, image) = try crop.image(from: report)
         var result = ToolResult.text(path)
-        result.addImage(
-            try ModelImage.jpeg(
-                png: png, crop: crop, scale: artifact.scale ?? 1,
-                longEdge: request.maxSize ?? ModelImage.defaultLongEdge),
-            mimeType: "image/jpeg")
+        result.addImage(image, mimeType: "image/jpeg")
         return result
     }
 

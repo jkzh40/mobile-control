@@ -5,17 +5,22 @@ import MobileControlKit
 import MobileVision
 import UniformTypeIdentifiers
 
-/// A screenshot made small for a model: cropped to a region, scaled so its
-/// long edge fits, and encoded as JPEG. The full PNG stays in the artifacts.
+/// A screenshot made small for a model or a reader: cropped to a region,
+/// scaled so its long edge fits, and encoded as JPEG or PNG. The full PNG
+/// stays in the artifacts.
 public enum ModelImage {
     public static let defaultLongEdge = 1024
     static let quality = 0.8
 
-    /// crop is in points, which scale turns into the upright PNG's pixels. A long
-    /// edge of 0 keeps the size.
     public static func jpeg(png: Data, crop: Frame? = nil, scale: Double = 1, longEdge: Int = defaultLongEdge)
         throws -> Data
     {
+        try encode(png: png, crop: crop, scale: scale, longEdge: longEdge, as: .jpeg)
+    }
+
+    /// crop is in points, which scale turns into the upright PNG's pixels. A long
+    /// edge of 0 keeps the size.
+    public static func encode(png: Data, crop: Frame?, scale: Double, longEdge: Int, as type: UTType) throws -> Data {
         var image = try ScreenImage.upright(png)
         if let crop {
             let pixels = CGRect(
@@ -45,11 +50,14 @@ public enum ModelImage {
             image = scaled
         }
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
-        else { throw MobileControlError.message("cannot encode JPEG") }
+        guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil) else {
+            throw MobileControlError.message("cannot encode \(type.preferredFilenameExtension ?? type.identifier)")
+        }
         CGImageDestinationAddImage(
             destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { throw MobileControlError.message("cannot encode JPEG") }
+        guard CGImageDestinationFinalize(destination) else {
+            throw MobileControlError.message("cannot encode \(type.preferredFilenameExtension ?? type.identifier)")
+        }
         return output as Data
     }
 }

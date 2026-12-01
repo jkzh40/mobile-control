@@ -122,6 +122,28 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(scaled.height, 50)
     }
 
+    /// Fails if a ref's crop stops reading the element's frame from the step
+    /// before the screenshot, or forgets the screen's scale.
+    func testAScreenshotCropOnARefCropsToTheElementsFrameTimesTheScale() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+        try image(width: 400, height: 200).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let crop = try ScreenshotCrop(ref: "e12", region: nil, longEdge: 0, type: .png)
+        let element = ElementSnapshot(exists: true, hittable: true, frame: Frame(x: 10, y: 10, width: 50, height: 25))
+        let report = Report(
+            device: "device", artifacts: file.deletingLastPathComponent(),
+            results: [
+                StepResult(id: "exists", action: "exists", status: .ok, seconds: 0, output: .element(element)),
+                StepResult(
+                    id: "screenshot", action: "screenshot", status: .ok, seconds: 0,
+                    output: .artifact(Artifact(fileExtension: "png", path: file.path, scale: 2))),
+            ], videos: [])
+
+        let cropped = try size(of: crop.image(from: report).image)
+        XCTAssertEqual(cropped.width, 100)
+        XCTAssertEqual(cropped.height, 50)
+    }
+
     private func image(width: Int, height: Int) throws -> Data {
         let context = try XCTUnwrap(
             CGContext(
