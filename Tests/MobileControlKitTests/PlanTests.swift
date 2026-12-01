@@ -137,6 +137,11 @@ final class PlanTests: XCTestCase {
         }
     }
 
+    func testANegativeTimeoutFailsToDecode() {
+        let json = #"{"action": "wait", "selector": {"label": "x"}, "timeout": -5}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)))
+    }
+
     func testTwoStepsWithOneIdFailToDecode() {
         for (initialState, ids) in [("activate", ["x", "x"]), ("launch", ["launch"])] {
             let commands = ids.map { #"{"id": "\#($0)", "action": "screenshot"}"# }.joined(separator: ",")

@@ -234,8 +234,7 @@ extension Command: Codable {
         try decoder.rejectUnknownKeys(Set(fields.map(\.rawValue) + [Key.action.rawValue]).union(alongside), in: action)
         func query() throws -> ElementQuery {
             ElementQuery(
-                try c.decode(ElementSelector.self, forKey: .selector),
-                timeout: try c.decodeIfPresent(Double.self, forKey: .timeout) ?? 5)
+                try c.decode(ElementSelector.self, forKey: .selector), timeout: try seconds(.timeout, default: 5))
         }
         func point(_ x: Key, _ y: Key) throws -> Point {
             Point(x: try c.decode(Double.self, forKey: x), y: try c.decode(Double.self, forKey: y))
