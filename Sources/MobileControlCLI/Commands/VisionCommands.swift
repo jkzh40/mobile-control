@@ -263,8 +263,7 @@ struct WatchCommand: ParsableCommand {
                 session: record, request: request, thresholds: change.thresholds, analyzer: analyzer,
                 directory: directory
             ) { scene in
-                guard let line = try? JSONEncoder.compact.encode(scene) else { return }
-                FileHandle.standardOutput.write(line + Data("\n".utf8))
+                FileHandle.standardOutput.write(try JSONEncoder.compact.encode(scene) + Data("\n".utf8))
                 if printed.modify({ count in
                     count += 1
                     return count
@@ -302,7 +301,7 @@ struct WaitScreenCommand: ParsableCommand {
     var gone = false
 
     @Option(help: "The lowest fuzzy text score that counts as a match, from 0 to 1.")
-    var minimumScore = 0.8
+    var minimumScore = ScreenExpectation.defaultMinimumScore
 
     @Option(help: "Seconds to wait before failing.")
     var timeout = 10.0
@@ -314,25 +313,11 @@ struct WaitScreenCommand: ParsableCommand {
 
     func run() throws {
         let request = try frames.request()
-        let query = text
-        let threshold = minimumScore
-        let waitsGone = gone
+        let expectation = try ScreenExpectation(text: text, gone: gone, minimumScore: minimumScore)
         let scene = try destination.automation().withSession(options: session.options()) { record in
             try ScreenWatcher.wait(
-                session: record, request: request, thresholds: change.thresholds,
-                analyzer: query == nil ? nil : vision.analyzer, directory: record.newRunDirectory(), timeout: timeout
-            ) { scene in
-                guard let query else { return scene.provenance.settled }
-                let shows =
-                    scene.analysis?.elements.contains {
-                        MobileVisionTextMatcher.score(query: query, candidate: $0.label ?? "") >= threshold
-                    } ?? false
-                return shows != waitsGone
-            }
-        }
-        guard let scene else {
-            throw MobileControlError.message(
-                "the screen did not \(text.map { gone ? "lose \($0)" : "show \($0)" } ?? "settle") within \(timeout) s")
+                for: expectation, session: record, request: request, thresholds: change.thresholds,
+                analyzer: vision.analyzer, directory: record.newRunDirectory(), timeout: timeout)
         }
         try printJSON(scene)
     }

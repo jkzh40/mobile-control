@@ -100,11 +100,7 @@ public struct ChangeGate: Sendable {
     /// Takes a frame in. A still screen sends no frames, so time also passes
     /// through tick.
     public mutating func frame(_ signature: FrameSignature, sequence: Int, at time: Double) -> Decision? {
-        if let previous, !thresholds.counts(signature.change(from: previous)) {
-            // No motion since the last frame: only the newest frame moves on.
-        } else {
-            lastMotion = time
-        }
+        if previous.map({ thresholds.counts(signature.change(from: $0)) }) ?? true { lastMotion = time }
         previous = signature
         newest = (sequence, signature)
         if firstChange == nil, taken.map({ thresholds.counts(signature.change(from: $0)) }) ?? true {

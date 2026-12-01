@@ -39,7 +39,7 @@ public final class ScreenWatcher: @unchecked Sendable {
 
     private let directory: URL
     private let analyzer: MobileVisionAnalyzer?
-    private let onScene: @Sendable (Scene) -> Void
+    private let onScene: @Sendable (Scene) throws -> Void
     private let condition = NSCondition()
     private var pending: FrameStream.Frame?
     private var stopped = false
@@ -49,10 +49,10 @@ public final class ScreenWatcher: @unchecked Sendable {
     private var workerFailure: String?
 
     /// Starts watching. onScene runs on the watcher's thread; the watcher
-    /// takes no frame while it runs.
+    /// takes no frame while it runs. An error it throws ends the watch.
     public init(
         session: SessionRecord, request: FrameRequest, thresholds: ChangeGate.Thresholds = .init(),
-        analyzer: MobileVisionAnalyzer?, directory: URL, onScene: @escaping @Sendable (Scene) -> Void
+        analyzer: MobileVisionAnalyzer?, directory: URL, onScene: @escaping @Sendable (Scene) throws -> Void
     ) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.directory = directory
@@ -104,9 +104,8 @@ public final class ScreenWatcher: @unchecked Sendable {
                 } else {
                     decision = gate.tick(at: ProcessInfo.processInfo.systemUptime)
                 }
-                if let decision, let newest, newest.header.sequence == decision.sequence {
-                    onScene(try scene(newest, decision))
-                }
+                // The gate decides on the newest frame it was given.
+                if let decision, let newest { try onScene(try scene(newest, decision)) }
             } catch {
                 condition.withLock { workerFailure = error.localizedDescription }
                 stream?.stop()
@@ -154,26 +153,78 @@ public final class ScreenWatcher: @unchecked Sendable {
     }
 }
 
+/// What a wait on the screen ends at.
+public enum ScreenExpectation: Sendable {
+    /// The first scene that settled.
+    case settled
+    /// The first scene whose text matches, at minimumScore or above.
+    case shows(String, minimumScore: Double)
+    /// The first scene whose text no longer matches.
+    case gone(String, minimumScore: Double)
+
+    /// The fuzzy text score that counts as a match by default.
+    public static let defaultMinimumScore = 0.8
+
+    public init(text: String?, gone: Bool, minimumScore: Double = defaultMinimumScore) throws {
+        switch (text, gone) {
+        case (nil, true): throw MobileControlError.message("waiting for text to go needs the text")
+        case (nil, false): self = .settled
+        case (let text?, false): self = .shows(text, minimumScore: minimumScore)
+        case (let text?, true): self = .gone(text, minimumScore: minimumScore)
+        }
+    }
+
+    /// Text needs each scene read.
+    public var needsAnalysis: Bool {
+        if case .settled = self { return false }
+        return true
+    }
+
+    func isMet(by scene: ScreenWatcher.Scene) -> Bool {
+        switch self {
+        case .settled: return scene.provenance.settled
+        case .shows(let text, let minimum): return Self.shows(text, minimum, scene)
+        case .gone(let text, let minimum): return !Self.shows(text, minimum, scene)
+        }
+    }
+
+    private static func shows(_ text: String, _ minimum: Double, _ scene: ScreenWatcher.Scene) -> Bool {
+        scene.analysis?.elements.contains { element in
+            element.label.map { MobileVisionTextMatcher.score(query: text, candidate: $0) >= minimum } ?? false
+        } ?? false
+    }
+
+    var failure: String {
+        switch self {
+        case .settled: "settle"
+        case .shows(let text, _): "show \(text)"
+        case .gone(let text, _): "lose \(text)"
+        }
+    }
+}
+
 extension ScreenWatcher {
-    /// The first scene that accepts, or nil when none does within timeout.
+    /// The first scene that meets expectation. Throws at timeout.
     public static func wait(
-        session: SessionRecord, request: FrameRequest, thresholds: ChangeGate.Thresholds = .init(),
-        analyzer: MobileVisionAnalyzer?, directory: URL, timeout: TimeInterval,
-        until accepts: @escaping @Sendable (Scene) -> Bool
-    ) throws -> Scene? {
+        for expectation: ScreenExpectation, session: SessionRecord, request: FrameRequest,
+        thresholds: ChangeGate.Thresholds = .init(), analyzer: MobileVisionAnalyzer, directory: URL,
+        timeout: TimeInterval
+    ) throws -> Scene {
         let found = Locked<Scene?>(nil)
         let done = DispatchSemaphore(value: 0)
         let watcher = try ScreenWatcher(
-            session: session, request: request, thresholds: thresholds, analyzer: analyzer, directory: directory
+            session: session, request: request, thresholds: thresholds,
+            analyzer: expectation.needsAnalysis ? analyzer : nil, directory: directory
         ) { scene in
-            guard found.get() == nil, accepts(scene) else { return }
+            guard found.get() == nil, expectation.isMet(by: scene) else { return }
             found.set(scene)
             done.signal()
         }
         let deadline = Date().addingTimeInterval(timeout)
         while done.wait(timeout: .now() + 0.1) == .timedOut, Date() < deadline, !watcher.ended {}
         watcher.stop()
-        if found.get() == nil, let failure = watcher.failure { throw MobileControlError.message(failure) }
-        return found.get()
+        if let scene = found.get() { return scene }
+        if let failure = watcher.failure { throw MobileControlError.message(failure) }
+        throw MobileControlError.message("the screen did not \(expectation.failure) within \(timeout) s")
     }
 }

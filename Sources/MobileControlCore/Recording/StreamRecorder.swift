@@ -114,7 +114,7 @@ private final class Pipeline {
     private let input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let canvas: CGSize
-    private var decoder: JPEGDecoder
+    private let decoder: JPEGDecoder
     private var rotation: VTPixelRotationSession?
     private var transfer: VTPixelTransferSession?
     private var rotatedPools: [String: CVPixelBufferPool] = [:]
@@ -155,6 +155,11 @@ private final class Pipeline {
             throw MobileControlError.message("cannot start the video: \(writer.error?.localizedDescription ?? "")")
         }
         writer.startSession(atSourceTime: .zero)
+    }
+
+    deinit {
+        if let rotation { VTPixelRotationSessionInvalidate(rotation) }
+        if let transfer { VTPixelTransferSessionInvalidate(transfer) }
     }
 
     /// The longest a frame waits for the encoder to take it. The encoder
@@ -259,7 +264,7 @@ private final class Pipeline {
 
 /// VideoToolbox's JPEG decoder, in hardware on Apple silicon. Every frame of
 /// a stream has the panel's size, so one session serves the recording.
-private struct JPEGDecoder {
+private final class JPEGDecoder {
     let size: CGSize
     private let format: CMVideoFormatDescription
     private let session: VTDecompressionSession
@@ -289,6 +294,8 @@ private struct JPEGDecoder {
         guard let session else { throw MobileControlError.message("cannot create a JPEG decoder") }
         self.session = session
     }
+
+    deinit { VTDecompressionSessionInvalidate(session) }
 
     func decode(_ jpeg: Data) throws -> CVPixelBuffer {
         var block: CMBlockBuffer?

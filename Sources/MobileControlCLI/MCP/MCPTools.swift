@@ -455,28 +455,14 @@ final class MCPTools {
         guard let session = try automation.session() else {
             return .text("\(automation.device.name) has no session", isError: true)
         }
-        let query = arguments["text"]?.string
-        let gone = arguments["gone"] == .bool(true)
+        let expectation = try ScreenExpectation(text: arguments["text"]?.string, gone: arguments["gone"] == .bool(true))
         let timeout = try arguments["timeout"]?.decode(Double.self) ?? 10
         let quiet = try arguments["quiet"]?.decode(Double.self) ?? 0.3
         let scene = try ScreenWatcher.wait(
-            session: session, request: try FrameRequest(),
+            for: expectation, session: session, request: try FrameRequest(),
             thresholds: ChangeGate.Thresholds(settle: quiet, longest: max(2, quiet)),
             analyzer: MobileVisionAnalyzer(configuration: MobileVisionConfiguration(recognitionLevel: .fast)),
-            directory: session.newRunDirectory(), timeout: timeout
-        ) { scene in
-            guard let query else { return scene.provenance.settled }
-            let shows =
-                scene.analysis?.elements.contains {
-                    MobileVisionTextMatcher.score(query: query, candidate: $0.label ?? "") >= 0.8
-                } ?? false
-            return shows != gone
-        }
-        guard let scene else {
-            return .text(
-                "the screen did not \(query.map { gone ? "lose \($0)" : "show \($0)" } ?? "settle") within \(timeout) s",
-                isError: true)
-        }
+            directory: session.newRunDirectory(), timeout: timeout)
         return try .json(scene)
     }
 
