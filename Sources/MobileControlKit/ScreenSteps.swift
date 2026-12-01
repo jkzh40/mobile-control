@@ -160,7 +160,7 @@ public struct ScreenWait: Sendable, Equatable {
 
 extension Plan {
     /// The plan with each relative reference image path, the path of each
-    /// plan it runs and of each app it installs, resolved against directory,
+    /// plan it runs, of each app it installs and of each push payload, resolved against directory,
     /// the plan file's.
     public func resolvingReferences(relativeTo directory: URL) -> Plan {
         func resolved(_ path: String) -> String {
@@ -178,6 +178,8 @@ extension Plan {
                 call.path = resolved(call.path)
                 return .runPlan(call)
             case .install(let path): return .install(path: resolved(path))
+            case .push(let bundleIdentifier, .path(let path)):
+                return .push(bundleIdentifier: bundleIdentifier, .path(resolved(path)))
             case .resetApp(let bundleIdentifier, let path?):
                 return .resetApp(bundleIdentifier: bundleIdentifier, path: resolved(path))
             case let command:

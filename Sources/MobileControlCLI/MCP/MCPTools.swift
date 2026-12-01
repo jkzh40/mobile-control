@@ -95,7 +95,9 @@ final class MCPTools {
             alert (button, timeout 5) taps the button with that exact label on the front alert, SpringBoard's, such \
             as a permission prompt, or the app's.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier) through simctl \
-            privacy.
+            privacy. push (bundleIdentifier, payload object with aps, or path). statusBar (time, batteryLevel, \
+            batteryState, wifiBars, cellularBars, operatorName, or clear true). clipboard (text sets it; without \
+            text it returns the clipboard's text).
             App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
             terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). uninstall \
             (bundleIdentifier). resetApp (bundleIdentifier, path) uninstalls and installs again, which clears the \

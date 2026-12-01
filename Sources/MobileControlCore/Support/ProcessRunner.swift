@@ -8,26 +8,36 @@ struct ProcessResult: Sendable {
 }
 
 enum ProcessRunner {
-    /// Runs command through env and waits for it. With capture, returns its
-    /// output. Without, its output goes to standard error, which keeps
-    /// standard output for results. check throws on a nonzero status.
+    /// Runs command through env and waits for it, with input as its
+    /// standard input. With capture, returns its output. Without, its output
+    /// goes to standard error, which keeps standard output for results. check
+    /// throws on a nonzero status.
     @discardableResult
     static func run(
-        _ command: [String], currentDirectory: URL? = nil, capture: Bool = false, check: Bool = true
+        _ command: [String], currentDirectory: URL? = nil, input: Data? = nil, capture: Bool = false,
+        check: Bool = true
     ) throws -> ProcessResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = command
         if let currentDirectory { process.currentDirectoryURL = currentDirectory }
-        process.standardInput = FileHandle.nullDevice
 
         // Files, not pipes: a pipe's buffer fills on long output and stalls
         // the child until someone reads it.
         let directory = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         let outputFile = directory.appending(path: "stdout")
         let errorFile = directory.appending(path: "stderr")
-        if capture {
+        if capture || input != nil {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        if let input {
+            let inputFile = directory.appending(path: "stdin")
+            try input.write(to: inputFile)
+            process.standardInput = try FileHandle(forReadingFrom: inputFile)
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
+        if capture {
             FileManager.default.createFile(atPath: outputFile.path, contents: nil)
             FileManager.default.createFile(atPath: errorFile.path, contents: nil)
             process.standardOutput = try FileHandle(forWritingTo: outputFile)

@@ -13,6 +13,8 @@ final class ShortcutTests: XCTestCase {
         "locationRoute": "location", "clearLocation": "location", "install": "install", "uninstall": "uninstall",
         "resetApp": "reset-app", "button": "button", "openURL": "open-url",
         "siri": "siri", "appearance": "appearance", "show": "show", "alert": "alert", "permission": "permission",
+        "push": "push",
+        "statusBar": "status-bar", "clipboard": "clipboard",
         "screenshot": "screenshot",
         "describe": "describe", "tree": "tree", "audit": "audit", "see": "see", "find": "find",
         "compare": "compare", "waitScreen": "wait-screen",

@@ -526,6 +526,56 @@ public struct PermissionChange: Sendable, Equatable {
     }
 }
 
+/// A push notification for an app on a simulator: its payload, or a file
+/// that holds it.
+public enum PushPayload: Sendable, Equatable {
+    case payload([String: JSONValue])
+    case path(String)
+}
+
+/// What a simulator's status bar shows instead of its state. A nil field
+/// keeps its own.
+public struct StatusBarOverride: Sendable, Equatable {
+    public enum BatteryState: String, Codable, Sendable, CaseIterable {
+        case charging, charged, discharging
+    }
+
+    /// A time such as 9:41, or an ISO date, which sets the date too.
+    public var time: String?
+    public var batteryLevel: Int?
+    public var batteryState: BatteryState?
+    public var wifiBars: Int?
+    public var cellularBars: Int?
+    public var operatorName: String?
+
+    public init(
+        time: String? = nil, batteryLevel: Int? = nil, batteryState: BatteryState? = nil, wifiBars: Int? = nil,
+        cellularBars: Int? = nil, operatorName: String? = nil
+    ) {
+        self.time = time
+        self.batteryLevel = batteryLevel
+        self.batteryState = batteryState
+        self.wifiBars = wifiBars
+        self.cellularBars = cellularBars
+        self.operatorName = operatorName
+    }
+
+    /// The ranges simctl status_bar takes.
+    public func validate() throws {
+        guard
+            time != nil || batteryLevel != nil || batteryState != nil || wifiBars != nil || cellularBars != nil
+                || operatorName != nil
+        else { throw CommandError("a status bar override needs a field, or clear") }
+        guard batteryLevel.map({ (0...100).contains($0) }) ?? true else {
+            throw CommandError("batteryLevel runs from 0 to 100")
+        }
+        guard wifiBars.map({ (0...3).contains($0) }) ?? true else { throw CommandError("wifiBars runs from 0 to 3") }
+        guard cellularBars.map({ (0...4).contains($0) }) ?? true else {
+            throw CommandError("cellularBars runs from 0 to 4")
+        }
+    }
+}
+
 /// A place on Earth in decimal degrees.
 public struct Coordinate: Codable, Sendable, Equatable {
     public var latitude: Double

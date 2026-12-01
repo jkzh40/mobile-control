@@ -138,6 +138,8 @@ public enum Output: Codable, Sendable, Equatable {
     case scene(ScreenScene)
     /// How many elements an assert's selector matched, and the one it names.
     case asserted(count: Int, element: ElementSnapshot?)
+    /// Text a step read, such as the clipboard's.
+    case text(String)
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
@@ -172,6 +174,7 @@ public enum Output: Codable, Sendable, Equatable {
                 try c.decode(RegionComparison.self, forKey: .compared),
                 overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
         case "scene": self = .scene(try c.decode(ScreenScene.self, forKey: .scene))
+        case "text": self = .text(try c.decode(String.self, forKey: .text))
         case "asserted":
             self = .asserted(
                 count: try c.decode(Int.self, forKey: .count),
@@ -222,6 +225,9 @@ public enum Output: Codable, Sendable, Equatable {
         case .scene(let scene):
             try c.encode("scene", forKey: .kind)
             try c.encode(scene, forKey: .scene)
+        case .text(let text):
+            try c.encode("text", forKey: .kind)
+            try c.encode(text, forKey: .text)
         case .asserted(let count, let element):
             try c.encode("asserted", forKey: .kind)
             try c.encode(count, forKey: .count)

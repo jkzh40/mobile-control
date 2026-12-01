@@ -140,10 +140,7 @@ public struct StepRunner: Sendable {
     static func onDevice(_ step: Step, on device: DiscoveredDevice, changing: (String) -> Void = { _ in })
         -> StepResult
     {
-        timed(step) {
-            try DeviceSteps.perform(step.command, on: device, changing: changing)
-            return (nil, nil)
-        }
+        timed(step) { (try DeviceSteps.perform(step.command, on: device, changing: changing), nil) }
     }
 
     /// A screen step, whose files are named name and a suffix. It reports

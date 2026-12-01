@@ -1,5 +1,6 @@
 import Foundation
 import MobileControlCore
+import MobileControlKit
 
 /// A Model Context Protocol server over standard input and output: JSON-RPC
 /// 2.0, one message per line. It answers requests one at a time, in order.

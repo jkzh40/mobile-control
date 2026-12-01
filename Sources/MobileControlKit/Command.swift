@@ -143,6 +143,14 @@ public enum Command: Sendable, Equatable {
     /// Changes an app's access to a privacy service, on a simulator, from
     /// the Mac.
     case permission(PermissionChange)
+    /// Delivers a push notification to an app, on a simulator, from the Mac.
+    case push(bundleIdentifier: String, PushPayload)
+    /// Overrides what a simulator's status bar shows, or with nil clears the
+    /// overrides, from the Mac.
+    case statusBar(StatusBarOverride?)
+    /// Sets a simulator's clipboard to the text, or with nil reads it, from
+    /// the Mac.
+    case clipboard(String?)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -203,6 +211,9 @@ public enum Command: Sendable, Equatable {
         case .button: "button"
         case .alert: "alert"
         case .permission: "permission"
+        case .push: "push"
+        case .statusBar: "statusBar"
+        case .clipboard: "clipboard"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -223,8 +234,8 @@ public enum Command: Sendable, Equatable {
     /// a screen selector finds its target on the Mac.
     public var runsOnHost: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .see, .find,
-            .compare, .waitScreen, .runPlan:
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
+            .statusBar, .clipboard, .see, .find, .compare, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -247,7 +258,9 @@ public enum Command: Sendable, Equatable {
     /// on the device itself, with devicectl or simctl.
     public var needsSession: Bool {
         switch self {
-        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission: false
+        case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
+            .statusBar, .clipboard:
+            false
         default: true
         }
     }
@@ -260,7 +273,8 @@ public enum Command: Sendable, Equatable {
             .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
-            .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .screenshot, .describe, .tree,
+            .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
+            .clipboard, .screenshot, .describe, .tree,
             .audit,
             .see, .find, .compare, .waitScreen, .runPlan:
             false
@@ -330,7 +344,8 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access
+        case path, variables, maxSwipes, service, access, payload, clear
+        case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
     static let readingFields: Set<Key> = [
@@ -358,6 +373,9 @@ extension Command: Codable {
         "locationRoute": [.waypoints, .speed, .interval, .distance], "clearLocation": [], "install": [.path],
         "uninstall": [.bundleIdentifier], "resetApp": [.bundleIdentifier, .path], "button": [.button],
         "alert": [.button, .timeout], "permission": [.service, .access, .bundleIdentifier],
+        "push": [.bundleIdentifier, .payload, .path],
+        "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
+        "clipboard": [.text],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -537,6 +555,36 @@ extension Command: Codable {
                 throw DecodingError.dataCorruptedError(
                     forKey: .bundleIdentifier, in: c, debugDescription: error.message)
             }
+        case "push":
+            let payload = try c.decodeIfPresent([String: JSONValue].self, forKey: .payload)
+            let path = try c.decodeIfPresent(String.self, forKey: .path)
+            let push: PushPayload
+            switch (payload, path) {
+            case (let payload?, nil): push = .payload(payload)
+            case (nil, let path?): push = .path(path)
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .payload, in: c, debugDescription: "push needs a payload or a path, not both")
+            }
+            self = .push(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier), push)
+        case "statusBar":
+            let override = StatusBarOverride(
+                time: try c.decodeIfPresent(String.self, forKey: .time),
+                batteryLevel: try c.decodeIfPresent(Int.self, forKey: .batteryLevel),
+                batteryState: try c.decodeIfPresent(StatusBarOverride.BatteryState.self, forKey: .batteryState),
+                wifiBars: try c.decodeIfPresent(Int.self, forKey: .wifiBars),
+                cellularBars: try c.decodeIfPresent(Int.self, forKey: .cellularBars),
+                operatorName: try c.decodeIfPresent(String.self, forKey: .operatorName))
+            if try c.decodeIfPresent(Bool.self, forKey: .clear) == true {
+                guard override == StatusBarOverride() else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .clear, in: c, debugDescription: "clear excludes the other fields")
+                }
+                self = .statusBar(nil)
+            } else {
+                self = .statusBar(try validated(override, StatusBarOverride.validate))
+            }
+        case "clipboard": self = .clipboard(try c.decodeIfPresent(String.self, forKey: .text))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -686,6 +734,21 @@ extension Command: Codable {
             try c.encode(change.service, forKey: .service)
             try c.encode(change.access, forKey: .access)
             try c.encodeIfPresent(change.bundleIdentifier, forKey: .bundleIdentifier)
+        case .push(let bundleIdentifier, let push):
+            try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
+            switch push {
+            case .payload(let payload): try c.encode(payload, forKey: .payload)
+            case .path(let path): try c.encode(path, forKey: .path)
+            }
+        case .statusBar(nil): try c.encode(true, forKey: .clear)
+        case .statusBar(let override?):
+            try c.encodeIfPresent(override.time, forKey: .time)
+            try c.encodeIfPresent(override.batteryLevel, forKey: .batteryLevel)
+            try c.encodeIfPresent(override.batteryState, forKey: .batteryState)
+            try c.encodeIfPresent(override.wifiBars, forKey: .wifiBars)
+            try c.encodeIfPresent(override.cellularBars, forKey: .cellularBars)
+            try c.encodeIfPresent(override.operatorName, forKey: .operatorName)
+        case .clipboard(let text): try c.encodeIfPresent(text, forKey: .text)
         case .openURL(let url): try c.encode(url.absoluteString, forKey: .url)
         case .siri(let text): try c.encode(text, forKey: .text)
         case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)

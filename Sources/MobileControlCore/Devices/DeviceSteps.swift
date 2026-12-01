@@ -7,7 +7,9 @@ enum DeviceSteps {
     /// changing gets each app whose installation the command changes,
     /// before it does, so that a step that fails partway, such as a reset
     /// that uninstalled the app, still counts.
-    static func perform(_ command: Command, on device: DiscoveredDevice, changing: (String) -> Void) throws {
+    static func perform(_ command: Command, on device: DiscoveredDevice, changing: (String) -> Void) throws
+        -> Output?
+    {
         switch command {
         case .location, .locationRoute, .clearLocation:
             try LocationSimulation.perform(command, on: device.identifier)
@@ -25,14 +27,49 @@ enum DeviceSteps {
             try ProcessRunner.run(
                 ["xcrun", "simctl", "privacy", device.identifier, change.access.rawValue, change.service.rawValue]
                     + (change.bundleIdentifier.map { [$0] } ?? []), capture: true)
+        case .push(let bundleIdentifier, let push):
+            try simulatorOnly(command, on: device, instead: "send a notification through APNs")
+            let base = ["xcrun", "simctl", "push", device.identifier, bundleIdentifier]
+            switch push {
+            case .path(let path): try ProcessRunner.run(base + [path], capture: true)
+            case .payload(let payload):
+                try ProcessRunner.run(base + ["-"], input: try JSONEncoder().encode(payload), capture: true)
+            }
+        case .statusBar(let override):
+            try simulatorOnly(command, on: device, instead: "the status bar shows the device's state")
+            try ProcessRunner.run(
+                ["xcrun", "simctl", "status_bar", device.identifier]
+                    + (override.map { ["override"] + $0.arguments } ?? ["clear"]), capture: true)
+        case .clipboard(let text?):
+            try simulatorOnly(command, on: device, instead: "type the text into a field")
+            try ProcessRunner.run(
+                ["xcrun", "simctl", "pbcopy", device.identifier], input: Data(text.utf8), capture: true)
+        case .clipboard(nil):
+            try simulatorOnly(command, on: device, instead: "paste into a field and read its value")
+            return .text(
+                try ProcessRunner.run(["xcrun", "simctl", "pbpaste", device.identifier], capture: true)
+                    .standardOutput)
         default:
             preconditionFailure("\(command.action) needs a session")
         }
+        return nil
     }
 
     private static func simulatorOnly(_ command: Command, on device: DiscoveredDevice, instead: String) throws {
         guard device.kind == .simulator else {
             throw MobileControlError.message("\(command.action) runs on a simulator only. On a device, \(instead)")
         }
+    }
+}
+
+extension StatusBarOverride {
+    /// simctl status_bar override's flags.
+    var arguments: [String] {
+        let flags: [(String, String?)] = [
+            ("--time", time), ("--batteryLevel", batteryLevel.map(String.init)),
+            ("--batteryState", batteryState?.rawValue), ("--wifiBars", wifiBars.map(String.init)),
+            ("--cellularBars", cellularBars.map(String.init)), ("--operatorName", operatorName),
+        ]
+        return flags.flatMap { flag, value in value.map { [flag, $0] } ?? [] }
     }
 }
