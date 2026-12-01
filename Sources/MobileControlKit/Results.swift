@@ -233,6 +233,11 @@ extension Output {
 /// settled is false when the screen still changed when the runner stopped
 /// waiting for it.
 public struct ScreenChanges: Codable, Sendable, Equatable {
+    /// How long the tree must hold still after an action before its changes
+    /// are read, and the longest wait for that. settled says whether it held.
+    public static let quietSeconds = 0.2
+    public static let settleTimeout = 2.0
+
     public var added: [String]
     public var changed: [String]
     public var removed: [String]

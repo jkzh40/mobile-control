@@ -132,6 +132,31 @@ final class JournalTests: XCTestCase {
             [.activate(bundleIdentifier: "com.example.app"), tap("two"), .idleWaits(enabled: false)])
     }
 
+    /// A session's pauses let the screen settle between calls. A replay
+    /// waits for the tree instead, but only where the session saw it settle,
+    /// or the wait would fail on a screen that never holds still.
+    func testAnExportWaitsForTheScreenToSettleBeforeAStepThatActsAtOnce() throws {
+        func changed(_ command: Command, settled: Bool) -> JournalEntry {
+            var entry = ok(command)
+            entry.result?.changes = ScreenChanges(added: ["e2 button"], removed: [], settled: settled)
+            return entry
+        }
+        let point = Command.tapAt(Point(x: 1, y: 2), space: .points)
+        let entries = [
+            changed(tap("open"), settled: true), ok(point), changed(tap("spinner"), settled: false), ok(point),
+            changed(tap("next"), settled: true), ok(.wait(ElementQuery(ElementSelector(identifier: "done")))),
+        ]
+
+        let export = try JournalExport.plan(entries)
+
+        XCTAssertEqual(
+            export.plan?.commands.map(\.command),
+            [
+                tap("open"), .waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: 5), point,
+                tap("spinner"), point, tap("next"), .wait(ElementQuery(ElementSelector(identifier: "done"))),
+            ])
+    }
+
     func testAnExportWithAMarkLeavesOutTheStepsBeforeAndAfterIt() throws {
         let entries = [
             ok(tap("before")), mark(.markStarted, "flow"), ok(tap("one")), mark(.markStarted, "inner"),

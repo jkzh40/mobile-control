@@ -323,6 +323,12 @@ is one, exported from a session with ref steps on an iPad's Settings.
   the other way, and every `launch`.
 - Read-only steps are left out: `tree`, `screenshot`, `describe`, `exists`,
   `elementAt` and `see`. `--keep-reads` keeps them.
+- A `waitStable` goes before a step that acts at once (`tap`, `doubleTap`,
+  `press`, `type`, `key`, `swipe`, `tapAt`, `drag` or `gesture`) when the
+  step before it changed the screen and its `changes` settled. The pauses
+  between an agent's calls let the screen settle, and a replay has none. A
+  step whose changes did not settle, or were not reported, gets no wait,
+  since the screen may never hold still.
 - A ref becomes the step's `resolvedSelector`. A tap on an element with
   neither an identifier nor a label becomes a tap at its centre, and other
   steps on such an element are left out and listed. A step whose selector

@@ -62,6 +62,10 @@ public enum JournalExport {
     /// The steps of range whose action ran, as a plan on the first app a
     /// step acted on.
     ///
+    /// - A waitStable goes before a step that acts at once, such as a tap or
+    ///   a drag, when the step before it changed the screen and the tree
+    ///   then settled. A session's pauses between calls let the screen
+    ///   settle, and a replay has none.
     /// - A ref becomes the selector the runner found its element by. A tap
     ///   on an element with neither an identifier nor a label becomes a tap
     ///   at its centre.
@@ -81,6 +85,7 @@ public enum JournalExport {
         var named: String?
         var inFront: String?
         var idleWaits = true
+        var settledChange = false
         for position in try range.positions(in: entries) {
             let entry = entries[position]
             guard entry.event == .step, let step = entry.step, let result = entry.result else { continue }
@@ -114,7 +119,12 @@ public enum JournalExport {
                     "\(result.id): \(step.command.action) on a ref whose element has no identifier or label")
                 continue
             }
+            if settledChange, command.actsAtOnce {
+                commands.append(
+                    Step(.waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout)))
+            }
             commands.append(Step(command))
+            settledChange = command.changesScreen && result.changes?.settled == true
             if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
                 export.skipped.append(
                     "\(result.id): kept, but found by index \(index) among equal elements; check that it replays on the same one"
@@ -126,6 +136,11 @@ public enum JournalExport {
         }
         return export
     }
+
+    /// The longest an exported waitStable waits. The session's step settled
+    /// within ScreenChanges.settleTimeout; a replay on a busier device gets
+    /// more.
+    static let settleTimeout = 5.0
 
     /// Writes the plan of range to file. Returns the lines that report it:
     /// the file, its step count and the steps left out, then each step
@@ -261,5 +276,16 @@ public enum JournalExport {
             text += " (\(resolved.description))"
         }
         return text
+    }
+}
+
+extension Command {
+    /// Whether the command acts on the app without waiting for the screen:
+    /// at a point, or on an element a snapshot shows.
+    fileprivate var actsAtOnce: Bool {
+        switch self {
+        case .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .drag, .gesture: true
+        default: false
+        }
     }
 }

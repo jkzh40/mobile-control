@@ -9,10 +9,6 @@ import XCTest
 /// app's process across steps to report an app that exited on its own.
 @MainActor
 final class CommandExecutor {
-    /// How long the tree must hold still after an action before its changes
-    /// are reported, and the longest wait for that.
-    static let changesQuiet = 0.2
-    static let changesTimeout = 2.0
     /// The most changed lines a step reports.
     static let changesLimit = 120
 
@@ -177,7 +173,7 @@ final class CommandExecutor {
     }
 
     private func changes(since baseline: [CompactTree.Entry]?) throws -> ScreenChanges {
-        let (_, settled) = try settle(quiet: Self.changesQuiet, timeout: Self.changesTimeout)
+        let (_, settled) = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout)
         return CompactTree.changes(from: baseline, to: lastEntries ?? [], settled: settled, limit: Self.changesLimit)
     }
 
