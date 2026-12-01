@@ -37,6 +37,8 @@
   `Usage:` and `Exits:`.
 - Check the change on the physical iPad Pro (UDID 00008112-001164281A78A01E)
   This serves as the live verfication.
+- Tests are only added if they provide value and validate logic. 
+- Comments are only added if they express intent, do not restate the code.
 
 ## Notes
 
