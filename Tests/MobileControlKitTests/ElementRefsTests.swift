@@ -77,4 +77,30 @@ final class ElementRefsTests: XCTestCase {
             ElementSelector(type: .button, label: "Done"))
         XCTAssertNil(ElementSelector(findingAgain: "button", identifier: "", label: nil))
     }
+
+    /// A replay finds the element with firstMatch unless the selector gives
+    /// its index, so a third row labelled Edit needs index 2.
+    func testAnElementThatSharesItsLabelIsFoundAgainByItsIndexInTreeOrder() {
+        var registry = ElementRefs()
+        let tree = registry.assign(
+            node(
+                "application", label: "Edit",
+                [
+                    node("cell", [node("button", label: "Edit")]),
+                    node("cell", [node("button", label: "Edit"), node("button", label: "Delete")]),
+                    node("button", label: "Edit"),
+                    node("button", label: "more"),
+                    node("button", id: "more"),
+                ]))
+        let third = tree.children![2]
+        let delete = tree.children![1].children![1]
+        let more = tree.children![4]
+
+        XCTAssertEqual(
+            ElementSelector(findingAgain: third, in: tree), ElementSelector(type: .button, label: "Edit", index: 2))
+        XCTAssertEqual(ElementSelector(findingAgain: delete, in: tree), ElementSelector(type: .button, label: "Delete"))
+        XCTAssertEqual(
+            ElementSelector(findingAgain: more, in: tree), ElementSelector(type: .button, identifier: "more", index: 1),
+            "an identifier query matches labels too")
+    }
 }

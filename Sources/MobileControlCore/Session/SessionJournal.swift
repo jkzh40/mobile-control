@@ -6,8 +6,13 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         case sessionStarted, step, recordingStarted, recordingStopped, sessionStopped
     }
 
+    /// The journal's schema, which a session's start records. A journal
+    /// without one has schema 1.
+    public static let schema = 2
+
     public var time: Date
     public var event: Event
+    public var schema: Int?
     public var device: DiscoveredDevice?
     public var directory: String?
     /// The app a step acted on.
@@ -31,6 +36,7 @@ public struct JournalEntry: Codable, Sendable, Equatable {
 
     static func sessionStarted(device: DiscoveredDevice, directory: URL) -> JournalEntry {
         var entry = JournalEntry(event: .sessionStarted)
+        entry.schema = schema
         entry.device = device
         entry.directory = directory.path
         return entry
@@ -83,15 +89,22 @@ public struct SessionJournal: Sendable {
         try handle.write(contentsOf: line)
     }
 
+    /// The entries, in order. Throws for a journal of another schema.
     public func entries() throws -> [JournalEntry] {
         guard let data = FileManager.default.contents(atPath: file.path) else { return [] }
-        return try data.split(separator: 0x0A).enumerated().map { index, line in
+        let entries = try data.split(separator: 0x0A).enumerated().map { index, line in
             do {
                 return try Self.decoder.decode(JournalEntry.self, from: Data(line))
             } catch {
                 throw MobileControlError.message("\(file.path) line \(index + 1) is not a journal entry: \(error)")
             }
         }
+        if let start = entries.first, start.event == .sessionStarted, start.schema ?? 1 != JournalEntry.schema {
+            throw MobileControlError.message(
+                "\(file.path) has journal schema \(start.schema ?? 1); this mobile-control reads \(JournalEntry.schema)"
+            )
+        }
+        return entries
     }
 
     static var encoder: JSONEncoder {
@@ -123,9 +136,10 @@ public enum JournalExport {
     public static let defaultLastSteps = 30
 
     /// The steps that succeeded, as a plan on the first app a step acted on.
-    /// A ref becomes the identifier, or else the label, its element had when
-    /// the step ran. A tap on an element with neither becomes a tap at its
-    /// centre. skipped lists the steps that cannot replay.
+    /// A ref becomes the selector the runner found its element by. A tap on
+    /// an element with neither an identifier nor a label becomes a tap at its
+    /// centre. skipped lists the steps that cannot replay, and the steps whose
+    /// selector needs an index, which rows added above can shift.
     public static func plan(_ entries: [JournalEntry]) -> (plan: Plan?, skipped: [String]) {
         var commands: [Step] = []
         var skipped: [String] = []
@@ -135,6 +149,11 @@ public enum JournalExport {
             bundleIdentifier = bundleIdentifier ?? entry.bundleIdentifier
             if let command = replayable(step.command, result: result) {
                 commands.append(Step(command))
+                if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
+                    skipped.append(
+                        "\(result.id): kept, but found by index \(index) among equal elements; check that it replays on the same one"
+                    )
+                }
             } else {
                 skipped.append("\(result.id): \(step.command.action) on a ref whose element has no identifier or label")
             }
@@ -154,13 +173,10 @@ public enum JournalExport {
 
     private static func replayable(_ command: Command, result: StepResult) -> Command? {
         guard command.selector?.ref != nil else { return command }
-        guard case .element(let element)? = result.output else { return nil }
-        if let selector = ElementSelector(
-            findingAgain: element.type ?? "", identifier: element.identifier, label: element.label)
-        {
-            return command.replacingSelector(with: selector)
+        if let selector = result.resolvedSelector { return command.replacingSelector(with: selector) }
+        if case .tap = command, case .element(let element)? = result.output, let frame = element.frame {
+            return .tapAt(frame.center, space: .points)
         }
-        if case .tap = command, let frame = element.frame { return .tapAt(frame.center, space: .points) }
         return nil
     }
 

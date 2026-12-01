@@ -22,9 +22,13 @@ final class CommandExecutor {
     private var app: (bundleIdentifier: String, app: XCUIApplication)?
     private var touches: TouchSynthesizer?
     private var refs = ElementRefs()
+    /// The last full snapshot, and its compact-tree entries.
+    private var lastTree: ElementNode?
     private var lastEntries: [CompactTree.Entry]?
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
+    /// The selector the running step found its ref's element by.
+    private var resolvedSelector: ElementSelector?
 
     init(issues: IssueLog, screen: ScreenCapture) {
         self.issues = issues
@@ -49,14 +53,20 @@ final class CommandExecutor {
         }
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
         var baseline = lastEntries
+        resolvedSelector = nil
         issues.begin()
         var result: StepResult
         do {
-            if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
+            // An action at a ref finds its element in a snapshot, which is
+            // also the baseline of its changes.
+            let refTree = step.command.actsAtRef ? try snapshot() : nil
+            if reportsChanges, refTree != nil {
+                baseline = lastEntries
+            } else if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
                 _ = try snapshot()
                 baseline = lastEntries
             }
-            let output = try perform(step.command)
+            let output = try perform(step.command, refTree: refTree)
             let issues = issues.end()
             result = StepResult(
                 id: id, action: action, status: issues.isEmpty ? .ok : .failed,
@@ -77,6 +87,7 @@ final class CommandExecutor {
             result.error = [result.error, error.localizedDescription].compactMap { $0 }.joined(separator: "\n")
         }
         result.appState = after?.state
+        result.resolvedSelector = resolvedSelector
         let exitedDuring = exited(during: step.command, watched: exitedBefore ? nil : watched, after: after?.state)
         if exitedBefore || exitedDuring {
             result.appExited = true
@@ -138,7 +149,10 @@ final class CommandExecutor {
     /// baseline of later changes.
     private func snapshot(maxDepth: Int? = nil) throws -> ElementNode {
         let tree = refs.assign(ElementFinder.node(of: try current().snapshot(), depth: 0, maxDepth: maxDepth))
-        if maxDepth == nil { lastEntries = CompactTree.entries(tree).entries }
+        if maxDepth == nil {
+            lastTree = tree
+            lastEntries = CompactTree.entries(tree).entries
+        }
         return tree
     }
 
@@ -168,7 +182,9 @@ final class CommandExecutor {
 
     // MARK: - Commands
 
-    private func perform(_ command: Command) throws -> Output? {
+    /// Performs command. refTree is the snapshot an action at a ref finds its
+    /// element in.
+    private func perform(_ command: Command, refTree: ElementNode?) throws -> Output? {
         switch command {
         case .launch(let launch):
             let app = use(launch.bundleIdentifier)
@@ -198,19 +214,26 @@ final class CommandExecutor {
             }
             return .element(ElementFinder.snapshot(of: element))
         case .exists(let selector):
-            if let ref = selector.ref, let node = try onScreen(ref) { return .element(ElementSnapshot(node)) }
+            if let ref = selector.ref {
+                let tree = try snapshot()
+                if let node = CompactTree.find(ref, in: tree) {
+                    resolvedSelector = ElementSelector(findingAgain: node, in: tree)
+                    return .element(ElementSnapshot(node))
+                }
+            }
             let element = ElementFinder(app: try current()).element(try located(ElementQuery(selector)).selector)
             return .element(ElementFinder.snapshot(of: element))
         case .tap(let query):
-            return try acting(on: query, at: { $0.tap() }, on: { $0.tap() })
+            return try acting(on: query, in: refTree, at: { $0.tap() }, on: { $0.tap() })
         case .doubleTap(let query):
-            return try acting(on: query, at: { $0.doubleTap() }, on: { $0.doubleTap() })
+            return try acting(on: query, in: refTree, at: { $0.doubleTap() }, on: { $0.doubleTap() })
         case .press(let query, let seconds):
-            return try acting(on: query, at: { $0.press(forDuration: seconds) }, on: { $0.press(forDuration: seconds) })
+            return try acting(
+                on: query, in: refTree, at: { $0.press(forDuration: seconds) }, on: { $0.press(forDuration: seconds) })
         case .type(let query?, let text):
             let app = try current()
             return try acting(
-                on: query,
+                on: query, in: refTree,
                 at: {
                     $0.tap()
                     app.typeText(text)
@@ -302,6 +325,7 @@ final class CommandExecutor {
         if let app, app.bundleIdentifier == bundleIdentifier { return app.app }
         let created = XCUIApplication(bundleIdentifier: bundleIdentifier)
         app = (bundleIdentifier, created)
+        lastTree = nil
         lastEntries = nil
         return created
     }
@@ -320,36 +344,41 @@ final class CommandExecutor {
 
     // MARK: - Refs
 
-    /// The ref's element in a fresh snapshot, when it is there.
-    private func onScreen(_ ref: String) throws -> ElementNode? { CompactTree.find(ref, in: try snapshot()) }
-
     /// The query with a ref replaced by what its element was last seen as:
-    /// its type and identifier, or else its type and label.
+    /// its type and identifier, or else its type and label, with its index
+    /// when the last full snapshot holds it and others like it. It becomes
+    /// the step's resolved selector.
     private func located(_ query: ElementQuery) throws -> ElementQuery {
         guard let ref = query.selector.ref else { return query }
+        if let lastTree, let node = CompactTree.find(ref, in: lastTree),
+            let selector = ElementSelector(findingAgain: node, in: lastTree)
+        {
+            resolvedSelector = selector
+            return ElementQuery(selector, timeout: query.timeout)
+        }
         guard let seen = refs.lastSeen(ref) else {
             throw RunnerError("no element \(ref): a ref comes from a tree in this session")
         }
         if let selector = ElementSelector(findingAgain: seen.type, identifier: seen.identifier, label: seen.label) {
+            resolvedSelector = selector
             return ElementQuery(selector, timeout: query.timeout)
         }
         throw RunnerError("\(ref) (\(seen.type)) is not on the screen and has no identifier or label to find it by")
     }
 
-    /// Acts at the centre of a ref's element when a fresh snapshot shows it
-    /// inside the app, and otherwise on the element XCUITest finds, which
-    /// waits for it and scrolls to it.
+    /// Acts at the centre of a ref's element when tree, a fresh snapshot,
+    /// shows it inside the app, and otherwise on the element XCUITest finds,
+    /// which waits for it and scrolls to it.
     private func acting(
-        on query: ElementQuery, at coordinate: (XCUICoordinate) -> Void, on element: (XCUIElement) -> Void
+        on query: ElementQuery, in tree: ElementNode?, at coordinate: (XCUICoordinate) -> Void,
+        on element: (XCUIElement) -> Void
     ) throws -> Output {
-        if let ref = query.selector.ref {
-            let tree = try snapshot()
-            if let node = CompactTree.find(ref, in: tree),
-                let centre = try synthesizer().centre(of: node.frame, in: tree.frame)
-            {
-                coordinate(centre)
-                return .element(ElementSnapshot(node))
-            }
+        if let ref = query.selector.ref, let tree, let node = CompactTree.find(ref, in: tree),
+            let centre = try synthesizer().centre(of: node.frame, in: tree.frame)
+        {
+            resolvedSelector = ElementSelector(findingAgain: node, in: tree)
+            coordinate(centre)
+            return .element(ElementSnapshot(node))
         }
         let found = try ElementFinder(app: current()).existing(located(query))
         element(found)
@@ -358,6 +387,16 @@ final class CommandExecutor {
 }
 
 extension Command {
+    /// Whether the command acts at a ref's element: a tap, double tap, press
+    /// or type on a ref.
+    var actsAtRef: Bool {
+        switch self {
+        case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _):
+            query.selector.ref != nil
+        default: false
+        }
+    }
+
     /// Whether the command runs after the app exited on its own: a launch or
     /// terminate restarts or ends it anyway, a target only names it, and the
     /// system's buttons, URLs, Siri, appearance and surfaces do not need it.

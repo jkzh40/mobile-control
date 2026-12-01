@@ -174,6 +174,35 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         }
     }
 
+    /// The selector that finds node again in tree: findingAgain's, with
+    /// node's index among the elements it matches when it is not the only
+    /// one. XCUITest numbers the matches in the tree's order, below its root.
+    /// Nil when node has neither an identifier nor a label, or tree does not
+    /// hold node's ref.
+    public init?(findingAgain node: ElementNode, in tree: ElementNode) {
+        guard let ref = node.ref,
+            var selector = ElementSelector(findingAgain: node.type, identifier: node.identifier, label: node.label)
+        else { return nil }
+        var matches: [String?] = []
+        func visit(_ element: ElementNode) {
+            if selector.matches(element) { matches.append(element.ref) }
+            element.children?.forEach(visit)
+        }
+        tree.children?.forEach(visit)
+        guard let index = matches.firstIndex(of: ref) else { return nil }
+        if matches.count > 1 { selector.index = index }
+        self = selector
+    }
+
+    /// Whether XCUITest's query for the selector, other than its index,
+    /// matches node. Its identifier query matches the label, title and value
+    /// as well as the identifier.
+    func matches(_ node: ElementNode) -> Bool {
+        let identifies = identifier.map { [node.identifier, node.label, node.title, node.value].contains($0) } ?? true
+        return (type == .any || type.rawValue == node.type) && identifies && label.map { $0 == node.label } ?? true
+            && value.map { $0 == node.value } ?? true
+    }
+
     /// Whether the selector says which element: a ref, a type other than
     /// any, an identifier, a label or a value. One without matches the app's
     /// first element.

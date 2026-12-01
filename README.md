@@ -173,6 +173,9 @@ attribute.
   type and identifier, or else its type and label, as other selectors do.
   `exists` reads the snapshot. `wait`, `waitGone` and `swipe` find the element
   by its identifier or label.
+- A selector built from a ref has the element's `index` among the elements it
+  matches, in tree order, when the tree it came from holds more than one. A
+  step on a ref reports that selector as `resolvedSelector`.
 - A tap at the centre of a frame does not check that the element takes hits:
   an overlay above it takes the tap.
 
@@ -182,7 +185,8 @@ Each step's result has its `status`, `seconds`, `error` when it failed, its
 `output`, and the app's `appState` after it. These come when they apply:
 
 - `changes`: after a step that acts on the app, what it changed in the tree,
-  element by element, keyed by ref. The runner waits up to 2 s for the tree
+  element by element, keyed by ref. An action on a ref counts from the
+  snapshot it acts on. Any other step counts from the last full snapshot. The runner waits up to 2 s for the tree
   to hold still for 0.2 s first, and `settled` says whether it did.
   - `added`: the tree line of each new element.
   - `changed`: each element whose attributes changed, as its identity and
@@ -279,9 +283,13 @@ record for review.
   failures, crashes and recordings, the most frequent log errors, and the
   last steps.
 - `journal --export-plan plan.json` writes the steps that succeeded as a
-  plan. A ref becomes the identifier, or else the label, its element had. A
-  tap on an element with neither becomes a tap at its centre, and other steps
-  on such an element are left out and listed.
+  plan. A ref becomes the step's `resolvedSelector`. A tap on an element
+  with neither an identifier nor a label becomes a tap at its centre, and
+  other steps on such an element are left out and listed. A step whose
+  selector needs an index is kept and listed: elements added before it shift
+  the index.
+- A session's start records the journal's `schema`, 2. `journal` reads only
+  journals of its own schema.
 
 ## Vision
 

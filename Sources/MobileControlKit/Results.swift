@@ -329,6 +329,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var seconds: Double
     public var error: String?
     public var output: Output?
+    /// For a step on a ref, the selector the runner found its element by.
+    public var resolvedSelector: ElementSelector?
     public var appState: AppState?
     public var appExited: Bool?
     public var changes: ScreenChanges?
