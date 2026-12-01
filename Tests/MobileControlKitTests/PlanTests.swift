@@ -85,7 +85,7 @@ final class PlanTests: XCTestCase {
         XCTAssertThrowsError(try Gesture(touches: []))
     }
 
-    func testStepsStartTheAppThenTurnIdleWaitsOffAndNameTheRest() throws {
+    func testStepsStartTheAppSetIdleWaitsAndNameTheRest() throws {
         let plan = Plan(
             bundleIdentifier: "com.example.app", initialState: .launch, launchArguments: ["-x"], waitsForIdle: false,
             reportsChanges: true,
@@ -94,14 +94,24 @@ final class PlanTests: XCTestCase {
         XCTAssertEqual(
             plan.steps,
             [
-                Step(id: "launch", .launch(Launch(bundleIdentifier: "com.example.app", arguments: ["-x"]))),
-                Step(id: "idle-waits-off", .idleWaits(enabled: false)),
+                Step(
+                    id: "launch", .launch(Launch(bundleIdentifier: "com.example.app", arguments: ["-x"])),
+                    isPrologue: true),
+                Step(id: "idle-waits", .idleWaits(enabled: false), isPrologue: true),
                 Step(id: "1-screenshot", .screenshot, reportsChanges: true),
                 Step(id: "mine", .button(.home), reportsChanges: false),
             ])
+    }
+
+    /// The runner keeps idle waits off between runs, so a plan that does not
+    /// turn them off turns them on.
+    func testAPlanThatWaitsForIdleTurnsIdleWaitsOn() {
         XCTAssertEqual(
             Plan(bundleIdentifier: "a", initialState: .none, commands: []).steps,
-            [Step(id: "target", .target(bundleIdentifier: "a"))])
+            [
+                Step(id: "target", .target(bundleIdentifier: "a"), isPrologue: true),
+                Step(id: "idle-waits", .idleWaits(enabled: true), isPrologue: true),
+            ])
     }
 
     func testAnUnknownActionOrVersionFailsToDecode() {

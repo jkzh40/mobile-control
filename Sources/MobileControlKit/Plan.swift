@@ -6,11 +6,15 @@ public struct Step: Codable, Sendable, Equatable {
     public var id: String?
     public var command: Command
     public var reportsChanges: Bool?
+    /// Whether a plan added the step before its commands to set the app up.
+    /// It is not coded: a plan's own steps are never prologue.
+    public var isPrologue: Bool
 
-    public init(id: String? = nil, _ command: Command, reportsChanges: Bool? = nil) {
+    public init(id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, isPrologue: Bool = false) {
         self.id = id
         self.command = command
         self.reportsChanges = reportsChanges
+        self.isPrologue = isPrologue
     }
 
     enum Key: String, CodingKey, CaseIterable { case id, reportsChanges }
@@ -21,6 +25,7 @@ public struct Step: Codable, Sendable, Equatable {
         id = try container.decodeIfPresent(String.self, forKey: .id)
         reportsChanges = try container.decodeIfPresent(Bool.self, forKey: .reportsChanges)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
+        isPrologue = false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -129,30 +134,31 @@ public struct Plan: Codable, Sendable, Equatable {
         ).steps
     }
 
-    /// The steps the runner plays: the initial state, idle waits turned off
-    /// after it when asked, then the commands. Steps without an id get their
-    /// position in the list, and steps without reportsChanges get the plan's.
-    /// The prologue reports no changes.
+    /// The steps the runner plays: the prologue, which starts the app as
+    /// initialState says and sets idle waits as waitsForIdle says, then the
+    /// commands. Each run sets idle waits, since the runner keeps them
+    /// between runs. Steps without an id get their position among the
+    /// commands, and steps without reportsChanges get the plan's. The
+    /// prologue reports no changes.
     public var steps: [Step] {
-        var prologue: [Step] = []
-        switch initialState {
-        case .launch:
-            prologue.append(
+        let start: Step =
+            switch initialState {
+            case .launch:
                 Step(
                     id: "launch",
                     .launch(
                         Launch(
                             bundleIdentifier: bundleIdentifier, arguments: launchArguments,
-                            environment: launchEnvironment))))
-        case .activate: prologue.append(Step(id: "activate", .activate(bundleIdentifier: bundleIdentifier)))
-        case .none: prologue.append(Step(id: "target", .target(bundleIdentifier: bundleIdentifier)))
-        }
-        if !waitsForIdle { prologue.append(Step(id: "idle-waits-off", .idleWaits(enabled: false))) }
+                            environment: launchEnvironment)), isPrologue: true)
+            case .activate: Step(id: "activate", .activate(bundleIdentifier: bundleIdentifier), isPrologue: true)
+            case .none: Step(id: "target", .target(bundleIdentifier: bundleIdentifier), isPrologue: true)
+            }
+        let idleWaits = Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)
         let numbered = commands.enumerated().map { index, step in
             Step(
                 id: step.id ?? "\(index + 1)-\(step.command.action)", step.command,
                 reportsChanges: step.reportsChanges ?? reportsChanges)
         }
-        return prologue + numbered
+        return [start, idleWaits] + numbered
     }
 }

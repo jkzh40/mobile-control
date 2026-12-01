@@ -14,6 +14,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// The app a step acted on.
     public var bundleIdentifier: String?
     public var step: Step?
+    /// Whether the step was in the prologue that sets up the app for a run.
+    public var prologue: Bool?
     public var result: StepResult?
     /// The app's log, and how far it ran when the step ended, in bytes.
     public var log: String?
@@ -41,6 +43,7 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     ) -> JournalEntry {
         var entry = JournalEntry(event: .step)
         entry.step = step
+        entry.prologue = step.isPrologue ? true : nil
         entry.result = result
         entry.bundleIdentifier = bundleIdentifier
         entry.log = log?.path
@@ -159,7 +162,7 @@ public enum JournalExport {
 
     /// The session in short: its device and start, the step count, every
     /// failure, crash and recording, the most frequent log errors, and the
-    /// last steps other than bringing the app forward.
+    /// last steps other than the prologues that succeeded.
     public static func summary(_ entries: [JournalEntry], lastSteps: Int = 30, logErrors: Int = 10) -> String {
         var lines: [String] = []
         let time = DateFormatter()
@@ -202,12 +205,7 @@ public enum JournalExport {
             }
         }
         lines += ["", "last steps:"]
-        let shown = steps.filter { entry in
-            guard entry.result?.status == .ok, let command = entry.step?.command else { return true }
-            if case .activate = command { return false }
-            if case .target = command { return false }
-            return true
-        }
+        let shown = steps.filter { $0.prologue != true || $0.result?.status != .ok }
         for entry in shown.suffix(lastSteps) {
             guard let result = entry.result else { continue }
             lines.append(

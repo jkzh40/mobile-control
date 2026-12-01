@@ -114,7 +114,8 @@ mobile-control run plan.json
   run, from frames of `--video-quality`: see [Recordings](#recordings).
 - `--output DIR` chooses the directory for the run's files. The default is a
   new directory in the session's. Each step's file is named
-  `NN-<step id>.<extension>`, in step order.
+  `NN-<step id>.<extension>`, NN the step's position after the steps that
+  start the app, as in a default step id.
 - `key` leaves out escape and the arrow keys: XCTest types them only from a
   hardware keyboard, and without one they report success and do nothing.
 - `location` runs on the Mac through devicectl, for devices and simulators,
@@ -340,12 +341,14 @@ fails. The report lists every step played, the failed one with its error.
   with the launch arguments and environment, `none` leaves it as it is.
 - `waitsForIdle: false` stops XCTest waiting for the app to idle before and
   after each action, once the app has started. Use it while the app animates
-  or renders, where each action would otherwise wait seconds.
+  or renders, where each action would otherwise wait seconds. Each run sets
+  idle waits as its `waitsForIdle` says, so a run without it waits again.
 - `reportsChanges: true` makes each step that acts on the app report its
   `changes`. A step's own `reportsChanges` overrides it.
 - A step's `id` names its result and files. A step without one gets its
   position and action, for example `3-tap`. Two steps with one id, or a step
-  with the id of a step the plan starts with (`launch`, `activate`, `target`),
+  with the id of a step the plan starts with (`launch`, `activate`, `target`,
+  `idle-waits`),
   fail the plan before it runs.
 - A key that the plan, the step's action or the selector does not take fails
   the plan before it runs, so a misspelled key does not fall back to a

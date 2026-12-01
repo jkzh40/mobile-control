@@ -17,13 +17,17 @@ public struct StepRunner: Sendable {
     }
 
     /// The results up to and including the first failed step. A step's file
-    /// is written as `NN-<id>.<extension>`, and its result carries the path.
+    /// is written as `NN-<id>.<extension>`, NN its position among the steps
+    /// after the prologue, as default ids count, and 00 in the prologue. Its
+    /// result carries the path.
     public func run(_ steps: [Step]) throws -> [StepResult] {
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         var session = self.session
         var app: String?
         var results: [StepResult] = []
-        for (index, step) in steps.enumerated() {
+        var position = 0
+        for step in steps {
+            if !step.isPrologue { position += 1 }
             app = step.command.bundleIdentifier ?? app
             var result: StepResult
             if let missing = try Self.missingApp(step, session: &session) {
@@ -35,7 +39,9 @@ public struct StepRunner: Sendable {
                 result = step.command.runsOnHost ? Self.host(step, on: session.device) : try runner(step)
             }
             if case .artifact(let artifact) = result.output, let data = artifact.data {
-                let name = String(format: "%02d-%@.%@", index + 1, Self.fileName(result.id), artifact.fileExtension)
+                let name = String(
+                    format: "%02d-%@.%@", step.isPrologue ? 0 : position, Self.fileName(result.id),
+                    artifact.fileExtension)
                 let file = artifacts.appending(path: name)
                 try data.write(to: file)
                 var written = artifact
