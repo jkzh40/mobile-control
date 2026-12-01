@@ -1,6 +1,7 @@
 import Accelerate
 import CoreGraphics
 import Foundation
+import MobileControlKit
 
 public struct TemplateMatchConfiguration: Sendable {
     /// The reference's size on the screen, from this times its own size.
@@ -10,11 +11,11 @@ public struct TemplateMatchConfiguration: Sendable {
     public var minimumScore: Double
     public var limit: Int
     /// Searches only inside this region, in screenshot pixels.
-    public var region: MobileVisionFrame?
+    public var region: Frame?
 
     public init(
         minimumScale: Double = 0.75, maximumScale: Double = 1.5, minimumScore: Double = 0.8, limit: Int = 10,
-        region: MobileVisionFrame? = nil
+        region: Frame? = nil
     ) {
         self.minimumScale = minimumScale
         self.maximumScale = maximumScale
@@ -27,7 +28,7 @@ public struct TemplateMatchConfiguration: Sendable {
 /// Where a reference image shows on the screen.
 public struct TemplateMatch: Codable, Equatable, Sendable {
     /// In screenshot pixels.
-    public let frame: MobileVisionFrame
+    public let frame: Frame
     /// The mean of the absolute grey score and the edge score. Luminance alone
     /// also matches a shape of the same brightness, such as a switch's knob
     /// for a white icon; edges confirm the outline.
@@ -95,7 +96,7 @@ public struct TemplateMatcher: Sendable {
             {
                 matches.append(
                     TemplateMatch(
-                        frame: MobileVisionFrame(
+                        frame: Frame(
                             x: match.frame.x + region.x, y: match.frame.y + region.y, width: match.frame.width,
                             height: match.frame.height),
                         score: match.score, grayScore: match.grayScore, edgeScore: match.edgeScore,
@@ -131,12 +132,12 @@ public struct TemplateMatcher: Sendable {
         return scales
     }
 
-    private func searchRegion(_ screen: CGImage) throws -> MobileVisionFrame {
-        let bounds = MobileVisionFrame(x: 0, y: 0, width: Double(screen.width), height: Double(screen.height))
+    private func searchRegion(_ screen: CGImage) throws -> Frame {
+        let bounds = Frame(x: 0, y: 0, width: Double(screen.width), height: Double(screen.height))
         guard let region = configuration.region else { return bounds }
         let x = max(0, region.x.rounded(.down))
         let y = max(0, region.y.rounded(.down))
-        let clipped = MobileVisionFrame(
+        let clipped = Frame(
             x: x, y: y, width: min(bounds.width, region.maxX.rounded(.up)) - x,
             height: min(bounds.height, region.maxY.rounded(.up)) - y)
         guard clipped.width >= 4, clipped.height >= 4 else {
@@ -269,7 +270,7 @@ public struct TemplateMatcher: Sendable {
         }
         guard let best, best.score > 0 else { return nil }
         return TemplateMatch(
-            frame: MobileVisionFrame(
+            frame: Frame(
                 x: Double(left + best.x), y: Double(top + best.y), width: Double(width), height: Double(height)),
             score: Double(best.score), grayScore: Double(best.gray), edgeScore: Double(best.edge),
             scale: candidate.scale)

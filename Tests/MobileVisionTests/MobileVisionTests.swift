@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 import ImageIO
+import MobileControlKit
 import XCTest
 
 @testable import MobileVision
@@ -54,16 +55,32 @@ final class MobileVisionTests: XCTestCase {
         )
     }
 
+    /// Vision results share Kit's Frame and Point. A change to their coding
+    /// would change every find, see and compare result.
+    func testAnElementEncodesItsFrameAndCenterAsBefore() throws {
+        let element = MobileVisionElement(
+            id: "icon-1", kind: .icon, label: nil, confidence: 0.5, frame: Frame(x: 10, y: 20, width: 30, height: 40),
+            normalizedFrame: Frame(x: 0.1, y: 0.2, width: 0.3, height: 0.4), sources: ["visionContour"])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+
+        XCTAssertEqual(
+            String(decoding: try encoder.encode(element), as: UTF8.self),
+            #"{"center":{"x":25,"y":40},"confidence":0.5,"frame":{"height":40,"width":30,"x":10,"y":20},"#
+                + #""id":"icon-1","kind":"icon","normalizedFrame":{"height":0.4,"width":0.3,"x":0.1,"y":0.2},"#
+                + #""sources":["visionContour"]}"#)
+    }
+
     func testFrameIntersectionMetrics() {
-        let first = MobileVisionFrame(x: 0, y: 0, width: 100, height: 100)
-        let second = MobileVisionFrame(x: 50, y: 50, width: 100, height: 100)
+        let first = Frame(x: 0, y: 0, width: 100, height: 100)
+        let second = Frame(x: 50, y: 50, width: 100, height: 100)
 
         XCTAssertEqual(first.intersectionArea(with: second), 2_500)
         XCTAssertEqual(first.intersectionOverArea(of: second), 0.25)
         XCTAssertEqual(first.intersectionOverUnion(with: second), 2_500 / 17_500)
 
-        let textLine = MobileVisionFrame(x: 0, y: 0, width: 200, height: 50)
-        let glyphContour = MobileVisionFrame(x: 10, y: 10, width: 20, height: 20)
+        let textLine = Frame(x: 0, y: 0, width: 200, height: 50)
+        let glyphContour = Frame(x: 10, y: 10, width: 20, height: 20)
         XCTAssertEqual(textLine.intersectionOverArea(of: glyphContour), 1)
         XCTAssertEqual(glyphContour.intersectionOverArea(of: textLine), 0.04)
     }
@@ -92,7 +109,7 @@ final class MobileVisionTests: XCTestCase {
     }
 
     private func element(id: String, label: String, y: Double) -> MobileVisionElement {
-        let frame = MobileVisionFrame(x: 10, y: y, width: 200, height: 40)
+        let frame = Frame(x: 10, y: y, width: 200, height: 40)
         return MobileVisionElement(
             id: id,
             kind: .text,

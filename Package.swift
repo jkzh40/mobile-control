@@ -17,7 +17,7 @@ let package = Package(
         // The plan, command, result and wire types the CLI and the runner share.
         .target(name: "MobileControlKit"),
         // Screenshot OCR and element candidates with Apple Vision.
-        .target(name: "MobileVision"),
+        .target(name: "MobileVision", dependencies: ["MobileControlKit"]),
         // The session, its runner process and the commands it sends.
         .target(name: "MobileControlCore", dependencies: ["MobileControlKit", "MobileVision"]),
         .executableTarget(
@@ -29,6 +29,6 @@ let package = Package(
         .testTarget(name: "MobileControlKitTests", dependencies: ["MobileControlKit"]),
         .testTarget(
             name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit", "MobileVision"]),
-        .testTarget(name: "MobileVisionTests", dependencies: ["MobileVision"]),
+        .testTarget(name: "MobileVisionTests", dependencies: ["MobileVision", "MobileControlKit"]),
     ]
 )

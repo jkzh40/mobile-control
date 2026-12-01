@@ -319,10 +319,7 @@ final class MCPTools {
                     referenceImageAt: arguments["reference"]?.string.map { URL(fileURLWithPath: $0) },
                     screenshotAt: screen,
                     templates: TemplateMatchConfiguration(
-                        region: region.map {
-                            MobileVisionFrame(
-                                x: $0.x * scale, y: $0.y * scale, width: $0.width * scale, height: $0.height * scale)
-                        }))
+                        region: region?.scaled(by: scale)))
                 return try withOverlay(.json(result), arguments, screen, VisionOverlay.boxes(result))
             case "wait_for_screen":
                 return try waitForScreen(arguments)
@@ -333,9 +330,7 @@ final class MCPTools {
                     try RegionComparator.compare(
                         try ScreenImage.upright(at: URL(fileURLWithPath: try required(arguments, "reference"))),
                         in: try ScreenImage.upright(at: screen),
-                        region: MobileVisionFrame(
-                            x: region.x * scale, y: region.y * scale, width: region.width * scale,
-                            height: region.height * scale)))
+                        region: region.scaled(by: scale)))
             case "location":
                 return try location(arguments)
             case "start_recording":

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import MobileControlKit
 @preconcurrency import Vision
 
 public struct MobileVisionConfiguration: Sendable {
@@ -220,7 +221,7 @@ public struct MobileVisionAnalyzer {
         from observations: [VNContoursObservation], text: [RawElement], existing: [RawElement], imageWidth: Int,
         imageHeight: Int
     ) -> [RawElement] {
-        var frames: [MobileVisionFrame] = []
+        var frames: [Frame] = []
         for observation in observations {
             for contour in observation.topLevelContours {
                 collectContourFrames(contour, into: &frames, imageWidth: imageWidth, imageHeight: imageHeight)
@@ -251,7 +252,7 @@ public struct MobileVisionAnalyzer {
     }
 
     private func collectContourFrames(
-        _ contour: VNContour, into frames: inout [MobileVisionFrame], imageWidth: Int, imageHeight: Int, depth: Int = 0
+        _ contour: VNContour, into frames: inout [Frame], imageWidth: Int, imageHeight: Int, depth: Int = 0
     ) {
         guard depth <= 3 else { return }
         let box = contour.normalizedPath.boundingBoxOfPath
@@ -284,8 +285,8 @@ public struct MobileVisionAnalyzer {
         }
     }
 
-    private func pixelFrame(from normalized: CGRect, imageWidth: Int, imageHeight: Int) -> MobileVisionFrame {
-        MobileVisionFrame(
+    private func pixelFrame(from normalized: CGRect, imageWidth: Int, imageHeight: Int) -> Frame {
+        Frame(
             x: normalized.minX * Double(imageWidth), y: (1 - normalized.maxY) * Double(imageHeight),
             width: normalized.width * Double(imageWidth), height: normalized.height * Double(imageHeight))
     }
@@ -298,7 +299,7 @@ private struct RawElement {
     let kind: MobileVisionElementKind
     let label: String?
     let confidence: Double
-    let frame: MobileVisionFrame
+    let frame: Frame
     let sources: [String]
     var symbology: String? = nil
 }

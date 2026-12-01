@@ -1,11 +1,12 @@
 import CoreGraphics
 import Foundation
+import MobileControlKit
 @preconcurrency import Vision
 
 /// How well a region of the screen shows a reference image, as evidence
 /// rather than one opaque number.
 public struct RegionComparison: Codable, Equatable, Sendable {
-    public let region: MobileVisionFrame
+    public let region: Frame
     /// The mean of the absolute grey and the edge scores, as template matches
     /// score, from 0 to 1.
     public let score: Double
@@ -24,7 +25,7 @@ public struct RegionComparison: Codable, Equatable, Sendable {
 /// Compares a known region of the screen with a reference: the reference is
 /// scaled to fill the region, and only its opaque pixels count.
 public enum RegionComparator {
-    public static func compare(_ reference: CGImage, in screen: CGImage, region: MobileVisionFrame) throws
+    public static func compare(_ reference: CGImage, in screen: CGImage, region: Frame) throws
         -> RegionComparison
     {
         let rect = CGRect(x: region.x, y: region.y, width: region.width, height: region.height).integral
@@ -51,7 +52,7 @@ public enum RegionComparator {
         }
         let distance = try featurePrint(crop).distance(to: featurePrint(composited(reference, over: crop)))
         return RegionComparison(
-            region: MobileVisionFrame(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height),
+            region: Frame(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height),
             score: Double((abs(gray) + edge) / 2), grayScore: Double(gray), edgeScore: Double(edge),
             colorDifference: Double(difference / (3 * mask.sum)), featurePrintDistance: distance)
     }

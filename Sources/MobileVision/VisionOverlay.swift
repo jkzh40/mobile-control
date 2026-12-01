@@ -2,17 +2,18 @@ import CoreGraphics
 import CoreText
 import Foundation
 import ImageIO
+import MobileControlKit
 import UniformTypeIdentifiers
 
 /// The screenshot with boxes drawn over what the analysis found, each in its
 /// kind's colour with its label, for a person or a model to check.
 public enum VisionOverlay {
     public struct Box: Sendable {
-        public let frame: MobileVisionFrame
+        public let frame: Frame
         public let kind: MobileVisionElementKind
         public let label: String?
 
-        public init(frame: MobileVisionFrame, kind: MobileVisionElementKind, label: String?) {
+        public init(frame: Frame, kind: MobileVisionElementKind, label: String?) {
             self.frame = frame
             self.kind = kind
             self.label = label

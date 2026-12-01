@@ -1,55 +1,5 @@
 import Foundation
-
-public struct MobileVisionPoint: Codable, Equatable, Sendable {
-    public let x: Double
-    public let y: Double
-
-    public init(x: Double, y: Double) {
-        self.x = x
-        self.y = y
-    }
-}
-
-public struct MobileVisionFrame: Codable, Equatable, Sendable {
-    public let x: Double
-    public let y: Double
-    public let width: Double
-    public let height: Double
-
-    public init(x: Double, y: Double, width: Double, height: Double) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-    }
-
-    public var maxX: Double { x + width }
-    public var maxY: Double { y + height }
-    public var area: Double { max(0, width) * max(0, height) }
-
-    func intersectionArea(with other: MobileVisionFrame) -> Double {
-        let intersectionWidth = max(0, min(maxX, other.maxX) - max(x, other.x))
-        let intersectionHeight = max(0, min(maxY, other.maxY) - max(y, other.y))
-        return intersectionWidth * intersectionHeight
-    }
-
-    func intersectionOverArea(of other: MobileVisionFrame) -> Double {
-        guard other.area > 0 else { return 0 }
-        return intersectionArea(with: other) / other.area
-    }
-
-    func intersectionOverUnion(with other: MobileVisionFrame) -> Double {
-        let intersection = intersectionArea(with: other)
-        let union = area + other.area - intersection
-        return union > 0 ? intersection / union : 0
-    }
-
-    func normalized(imageWidth: Int, imageHeight: Int) -> MobileVisionFrame {
-        MobileVisionFrame(
-            x: x / Double(imageWidth), y: y / Double(imageHeight), width: width / Double(imageWidth),
-            height: height / Double(imageHeight))
-    }
-}
+import MobileControlKit
 
 public enum MobileVisionElementKind: String, Codable, Sendable {
     case text
@@ -67,23 +17,23 @@ public struct MobileVisionElement: Codable, Equatable, Sendable {
     public let kind: MobileVisionElementKind
     public let label: String?
     public let confidence: Double
-    public let frame: MobileVisionFrame
-    public let center: MobileVisionPoint
-    public let normalizedFrame: MobileVisionFrame
+    public let frame: Frame
+    public let center: Point
+    public let normalizedFrame: Frame
     public let sources: [String]
     /// A barcode's kind, such as QR or EAN13.
     public let symbology: String?
 
     public init(
-        id: String, kind: MobileVisionElementKind, label: String?, confidence: Double, frame: MobileVisionFrame,
-        normalizedFrame: MobileVisionFrame, sources: [String], symbology: String? = nil
+        id: String, kind: MobileVisionElementKind, label: String?, confidence: Double, frame: Frame,
+        normalizedFrame: Frame, sources: [String], symbology: String? = nil
     ) {
         self.id = id
         self.kind = kind
         self.label = label
         self.confidence = confidence
         self.frame = frame
-        self.center = MobileVisionPoint(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+        self.center = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
         self.normalizedFrame = normalizedFrame
         self.sources = sources
         self.symbology = symbology

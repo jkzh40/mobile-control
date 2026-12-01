@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreImage
 import Foundation
 import ImageIO
+import MobileControlKit
 import UniformTypeIdentifiers
 import XCTest
 
@@ -54,7 +55,7 @@ final class MatchingTests: XCTestCase {
         let screen = try self.screen(placing: reference, at: CGPoint(x: 300, y: 180), scale: 1)
 
         let outside = TemplateMatcher(
-            configuration: TemplateMatchConfiguration(region: MobileVisionFrame(x: 0, y: 0, width: 250, height: 400)))
+            configuration: TemplateMatchConfiguration(region: Frame(x: 0, y: 0, width: 250, height: 400)))
 
         XCTAssertEqual(try outside.find(reference, in: screen), [])
     }
@@ -67,9 +68,9 @@ final class MatchingTests: XCTestCase {
         let size = Double(reference.width)
 
         let same = try RegionComparator.compare(
-            reference, in: screen, region: MobileVisionFrame(x: 300, y: 180, width: size, height: size))
+            reference, in: screen, region: Frame(x: 300, y: 180, width: size, height: size))
         let other = try RegionComparator.compare(
-            reference, in: screen, region: MobileVisionFrame(x: 40, y: 40, width: size, height: size))
+            reference, in: screen, region: Frame(x: 40, y: 40, width: size, height: size))
 
         XCTAssertGreaterThan(same.score, 0.9)
         XCTAssertLessThan(other.score, 0.5)

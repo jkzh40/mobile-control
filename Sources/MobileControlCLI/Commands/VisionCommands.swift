@@ -65,11 +65,10 @@ struct RegionOptions: ParsableArguments {
     }
 
     /// The region in screenshot pixels, given the screenshot's pixels per point.
-    func pixels(scale: Double) -> MobileVisionFrame? {
+    func pixels(scale: Double) -> Frame? {
         guard region.count == 4 else { return nil }
-        let factor = space == .pixels ? 1 : scale
-        return MobileVisionFrame(
-            x: region[0] * factor, y: region[1] * factor, width: region[2] * factor, height: region[3] * factor)
+        return Frame(x: region[0], y: region[1], width: region[2], height: region[3])
+            .scaled(by: space == .pixels ? 1 : scale)
     }
 }
 

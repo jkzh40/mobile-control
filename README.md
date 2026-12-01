@@ -485,7 +485,7 @@ step with an error naming what is missing.
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, element refs and the compact tree |
 | `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
-| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays |
+| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |
