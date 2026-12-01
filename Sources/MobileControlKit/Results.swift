@@ -90,6 +90,8 @@ extension ElementNode {
 }
 
 extension Frame {
+    public var center: Point { Point(x: x + width / 2, y: y + height / 2) }
+
     /// Whether point lies inside. An empty frame contains nothing.
     public func contains(_ point: Point) -> Bool {
         width > 0 && height > 0 && point.x >= x && point.x < x + width && point.y >= y && point.y < y + height

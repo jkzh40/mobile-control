@@ -161,6 +161,19 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         self.ref = ref
     }
 
+    /// The selector that finds a remembered element again: its type and
+    /// identifier, or else its type and label. Nil when it has neither.
+    public init?(findingAgain type: String, identifier: String?, label: String?) {
+        let type = ElementTypeName(loosely: type) ?? .any
+        if let identifier, !identifier.isEmpty {
+            self.init(type: type, identifier: identifier)
+        } else if let label, !label.isEmpty {
+            self.init(type: type, label: label)
+        } else {
+            return nil
+        }
+    }
+
     /// Whether the selector says which element: a ref, a type other than
     /// any, an identifier, a label or a value. One without matches the app's
     /// first element.

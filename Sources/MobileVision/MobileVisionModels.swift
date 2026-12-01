@@ -33,7 +33,7 @@ public struct MobileVisionElement: Codable, Equatable, Sendable {
         self.label = label
         self.confidence = confidence
         self.frame = frame
-        self.center = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+        self.center = frame.center
         self.normalizedFrame = normalizedFrame
         self.sources = sources
         self.symbology = symbology

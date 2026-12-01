@@ -67,4 +67,14 @@ final class ElementRefsTests: XCTestCase {
         XCTAssertFalse(used.contains(second.children?[0].ref ?? ""))
         XCTAssertEqual(registry.lastSeen(first.children?[1].ref ?? "")?.label, "Row")
     }
+
+    func testAnElementIsFoundAgainByItsIdentifierElseItsLabel() {
+        XCTAssertEqual(
+            ElementSelector(findingAgain: "static_text", identifier: "title", label: "Hello"),
+            ElementSelector(type: .staticText, identifier: "title"))
+        XCTAssertEqual(
+            ElementSelector(findingAgain: "Button", identifier: "", label: "Done"),
+            ElementSelector(type: .button, label: "Done"))
+        XCTAssertNil(ElementSelector(findingAgain: "button", identifier: "", label: nil))
+    }
 }

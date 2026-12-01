@@ -27,17 +27,9 @@ struct ElementFinder {
     /// Whether node's element can take a tap, found again by its type and its
     /// identifier or label. Nil when it has neither, or no longer exists.
     func hittable(_ node: ElementNode?) -> Bool? {
-        guard let node else { return nil }
-        let type = ElementTypeName(loosely: node.type) ?? .any
-        let selector =
-            if !node.identifier.isEmpty {
-                ElementSelector(type: type, identifier: node.identifier)
-            } else if !node.label.isEmpty {
-                ElementSelector(type: type, label: node.label)
-            } else {
-                nil as ElementSelector?
-            }
-        guard let selector else { return nil }
+        guard let node,
+            let selector = ElementSelector(findingAgain: node.type, identifier: node.identifier, label: node.label)
+        else { return nil }
         let match = element(selector)
         return match.exists ? match.isHittable : nil
     }

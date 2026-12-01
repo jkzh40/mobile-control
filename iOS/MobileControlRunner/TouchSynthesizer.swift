@@ -42,7 +42,7 @@ final class TouchSynthesizer {
     /// The coordinate at the centre of frame, which is in the tree's screen
     /// points. Nil when the centre is outside appFrame, also in screen points.
     func centre(of frame: MobileControlKit.Frame, in appFrame: MobileControlKit.Frame) -> XCUICoordinate? {
-        let centre = MobileControlKit.Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+        let centre = frame.center
         guard frame.width > 0, frame.height > 0, appFrame.contains(centre) else { return nil }
         return app.coordinate(withNormalizedOffset: .zero).withOffset(
             CGVector(dx: centre.x - appFrame.x, dy: centre.y - appFrame.y))

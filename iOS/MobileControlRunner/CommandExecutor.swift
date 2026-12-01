@@ -330,12 +330,8 @@ final class CommandExecutor {
         guard let seen = refs.lastSeen(ref) else {
             throw RunnerError("no element \(ref): a ref comes from a tree in this session")
         }
-        let type = ElementTypeName(loosely: seen.type) ?? .any
-        if !seen.identifier.isEmpty {
-            return ElementQuery(ElementSelector(type: type, identifier: seen.identifier), timeout: query.timeout)
-        }
-        if !seen.label.isEmpty {
-            return ElementQuery(ElementSelector(type: type, label: seen.label), timeout: query.timeout)
+        if let selector = ElementSelector(findingAgain: seen.type, identifier: seen.identifier, label: seen.label) {
+            return ElementQuery(selector, timeout: query.timeout)
         }
         throw RunnerError("\(ref) (\(seen.type)) is not on the screen and has no identifier or label to find it by")
     }

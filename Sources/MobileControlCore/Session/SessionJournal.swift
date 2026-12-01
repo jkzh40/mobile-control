@@ -144,18 +144,13 @@ public enum JournalExport {
     private static func replayable(_ command: Command, result: StepResult) -> Command? {
         guard command.selector?.ref != nil else { return command }
         guard case .element(let element)? = result.output else { return nil }
-        let type = element.type.flatMap { ElementTypeName(loosely: $0) } ?? .any
-        let selector: ElementSelector
-        if let identifier = element.identifier, !identifier.isEmpty {
-            selector = ElementSelector(type: type, identifier: identifier)
-        } else if let label = element.label, !label.isEmpty {
-            selector = ElementSelector(type: type, label: label)
-        } else if case .tap = command, let frame = element.frame {
-            return .tapAt(Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2), space: .points)
-        } else {
-            return nil
+        if let selector = ElementSelector(
+            findingAgain: element.type ?? "", identifier: element.identifier, label: element.label)
+        {
+            return command.replacingSelector(with: selector)
         }
-        return command.replacingSelector(with: selector)
+        if case .tap = command, let frame = element.frame { return .tapAt(frame.center, space: .points) }
+        return nil
     }
 
     /// The session in short: its device and start, the step count, every
