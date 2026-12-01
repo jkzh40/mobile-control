@@ -153,6 +153,15 @@ struct ClipArguments: ToolArguments {
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 
+struct RunPlanArguments: ToolArguments {
+    var device: String?
+    var path: String
+    var verbose: Bool?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, path, verbose }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
 /// A watch through MCP blocks the call, so it is bounded: a client waits for
 /// the reply, and each scene costs the model its text.
 struct WatchArguments: ToolArguments {

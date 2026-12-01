@@ -24,6 +24,7 @@ final class MCPToolsTests: XCTestCase {
         case "clip_video": ClipArguments.keys
         case "journal": JournalArguments.keys
         case "watch": WatchArguments.keys
+        case "run_plan": RunPlanArguments.keys
         default: nil
         }
     }

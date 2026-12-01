@@ -15,18 +15,12 @@ struct RunCommand: ParsableCommand {
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws {
-        let source = plan == "-" ? "standard input" : absolute(plan).path
-        let directory = plan == "-" ? absolute(".") : absolute(plan).deletingLastPathComponent()
-        let decoded: Plan
-        do {
-            let data =
-                plan == "-"
-                ? FileHandle.standardInput.readDataToEndOfFile() : try Data(contentsOf: absolute(plan))
-            decoded = try JSONDecoder().decode(Plan.self, from: data)
-        } catch {
-            throw MobileControlError.message("cannot read the plan from \(source): \(error)")
-        }
-        try execution.run(decoded.resolvingReferences(relativeTo: directory).steps)
+        let decoded =
+            plan == "-"
+            ? try Plan.decode(
+                FileHandle.standardInput.readDataToEndOfFile(), source: "standard input", referencesIn: absolute("."))
+            : try Plan.read(absolute(plan))
+        try execution.run(decoded.steps)
     }
 }
 

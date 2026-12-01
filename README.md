@@ -625,9 +625,9 @@ What XCTest does with the timeline:
 
 `mobile-control mcp` serves the tools over the Model Context Protocol on
 standard input and output: `list_devices`, `list_apps`, `start_session`,
-`stop_session`, `run_steps`, `screenshot`, `tree`, `element_at`, `see`,
-`find`, `compare`, `wait_for_screen`, `watch`, `location`, `start_recording`,
-`stop_recording`, `clip_video` and `journal`.
+`stop_session`, `run_steps`, `run_plan`, `screenshot`, `tree`, `element_at`,
+`see`, `find`, `compare`, `wait_for_screen`, `watch`, `location`,
+`start_recording`, `stop_recording`, `clip_video` and `journal`.
 A tool that drives a device uses the device's session, and starts one when
 the device has none. As in [Sessions](#sessions), whoever starts a session
 stops it: the server stops the sessions it started when its input closes,
@@ -648,6 +648,11 @@ The output is shaped for a model:
   false, and returns trees as compact text unless `treeFormat` is `json`. A
   failed step's `context` is the tree unless `failureContext` says
   otherwise. A context screenshot comes back as a JPEG.
+- `run_plan` runs a plan file as CLI `run` does, and returns `succeeded`,
+  the step count, the `failed` step with its error and context, and the last
+  step's `changes`. The full report goes to `report.json` in the run's
+  directory, and `report` gives its path. `verbose` returns every result,
+  as `run_steps` does.
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of
   [Vision](#vision), with the same fields and defaults. With `overlay`, the
   first three add the screenshot with their boxes, as a JPEG.

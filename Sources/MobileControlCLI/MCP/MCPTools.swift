@@ -33,7 +33,7 @@ final class MCPTools {
         with a selector of text or an image: {"text": "Play"}, which finds it on a screenshot.
         8. Call journal for a summary of the session, with since set to the last call's next for what is new.
         9. To replay a flow, call journal with mark {"start": name} before it and {"stop": name} after it, then \
-        with exportPlan and marked.
+        with exportPlan and marked. Replay it with run_plan.
         A tool starts the device's session when it has none. The sessions the server started stop when it exits.
         """
 
@@ -133,6 +133,18 @@ final class MCPTools {
                     ]),
                 ]),
             ], required: ["bundleIdentifier", "steps"]),
+        tool(
+            "run_plan",
+            """
+            Run a plan file, such as a saved login flow, in the device's session, as the CLI's run does. Returns \
+            succeeded, the step count, the failed step with its error and context, and the last step's changes. \
+            The full report stays in report.json in the run's directory, whose path the reply gives.
+            """,
+            [
+                "device": deviceProperty,
+                "path": string("The plan file: absolute, or relative to the server's working directory."),
+                "verbose": boolean("Return every step's result, as run_steps does."),
+            ], required: ["path"]),
         tool(
             "screenshot",
             """
@@ -338,6 +350,8 @@ final class MCPTools {
             case "run_steps":
                 let request = try arguments.arguments(RunStepsArguments.self)
                 return try run(try request.plan().steps, request.device, treeAsText: request.treeFormat != .json)
+            case "run_plan":
+                return try runPlan(try arguments.arguments(RunPlanArguments.self))
             case "screenshot":
                 return try screenshot(try arguments.arguments(ScreenshotArguments.self))
             case "tree":
@@ -417,6 +431,36 @@ final class MCPTools {
             return .text("the tree has no element \(root)", isError: true)
         }
         return .text(CompactTree.text(tree, filter: filter))
+    }
+
+    /// A plan's run in short. The failed step brings its error and context.
+    private struct PlanSummary: Encodable {
+        let succeeded: Bool
+        let steps: Int
+        let report: String
+        let failed: StepResult?
+        let changes: ScreenChanges?
+    }
+
+    private func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
+        let steps = try Plan.read(absolute(request.path)).steps
+        let report = try reportOf(steps, request.device)
+        let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder.prettyPrinted.encode(report).write(to: file)
+        if request.verbose == true { return try result(of: report) }
+        let compacted = report.compacted()
+        let failed = compacted.results.first { $0.status == .failed }
+        var result = try ToolResult.json(
+            PlanSummary(
+                succeeded: report.succeeded, steps: report.results.count, report: file.path, failed: failed,
+                changes: report.results.last?.changes),
+            isError: !report.succeeded)
+        if let path = failed?.context?.screenshot, let png = FileManager.default.contents(atPath: path) {
+            result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
+        }
+        return result
     }
 
     private func screenshot(_ request: ScreenshotArguments) throws -> ToolResult {
@@ -578,7 +622,10 @@ final class MCPTools {
 
     /// The report as compact JSON, with each screenshot as a scaled JPEG after it.
     private func run(_ steps: [Step], _ device: String?, treeAsText: Bool = true) throws -> ToolResult {
-        let report = try reportOf(steps, device)
+        try result(of: try reportOf(steps, device), treeAsText: treeAsText)
+    }
+
+    private func result(of report: Report, treeAsText: Bool = true) throws -> ToolResult {
         var result = try ToolResult.json(treeAsText ? report.compacted() : report, isError: !report.succeeded)
         var screenshots: [String] = []
         for case .artifact(let artifact)? in report.results.map(\.output) where artifact.fileExtension == "png" {
