@@ -93,6 +93,24 @@ final class DiagnosticsTests: XCTestCase {
             ])
     }
 
+    /// The log's process column names the executable, which a bundle URL's
+    /// trailing slash or extension would keep from matching. An app the
+    /// device lacks has no name, so its log is skipped, not the others'.
+    func testInstalledAppsNameTheirExecutablesByBundle() throws {
+        let apps = Data(
+            """
+            {"result": {"apps": [
+              {"bundleIdentifier": "com.apple.Preferences", "url": "file:///Applications/Preferences.app/"},
+              {"bundleIdentifier": "com.apple.springboard", "url": "file:///System/Library/CoreServices/SpringBoard.app/"},
+              {"bundleIdentifier": "com.example.nourl"}
+            ]}}
+            """.utf8)
+
+        XCTAssertEqual(
+            try DeviceLog.executableNames(apps),
+            ["com.apple.Preferences": "Preferences", "com.apple.springboard": "SpringBoard"])
+    }
+
     /// A crop is given in points: the screenshot's scale turns it into pixels.
     func testAModelImageCropsInPointsAndFitsTheLongEdge() throws {
         let png = try image(width: 400, height: 200)

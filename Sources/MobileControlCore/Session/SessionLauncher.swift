@@ -105,7 +105,9 @@ public struct SessionLauncher: Sendable {
             do {
                 let apps = try record.journal.entries().compactMap(\.bundleIdentifier)
                     .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-                logs = try DeviceLog.stop(record, recorder: recorder, apps: apps)
+                let written = try DeviceLog.stop(record, recorder: recorder, apps: apps)
+                logs = written.files
+                for app in written.notInstalled { note("no device log for \(app): it is not installed on the device") }
             } catch {
                 note("cannot write the device log: \(error.localizedDescription)")
             }

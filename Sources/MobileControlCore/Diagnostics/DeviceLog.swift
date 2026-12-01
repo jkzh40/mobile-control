@@ -42,8 +42,12 @@ enum DeviceLog {
     }
 
     /// Stops the recording, and writes the lines of each app the session
-    /// acted on to its log file. Returns the files written.
-    static func stop(_ session: SessionRecord, recorder: Int32, apps: [String]) throws -> [URL] {
+    /// acted on to its log file. An app the device does not have gets no
+    /// file: a step may name an app that is not installed, and one app must
+    /// not cost the others their logs.
+    static func stop(
+        _ session: SessionRecord, recorder: Int32, apps: [String]
+    ) throws -> (files: [URL], notInstalled: [String]) {
         kill(recorder, SIGINT)
         let deadline = Date().addingTimeInterval(stopTimeout)
         while ProcessRunner.isRunning(recorder), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
@@ -58,9 +62,16 @@ enum DeviceLog {
         }
         let started = try startDate(of: trace)
         let rows = try export(trace)
+        let executables = try Devicectl.json(
+            ["device", "info", "apps", "--device", session.device.identifier, "--include-all-apps"],
+            decode: executableNames)
         var written: [URL] = []
+        var notInstalled: [String] = []
         for app in apps {
-            let executable = try executableName(app, device: session.device.identifier)
+            guard let executable = executables[app] else {
+                notInstalled.append(app)
+                continue
+            }
             let lines = rows.filter { $0.process == executable && !$0.subsystem.hasPrefix("com.apple.") }
                 .filter { ["Default", "Error", "Fault"].contains($0.level) }
             let file = AppLog.file(app, session: session)
@@ -71,7 +82,7 @@ enum DeviceLog {
             try data.write(to: file)
             written.append(file)
         }
-        return written
+        return (written, notInstalled)
     }
 
     /// One row of the trace's os-log table.
@@ -128,21 +139,26 @@ enum DeviceLog {
         return try OSLogTable.rows(parsing: parser)
     }
 
-    /// The app's executable, by the name of its bundle on the device.
-    private static func executableName(_ bundleIdentifier: String, device: String) throws -> String {
+    /// Each installed app's executable by its bundle identifier, from
+    /// `devicectl device info apps`. The executable is taken to be named as
+    /// its bundle, which the log's process column matches.
+    static func executableNames(_ data: Data) throws -> [String: String] {
         struct Apps: Decodable {
             struct Result: Decodable { let apps: [App] }
-            struct App: Decodable { let url: String? }
+            struct App: Decodable {
+                let bundleIdentifier: String?
+                let url: String?
+            }
             let result: Result
         }
-        let apps = try Devicectl.json(
-            ["device", "info", "apps", "--device", device, "--bundle-id", bundleIdentifier, "--include-all-apps"]
-        ) { try JSONDecoder().decode(Apps.self, from: $0).result.apps }
-        guard let url = apps.first?.url else {
-            throw MobileControlError.message("\(bundleIdentifier) is not installed on the device")
+        var names: [String: String] = [:]
+        for app in try JSONDecoder().decode(Apps.self, from: data).result.apps {
+            guard let bundleIdentifier = app.bundleIdentifier, let url = app.url.flatMap(URL.init(string:)) else {
+                continue
+            }
+            names[bundleIdentifier] = url.deletingPathExtension().lastPathComponent
         }
-        return URL(string: url)?.deletingPathExtension().lastPathComponent
-            ?? URL(fileURLWithPath: url).deletingPathExtension().lastPathComponent
+        return names
     }
 }
 
