@@ -625,9 +625,13 @@ PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=per
 - A plan that uses a variable without a value fails before it runs.
 - The journal records each step as the plan wrote it, with `${NAME}`, so
   an export of the plan's run keeps the variables. An export keeps the
-  literal values that shortcuts and literal steps typed. A result can still
-  show a value: the tree after a `type` shows the typed text, unless the
-  field is secure.
+  literal values that shortcuts and literal steps typed.
+- A result can show a value: the changes and the tree after a `type`
+  show the typed text unless the field is secure, an error names the
+  filled selector, and `see` and `find` return the text they read.
+  `--secret NAME`, on `run` and `steps`, or MCP `secrets` replaces the
+  variable's value with `${NAME}` in every string of each result, in the
+  report and the journal. A screenshot still shows the value.
 
 ### Plans that run plans
 

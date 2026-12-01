@@ -75,6 +75,7 @@ struct RunStepsArguments: ToolArguments {
     var failureContext: FailureContext?
     var treeFormat: TreeFormat?
     var variables: [String: String]?
+    var secrets: [String]?
     var steps: [Step]
 
     func plan() -> Plan {
@@ -92,7 +93,7 @@ struct RunStepsArguments: ToolArguments {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case device, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
-        case reportsChanges, failureContext, treeFormat, variables, steps
+        case reportsChanges, failureContext, treeFormat, variables, secrets, steps
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
@@ -157,9 +158,10 @@ struct RunPlanArguments: ToolArguments {
     var device: String?
     var path: String
     var variables: [String: String]?
+    var secrets: [String]?
     var verbose: Bool?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case device, path, variables, verbose }
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, path, variables, secrets, verbose }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 

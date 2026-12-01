@@ -58,6 +58,23 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(played, ["rotate", "undo"])
     }
 
+    /// Fails if a secret's value reaches a result's strings, if a value that
+    /// holds another secret goes only in part, or if a variable that is not
+    /// secret goes too.
+    func testAResultShowsASecretsValueAsItsName() throws {
+        let planned = PlanRun(
+            steps: [], variables: ["PIN": "42", "PASSWORD": "x42y", "EMAIL": "ada@example.com"],
+            secrets: ["PIN", "PASSWORD"])
+        var typed = result(Step(id: "type", .screenshot), .failed)
+        typed.error = "no element label=x42y"
+        typed.output = .compactTree(#"e1 textField ="ada@example.com, x42y, 42""#)
+
+        let redacted = try planned.redacting(typed)
+
+        XCTAssertEqual(redacted.error, "no element label=${PASSWORD}")
+        XCTAssertEqual(redacted.output, .compactTree(#"e1 textField ="ada@example.com, ${PASSWORD}, ${PIN}""#))
+    }
+
     /// Fails if optional is ignored, which stops the plan at a sheet that
     /// shows only sometimes.
     func testAnOptionalStepThatFailsDoesNotStopThePlan() throws {

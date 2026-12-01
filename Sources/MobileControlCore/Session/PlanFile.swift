@@ -8,11 +8,16 @@ public struct PlanRun: Sendable {
     public var finally: [Step]
     /// Nil plays the steps as written: a shortcut's strings hold no variables.
     public var variables: [String: String]?
+    /// The variables whose values a result shows as ${NAME}.
+    public var secrets: Set<String>
 
-    public init(steps: [Step], finally: [Step] = [], variables: [String: String]? = nil) {
+    public init(
+        steps: [Step], finally: [Step] = [], variables: [String: String]? = nil, secrets: Set<String> = []
+    ) {
         self.steps = steps
         self.finally = finally
         self.variables = variables
+        self.secrets = secrets
     }
 
     /// The results of the steps up to and including the first that fails,
@@ -79,6 +84,27 @@ public struct PlanRun: Sendable {
         guard let variables else { return step }
         return try PlanVariables.fill(step, from: variables)
     }
+
+    /// result with each secret's value in its strings replaced by ${NAME},
+    /// the longest value first, so that one holding another goes whole.
+    func redacting(_ result: StepResult) throws -> StepResult {
+        let replacements = secrets.compactMap { name in
+            variables?[name].flatMap { $0.isEmpty ? nil : ($0, "${\(name)}") }
+        }.sorted { $0.0.count > $1.0.count }
+        guard !replacements.isEmpty else { return result }
+        func redact(_ value: Any) -> Any {
+            switch value {
+            case let string as String:
+                replacements.reduce(string) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+            case let array as [Any]: array.map(redact)
+            case let object as [String: Any]: object.mapValues(redact)
+            default: value
+            }
+        }
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result))
+        return try JSONDecoder().decode(
+            StepResult.self, from: JSONSerialization.data(withJSONObject: redact(json), options: .fragmentsAllowed))
+    }
 }
 
 extension Plan {
@@ -86,8 +112,9 @@ extension Plan {
     /// steps of the plan it calls, filled from variables. file is the plan's
     /// own, nil for standard input or steps given inline. Throws before any
     /// step runs when a plan runs itself, when two steps share an id, or
-    /// when a step names a variable that variables does not hold.
-    public func run(variables: [String: String], file: URL? = nil) throws -> PlanRun {
+    /// when a step names a variable that variables does not hold. A result
+    /// shows the value of a variable in secrets as ${NAME}.
+    public func run(variables: [String: String], secrets: Set<String> = [], file: URL? = nil) throws -> PlanRun {
         let steps = try Self.expanding(self.steps, calledFrom: file.map { [$0.standardizedFileURL.path] } ?? [])
         let finally = finallySteps
         do {
@@ -102,7 +129,9 @@ extension Plan {
             throw MobileControlError.message(
                 "the plan uses variables without a value: \(missing.sorted().joined(separator: ", "))")
         }
-        return PlanRun(steps: steps, finally: finally, variables: variables.filter { names.contains($0.key) })
+        return PlanRun(
+            steps: steps, finally: finally, variables: variables.filter { names.contains($0.key) },
+            secrets: secrets.intersection(names))
     }
 
     /// Steps with each runPlan replaced by the called plan's start step and

@@ -11,7 +11,7 @@ struct RunCommand: ParsableCommand {
             Runs the plans one after another in one session, and exits 1 when any fails. Prints the report, or \
             an array of reports for several plans. Reads a plan from standard input when the file is -. Its \
             references then resolve from here. ${NAME} in the plans' strings takes the value of --var \
-            NAME=value, or else of the environment.
+            NAME=value, or else of the environment. A result shows the value of a --secret NAME as ${NAME}.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -34,9 +34,10 @@ struct RunCommand: ParsableCommand {
                 return try Plan.decode(
                     FileHandle.standardInput.readDataToEndOfFile(), source: "standard input",
                     referencesIn: absolute(".")
-                ).run(variables: values)
+                ).run(variables: values, secrets: Set(variables.secrets))
             }
-            return try Plan.read(absolute(plan)).run(variables: values, file: absolute(plan))
+            return try Plan.read(absolute(plan)).run(
+                variables: values, secrets: Set(variables.secrets), file: absolute(plan))
         }
         let reports = try execution.execute(runs, names: plans)
         if let junit {
@@ -60,7 +61,8 @@ struct StepsCommand: ParsableCommand {
             Takes a JSON array of steps, each {"action": ..., fields}, as a plan's commands are written. It is \
             the counterpart of the MCP tool run_steps. These actions have no shortcut: \
             \(actionsWithoutShortcut.sorted().joined(separator: ", ")). ${NAME} in the steps' strings takes \
-            the value of --var NAME=value, or else of the environment.
+            the value of --var NAME=value, or else of the environment. A result shows the value of a --secret \
+            NAME as ${NAME}.
             """)
 
     @OptionGroup var target: TargetOptions
@@ -79,7 +81,7 @@ struct StepsCommand: ParsableCommand {
             throw MobileControlError.message("cannot read the steps: \(error)")
         }
         let plan = target.plan(decoded).resolvingReferences(relativeTo: absolute("."))
-        try execution.run(try plan.run(variables: try variables.values()))
+        try execution.run(try plan.run(variables: try variables.values(), secrets: Set(variables.secrets)))
     }
 }
 

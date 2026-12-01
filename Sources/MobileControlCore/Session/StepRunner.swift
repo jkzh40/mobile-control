@@ -74,6 +74,7 @@ public struct StepRunner: Sendable {
                 result.output = .artifact(stored)
             }
             if let app { diagnose(&result, app: app, session: &session) }
+            result = try planned.redacting(result)
             try session.journal.append(
                 .step(
                     written, result: result, run: run, bundleIdentifier: app,

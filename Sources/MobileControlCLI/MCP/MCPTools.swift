@@ -94,7 +94,7 @@ final class MCPTools {
             see, find, compare and wait_for_screen tools.
             Plan: runPlan (path, variables) plays another plan file's start step and commands in place, their ids \
             prefixed with the step's. ${NAME} in a step's strings takes its value from variables or the server's \
-            environment.
+            environment. Results show the value of a variable named in secrets as ${NAME}.
             Each result has status, appState and output. An action also has changes: added lines, changed \
             attributes by ref, moved groups and removed refs. appExited, crash and logErrors report a crash and \
             new log errors. A failed step has context: the interactive tree and the elements closest to its \
@@ -131,6 +131,7 @@ final class MCPTools {
                     "description": .string("How tree steps come back. Defaults to text."),
                 ]),
                 "variables": variablesProperty,
+                "secrets": secretsProperty,
                 "steps": .object([
                     "type": .string("array"),
                     "items": .object([
@@ -152,6 +153,7 @@ final class MCPTools {
                 "device": deviceProperty,
                 "path": string("The plan file: absolute, or relative to the server's working directory."),
                 "variables": variablesProperty,
+                "secrets": secretsProperty,
                 "verbose": boolean("Return every step's result, as run_steps does."),
             ], required: ["path"]),
         tool(
@@ -359,7 +361,8 @@ final class MCPTools {
             case "run_steps":
                 let request = try arguments.arguments(RunStepsArguments.self)
                 let planned = try request.plan().run(
-                    variables: ProcessInfo.processInfo.environment.merging(request.variables ?? [:]) { $1 })
+                    variables: try Self.values(request.variables, secrets: request.secrets),
+                    secrets: Set(request.secrets ?? []))
                 return try result(of: try reportOf(planned, request.device), treeAsText: request.treeFormat != .json)
             case "run_plan":
                 return try runPlan(try arguments.arguments(RunPlanArguments.self))
@@ -455,7 +458,8 @@ final class MCPTools {
     private func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
         let plan = absolute(request.path)
         let planned = try Plan.read(plan).run(
-            variables: ProcessInfo.processInfo.environment.merging(request.variables ?? [:]) { $1 }, file: plan)
+            variables: try Self.values(request.variables, secrets: request.secrets),
+            secrets: Set(request.secrets ?? []), file: plan)
         let report = try reportOf(planned, request.device)
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(
@@ -600,6 +604,15 @@ final class MCPTools {
 
     // MARK: - Running
 
+    /// variables over the server's environment.
+    private static func values(_ variables: [String: String]?, secrets: [String]?) throws -> [String: String] {
+        let values = ProcessInfo.processInfo.environment.merging(variables ?? [:]) { $1 }
+        if let missing = secrets?.first(where: { values[$0] == nil }) {
+            throw MobileControlError.message("the secret \(missing) has no value from variables or the environment")
+        }
+        return values
+    }
+
     private func automation(_ device: String?) throws -> Automation {
         try Automation.configured(projectRoot: projectRoot, device: device, team: nil)
     }
@@ -666,6 +679,10 @@ final class MCPTools {
         "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
         "description": .string(
             "Values for ${NAME} in the steps' strings, over the server's environment. The journal keeps the names."),
+    ])
+    private static let secretsProperty = JSONValue.object([
+        "type": .string("array"), "items": .object(["type": .string("string")]),
+        "description": .string("Names of variables whose values the results and the journal show as ${NAME}."),
     ])
     private static let spaceProperty = JSONValue.object([
         "type": .string("string"), "enum": .array(["points", "pixels", "normalized"].map { .string($0) }),

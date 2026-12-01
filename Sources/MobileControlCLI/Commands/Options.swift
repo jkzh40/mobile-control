@@ -116,7 +116,17 @@ struct VariableOptions: ParsableArguments {
     @Option(name: .customLong("var"), help: ArgumentHelp("A value for ${NAME} in the plan.", valueName: "NAME=value"))
     var assignments: [String] = []
 
-    func validate() throws { _ = try values() }
+    @Option(
+        name: .customLong("secret"),
+        help: ArgumentHelp("A variable whose value results show as ${NAME}.", valueName: "NAME"))
+    var secrets: [String] = []
+
+    func validate() throws {
+        let values = try values()
+        if let missing = secrets.first(where: { values[$0] == nil }) {
+            throw ValidationError("--secret \(missing) has no value from --var or the environment")
+        }
+    }
 
     func values() throws -> [String: String] {
         var values = ProcessInfo.processInfo.environment
