@@ -320,6 +320,8 @@ a file, and the MCP tools return it as a JPEG.
 - `compare` scores a known region against a reference scaled to fill it:
   `score`, the grey and edge correlations, the colour difference and Vision's
   feature-print distance.
+- A reference whose opaque pixels are one shade, such as a crop of a blank
+  area, fails `find` and `compare`: it would match everywhere.
 - A reference with transparent pixels counts only its opaque ones. Crop
   references from an upright screenshot of the same device to match at
   scale 1.

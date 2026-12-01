@@ -77,6 +77,28 @@ final class MatchingTests: XCTestCase {
         XCTAssertLessThan(same.colorDifference, other.colorDifference)
     }
 
+    /// Fails if a reference of one shade returns no matches, which reads as
+    /// "not on the screen", instead of an error.
+    func testAReferenceWithoutDetailThrows() throws {
+        let context = try bitmap(width: 96, height: 96, alpha: false)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
+        let blank = try XCTUnwrap(context.makeImage())
+        let screen = try self.screen(placing: blank, at: CGPoint(x: 100, y: 100), scale: 1)
+
+        for attempt in [
+            { _ = try TemplateMatcher().find(blank, in: screen) },
+            {
+                _ = try RegionComparator.compare(
+                    blank, in: screen, region: Frame(x: 100, y: 100, width: 96, height: 96))
+            },
+        ] {
+            XCTAssertThrowsError(try attempt()) { error in
+                XCTAssertTrue(error.localizedDescription.contains("no detail"), error.localizedDescription)
+            }
+        }
+    }
+
     func testAQRCodeReadsAsABarcodeWithItsPayload() throws {
         let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
         filter.setValue(Data("mobile-control".utf8), forKey: "inputMessage")

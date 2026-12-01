@@ -20,6 +20,7 @@ public enum RegionComparator {
         let referencePixels = Pixels(reference, width: width, height: height)
         let mask = referencePixels.mask
         guard mask.sum >= 16 else { throw MobileVisionError.invalid("the reference has fewer than 16 opaque pixels") }
+        try referencePixels.checkDetail(mask: mask)
         let screenGray = screenPixels.luminance
         let referenceGray = referencePixels.luminance
         let gray = maskedCorrelation(screenGray, at: (0, 0), template: referenceGray, mask: mask)

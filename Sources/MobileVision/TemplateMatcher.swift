@@ -57,6 +57,7 @@ public struct TemplateMatcher: Sendable {
         guard referencePixels.mask.sum >= 16 else {
             throw MobileVisionError.invalid("the reference image has fewer than 16 opaque pixels")
         }
+        try referencePixels.checkDetail(mask: referencePixels.mask)
         let shortSide = Double(min(reference.width, reference.height))
         let region = try searchRegion(screen)
         guard

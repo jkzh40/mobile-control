@@ -92,6 +92,24 @@ struct Pixels {
     var mask: Plane {
         Plane(width: width, height: height, values: alpha.values.map { $0 >= 0.5 ? 1 : 0 })
     }
+
+    /// Throws when the opaque pixels' luminance is too flat to correlate: such
+    /// a reference scores 0 everywhere, which reads as "not on the screen".
+    func checkDetail(mask: Plane) throws {
+        let gray = luminance
+        var n: Float = 0
+        var sum: Float = 0
+        var sumSquares: Float = 0
+        for index in mask.values.indices where mask.values[index] > 0 {
+            n += 1
+            sum += gray.values[index]
+            sumSquares += gray.values[index] * gray.values[index]
+        }
+        if sumSquares - sum * sum / n <= flatVariance * n {
+            throw MobileVisionError.invalid(
+                "the reference image has no detail to match: its opaque pixels are one shade")
+        }
+    }
 }
 
 /// Normalized cross-correlation of a template with a window of an image,
