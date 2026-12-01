@@ -219,6 +219,8 @@ final class CommandExecutor {
             }
             let element = ElementFinder(app: try current()).element(try located(ElementQuery(selector)).selector)
             return .element(ElementFinder.snapshot(of: element))
+        case .assert(let query, let expectation):
+            return try asserting(query, expectation)
         case .tap(let query):
             return try acting(on: query, in: elementTree, at: { $0.tap() }, on: { $0.tap() })
         case .doubleTap(let query):
@@ -361,6 +363,35 @@ final class CommandExecutor {
             return ElementQuery(selector, timeout: query.timeout)
         }
         throw RunnerError("\(ref) (\(seen.type)) is not on the screen and has no identifier or label to find it by")
+    }
+
+    /// Reads snapshots until one meets the expectation, and fails at the
+    /// query's timeout with what the last one showed.
+    private func asserting(_ query: ElementQuery, _ expectation: ElementExpectation) throws -> Output {
+        let deadline = Date().addingTimeInterval(query.timeout)
+        let finder = ElementFinder(app: try current())
+        while true {
+            let tree = try snapshot()
+            let failures = expectation.failures(of: query.selector, in: tree) { node in
+                ElementSelector(findingAgain: node, in: tree).flatMap { selector in
+                    let element = finder.element(selector)
+                    return element.exists ? element.isHittable : nil
+                }
+            }
+            let node = query.selector.match(in: tree)
+            if query.selector.ref != nil, let node { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+            if failures.isEmpty {
+                return .asserted(
+                    count: query.selector.ref == nil ? query.selector.matches(in: tree).count : (node == nil ? 0 : 1),
+                    element: node.map(ElementSnapshot.init))
+            }
+            guard Date() < deadline else {
+                let within = query.timeout > 0 ? " within \(query.timeout) s" : ""
+                throw RunnerError(
+                    "assert \(query.selector.description)\(within): \(failures.joined(separator: "; "))")
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
     }
 
     /// Acts at the centre of the selector's element when tree, a fresh

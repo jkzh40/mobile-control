@@ -67,6 +67,8 @@ final class MCPTools {
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}.
             Element: tap, doubleTap, wait, waitGone, exists (selector, timeout 5). press (selector, timeout, \
             seconds 1). type (text, optional selector: without one it types into the focused element).
+            assert (selector, timeout 0, and exists, value, label, enabled, selected, hittable or count) fails \
+            with the actual values unless the element meets each expectation.
             Touch: key (return, delete, tab or space). swipe (direction up, down, left or right, optional selector). \
             tapAt (x, y, space). drag (x, y, endX, endY, space, velocity slow, default, fast or points per second, \
             pressSeconds, holdSeconds). gesture (touches: each finger a list of {x, y, t}, space).

@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "bundleIdentifier": "com.apple.Preferences",
   "initialState": "activate",
   "commands": [
@@ -11,6 +11,15 @@
         "index": 0
       },
       "timeout": 10
+    },
+    {
+      "id": "general-is-listed",
+      "action": "assert",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general"
+      },
+      "enabled": true
     },
     {
       "id": "capture-tree",

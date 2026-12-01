@@ -133,10 +133,12 @@ public enum Output: Codable, Sendable, Equatable {
     case found(MobileVisionFindResult, overlay: String?)
     case compared(RegionComparison, overlay: String?)
     case scene(ScreenScene)
+    /// How many elements an assert's selector matched, and the one it names.
+    case asserted(count: Int, element: ElementSnapshot?)
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
-        case seen, found, compared, scene, overlay
+        case seen, found, compared, scene, overlay, count
     }
 
     public init(from decoder: any Decoder) throws {
@@ -167,6 +169,10 @@ public enum Output: Codable, Sendable, Equatable {
                 try c.decode(RegionComparison.self, forKey: .compared),
                 overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
         case "scene": self = .scene(try c.decode(ScreenScene.self, forKey: .scene))
+        case "asserted":
+            self = .asserted(
+                count: try c.decode(Int.self, forKey: .count),
+                element: try c.decodeIfPresent(ElementSnapshot.self, forKey: .element))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown output \(kind)")
         }
@@ -213,6 +219,10 @@ public enum Output: Codable, Sendable, Equatable {
         case .scene(let scene):
             try c.encode("scene", forKey: .kind)
             try c.encode(scene, forKey: .scene)
+        case .asserted(let count, let element):
+            try c.encode("asserted", forKey: .kind)
+            try c.encode(count, forKey: .count)
+            try c.encodeIfPresent(element, forKey: .element)
         }
     }
 }

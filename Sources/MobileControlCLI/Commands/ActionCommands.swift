@@ -31,7 +31,7 @@ struct RunCommand: ParsableCommand {
 
 struct StepsCommand: ParsableCommand {
     static let actionsWithoutShortcut: Set<String> = [
-        "activate", "doubleTap", "gesture", "idleWaits", "launch", "pause", "target", "terminate",
+        "activate", "assert", "doubleTap", "gesture", "idleWaits", "launch", "pause", "target", "terminate",
     ]
 
     static let configuration = CommandConfiguration(

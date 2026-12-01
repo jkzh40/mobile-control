@@ -116,8 +116,8 @@ mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "
 
 - `steps` runs a JSON array of steps, as a plan's `commands` are written,
   with the shortcuts' flags. It is the counterpart of MCP `run_steps`, and the
-  CLI's way to `doubleTap`, `gesture`, `pause`, `launch`, `activate`,
-  `target`, `terminate` and `idleWaits`, which have no shortcut.
+  CLI's way to `assert`, `doubleTap`, `gesture`, `pause`, `launch`,
+  `activate`, `target`, `terminate` and `idleWaits`, which have no shortcut.
 - Before its action, a shortcut brings the app forward, launching it when it
   is not running. `--fresh-launch` terminates and launches it, and
   `--current-state` leaves it as it is.
@@ -411,7 +411,7 @@ fails. The report lists every step played, the failed one with its error.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -446,6 +446,7 @@ fails. The report lists every step played, the failed one with its error.
 | --- | --- | --- |
 | `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
 | `exists` | `selector` | Report the element now |
+| `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
@@ -488,6 +489,28 @@ a label or a value. `type` is an XCUIElement type name such as
 identifier, then a label. `space` is `points` (the default), `normalized` (0
 to 1 across the app) or `pixels` (of a full-screen screenshot, upright). Points
 and normalized coordinates follow the app's interface orientation.
+
+### Assertions
+
+`assert` checks what the steps before it produced, so that a batch's `ok`
+means something. It reads snapshots until one meets every expectation, and
+fails at `timeout` with each expectation that the last one did not meet and
+its actual value.
+
+```json
+{"action": "assert", "selector": {"type": "switch", "identifier": "wifi"}, "value": "1", "enabled": true}
+{"action": "assert", "selector": {"type": "cell"}, "count": 3}
+{"action": "assert", "selector": {"identifier": "error"}, "exists": false, "timeout": 2}
+```
+
+- An expectation of an attribute needs the element to exist. `exists: false`
+  takes no other expectation.
+- `count` counts the elements the selector matches, in the whole tree, and
+  takes no other expectation, ref or index.
+- `value`, `label`, `enabled` and `selected` are read from the snapshot.
+  `hittable` finds the element again through XCUITest's query, by its type
+  and identifier or label.
+- `exists` the action stays a report, which never fails.
 
 ## System navigation
 

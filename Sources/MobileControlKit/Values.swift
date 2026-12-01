@@ -199,7 +199,9 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         return index < matches.count ? matches[index] : nil
     }
 
-    private func matches(in tree: ElementNode) -> [ElementNode] {
+    /// The elements of tree below the root that the selector, other than
+    /// its index, matches, in tree order.
+    public func matches(in tree: ElementNode) -> [ElementNode] {
         var matches: [ElementNode] = []
         func visit(_ element: ElementNode) {
             if self.matches(element) { matches.append(element) }

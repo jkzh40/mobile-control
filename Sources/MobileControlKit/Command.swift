@@ -85,6 +85,9 @@ public enum Command: Sendable, Equatable {
     case wait(ElementQuery)
     case waitGone(ElementQuery)
     case exists(ElementSelector)
+    /// Fails unless the selector's element, or its count of matches, meets
+    /// the expectation within the query's timeout.
+    case assert(ElementQuery, ElementExpectation)
     case tap(ElementQuery)
     case doubleTap(ElementQuery)
     case press(ElementQuery, seconds: Double)
@@ -145,6 +148,7 @@ public enum Command: Sendable, Equatable {
         case .wait: "wait"
         case .waitGone: "waitGone"
         case .exists: "exists"
+        case .assert: "assert"
         case .tap: "tap"
         case .doubleTap: "doubleTap"
         case .press: "press"
@@ -201,7 +205,7 @@ public enum Command: Sendable, Equatable {
         case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .tapAt, .drag, .gesture,
             .orientation, .button, .openURL, .siri, .appearance, .show:
             true
-        case .target, .idleWaits, .wait, .waitGone, .exists, .elementAt, .pause, .waitStable, .location,
+        case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .screenshot, .describe, .tree, .audit, .see, .find, .compare,
             .waitScreen:
             false
@@ -223,6 +227,7 @@ extension Command: Codable {
         case button, url, appearance, surface
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
+        case exists, count, value, label, selected, hittable
     }
 
     static let readingFields: Set<Key> = [
@@ -234,7 +239,9 @@ extension Command: Codable {
     static let fields: [String: Set<Key>] = [
         "launch": [.bundleIdentifier, .arguments, .environment], "activate": [.bundleIdentifier],
         "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
-        "waitGone": [.selector, .timeout], "exists": [.selector], "tap": [.selector, .timeout],
+        "waitGone": [.selector, .timeout], "exists": [.selector],
+        "assert": [.selector, .timeout, .exists, .count, .value, .label, .enabled, .selected, .hittable],
+        "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text], "key": [.key], "swipe": [.direction, .selector],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
@@ -267,9 +274,9 @@ extension Command: Codable {
             throw DecodingError.dataCorruptedError(forKey: .action, in: c, debugDescription: "unknown action \(action)")
         }
         try decoder.rejectUnknownKeys(Set(fields.map(\.rawValue) + [Key.action.rawValue]).union(alongside), in: action)
-        func query() throws -> ElementQuery {
+        func query(timeout: Double = 5) throws -> ElementQuery {
             ElementQuery(
-                try c.decode(ElementSelector.self, forKey: .selector), timeout: try seconds(.timeout, default: 5))
+                try c.decode(ElementSelector.self, forKey: .selector), timeout: try seconds(.timeout, default: timeout))
         }
         func point(_ x: Key, _ y: Key) throws -> Point {
             Point(x: try c.decode(Double.self, forKey: x), y: try c.decode(Double.self, forKey: y))
@@ -322,6 +329,18 @@ extension Command: Codable {
         case "wait": self = .wait(try query())
         case "waitGone": self = .waitGone(try query())
         case "exists": self = .exists(try c.decode(ElementSelector.self, forKey: .selector))
+        case "assert":
+            let query = try query(timeout: 0)
+            let expectation = ElementExpectation(
+                exists: try c.decodeIfPresent(Bool.self, forKey: .exists),
+                count: try c.decodeIfPresent(Int.self, forKey: .count),
+                value: try c.decodeIfPresent(String.self, forKey: .value),
+                label: try c.decodeIfPresent(String.self, forKey: .label),
+                enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled),
+                selected: try c.decodeIfPresent(Bool.self, forKey: .selected),
+                hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
+            self = .assert(
+                query, try validated(expectation) { expectation in { try expectation.validate(for: query.selector) } })
         case "tap": self = .tap(try query())
         case "doubleTap": self = .doubleTap(try query())
         case "press": self = .press(try query(), seconds: try seconds(.seconds, default: 1))
@@ -447,6 +466,15 @@ extension Command: Codable {
         case .idleWaits(let enabled): try c.encode(enabled, forKey: .enabled)
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)
+        case .assert(let q, let expectation):
+            try query(q)
+            try c.encodeIfPresent(expectation.exists, forKey: .exists)
+            try c.encodeIfPresent(expectation.count, forKey: .count)
+            try c.encodeIfPresent(expectation.value, forKey: .value)
+            try c.encodeIfPresent(expectation.label, forKey: .label)
+            try c.encodeIfPresent(expectation.enabled, forKey: .enabled)
+            try c.encodeIfPresent(expectation.selected, forKey: .selected)
+            try c.encodeIfPresent(expectation.hittable, forKey: .hittable)
         case .press(let q, let seconds):
             try query(q)
             try c.encode(seconds, forKey: .seconds)
@@ -540,7 +568,8 @@ extension Command: Codable {
 extension Command {
     public var selector: ElementSelector? {
         switch self {
-        case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _):
+        case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _),
+            .assert(let query, _):
             query.selector
         case .type(let query, _): query?.selector
         case .exists(let selector): selector
@@ -559,6 +588,7 @@ extension Command {
         case .press(let q, let seconds): return .press(query(q), seconds: seconds)
         case .type(let q?, let text): return .type(query(q), text: text)
         case .exists: return .exists(selector)
+        case .assert(let q, let expectation): return .assert(query(q), expectation)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)
         default: return self
         }
