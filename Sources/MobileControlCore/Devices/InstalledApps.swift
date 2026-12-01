@@ -5,7 +5,6 @@ public struct InstalledApp: Codable, Equatable, Sendable {
     public let bundleIdentifier: String
 }
 
-/// What the session needs to know about an installed app.
 public struct AppInfo: Codable, Equatable, Sendable {
     /// The name that the log gives the app's process.
     public var executable: String

@@ -219,7 +219,6 @@ struct SelectorOptions: ParsableArguments {
         }
     }
 
-    /// The flag of each selector field.
     static let flags: [ElementSelector.CodingKeys: String] = [
         .type: "--type", .identifier: "--id", .label: "--label", .value: "--value", .index: "--index",
         .ref: "--ref", .text: "--text", .image: "--image", .region: "--region", .space: "--region-space",

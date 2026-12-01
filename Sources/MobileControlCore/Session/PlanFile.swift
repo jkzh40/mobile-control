@@ -112,8 +112,7 @@ extension Plan {
     /// steps of the plan it calls, filled from variables. file is the plan's
     /// own, nil for standard input or steps given inline. Throws before any
     /// step runs when a plan runs itself, when two steps share an id, or
-    /// when a step names a variable that variables does not hold. A result
-    /// shows the value of a variable in secrets as ${NAME}.
+    /// when a step names a variable that variables does not hold.
     public func run(variables: [String: String], secrets: Set<String> = [], file: URL? = nil) throws -> PlanRun {
         let steps = try Self.expanding(self.steps, calledFrom: file.map { [$0.standardizedFileURL.path] } ?? [])
         let finally = finallySteps
