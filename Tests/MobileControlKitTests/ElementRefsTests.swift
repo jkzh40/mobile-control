@@ -100,8 +100,8 @@ final class ElementRefsTests: XCTestCase {
             ElementSelector(findingAgain: third, in: tree), ElementSelector(type: .button, label: "Edit", index: 2))
         XCTAssertEqual(ElementSelector(findingAgain: delete, in: tree), ElementSelector(type: .button, label: "Delete"))
         XCTAssertEqual(
-            ElementSelector(findingAgain: more, in: tree), ElementSelector(type: .button, identifier: "more", index: 1),
-            "an identifier query matches labels too")
+            ElementSelector(findingAgain: more, in: tree), ElementSelector(type: .button, identifier: "more"),
+            "an identifier matches identifiers only, not the label more")
         for element in [third, delete, more] {
             XCTAssertEqual(ElementSelector(findingAgain: element, in: tree)?.match(in: tree), element)
         }

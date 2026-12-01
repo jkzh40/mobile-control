@@ -27,6 +27,9 @@ final class AssertionTests: XCTestCase {
 
         XCTAssertEqual(failures, [#"value is "0", not "1""#, "hittable is false, not true"])
         XCTAssertEqual(
+            ElementExpectation(valueContains: "1").failures(of: wifi, in: tree) { _ in nil },
+            [#"value is "0", which does not contain "1""#])
+        XCTAssertEqual(
             ElementExpectation(count: 3).failures(of: ElementSelector(type: .cell), in: tree) { _ in nil },
             ["2 elements match, not 3"])
         XCTAssertEqual(

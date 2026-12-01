@@ -68,12 +68,15 @@ final class MCPTools {
             "retry": {"times", "delay" 0.5} plays a failed step again \
             while its action did not run: for wait, waitGone, exists, assert, tap, doubleTap, press, waitStable, \
             find, compare and waitScreen.
-            Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}. On a screen the tree \
+            Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
+            identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
+            whole-text regular expression), and within, a selector for an ancestor. On a screen the tree \
             does not describe: {"text": ...} or {"image": path}, with minimumScore 0.8, region, space and index, \
             for tap, doubleTap, press, wait, waitGone and exists. They act on the match found on a screenshot.
             Element: tap, doubleTap, wait, waitGone, exists (selector, timeout 5). press (selector, timeout, \
             seconds 1). type (text, optional selector: without one it types into the focused element).
-            assert (selector, timeout 0, and exists, value, label, enabled, selected, hittable or count) fails \
+            assert (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, \
+            hittable or count) fails \
             with the actual values unless the element meets each expectation.
             Touch: key (return, delete, tab or space). swipe (direction up, down, left or right, optional selector). \
             tapAt (x, y, space). drag (x, y, endX, endY, space, velocity slow, default, fast or points per second, \

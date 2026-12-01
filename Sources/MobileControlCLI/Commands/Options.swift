@@ -177,14 +177,38 @@ struct SelectorOptions: ParsableArguments {
     @Option(name: .customLong("id"), help: "Exact accessibility identifier.")
     var identifier: String?
 
+    @Option(name: .customLong("id-prefix"), help: "The start of the accessibility identifier.")
+    var identifierPrefix: String?
+
     @Option(help: "Exact accessibility label.")
     var label: String?
+
+    @Option(help: "Text the label holds, ignoring case.")
+    var labelContains: String?
+
+    @Option(help: "A regular expression the whole label matches.")
+    var labelMatches: String?
 
     @Option(help: "Exact accessibility value.")
     var value: String?
 
+    @Option(help: "Text the value holds, ignoring case.")
+    var valueContains: String?
+
+    @Option(help: "A regular expression the whole value matches.")
+    var valueMatches: String?
+
     @Option(name: .customLong("type"), help: "Element type, for example button or staticText.")
     var elementType = "any"
+
+    @Option(help: "The type of an ancestor to look inside, such as cell.")
+    var withinType: String?
+
+    @Option(help: "The exact identifier of an ancestor to look inside.")
+    var withinId: String?
+
+    @Option(help: "The exact label of an ancestor to look inside, such as a row's.")
+    var withinLabel: String?
 
     @Option(help: "Text on the screen, found with OCR on a screenshot. Excludes the element options.")
     var text: String?
@@ -204,8 +228,8 @@ struct SelectorOptions: ParsableArguments {
     var timeout = 5.0
 
     func validate() throws {
-        guard ElementTypeName(loosely: elementType) != nil else {
-            throw ValidationError("unknown element type \(elementType)")
+        for type in [elementType, withinType].compactMap({ $0 }) where ElementTypeName(loosely: type) == nil {
+            throw ValidationError("unknown element type \(type)")
         }
         guard timeout >= 0, timeout.isFinite else { throw ValidationError("--timeout must be 0 or more") }
         if index != nil, !selector.namesAnElement {
@@ -220,9 +244,11 @@ struct SelectorOptions: ParsableArguments {
     }
 
     static let flags: [ElementSelector.CodingKeys: String] = [
-        .type: "--type", .identifier: "--id", .label: "--label", .value: "--value", .index: "--index",
-        .ref: "--ref", .text: "--text", .image: "--image", .region: "--region", .space: "--region-space",
-        .minimumScore: "--minimum-score",
+        .type: "--type", .identifier: "--id", .identifierPrefix: "--id-prefix", .label: "--label",
+        .labelContains: "--label-contains", .labelMatches: "--label-matches", .value: "--value",
+        .valueContains: "--value-contains", .valueMatches: "--value-matches",
+        .within: "--within-type/--within-id/--within-label", .index: "--index", .ref: "--ref", .text: "--text",
+        .image: "--image", .region: "--region", .space: "--region-space", .minimumScore: "--minimum-score",
     ]
 
     /// error, naming the flags instead of the plan's fields.
@@ -236,9 +262,7 @@ struct SelectorOptions: ParsableArguments {
     /// The element the options name. Throws when they name none, which
     /// would match the app's first element.
     func query() throws -> ElementQuery {
-        guard let query = optionalQuery else {
-            throw ValidationError("name an element with --ref, --type, --id, --label, --value, --text or --image")
-        }
+        guard let query = optionalQuery else { throw Self.validationError(ElementSelector.namesNoElement) }
         return query
     }
 
@@ -255,6 +279,16 @@ struct SelectorOptions: ParsableArguments {
         var selector = ElementSelector(
             type: ElementTypeName(loosely: elementType) ?? .any, identifier: identifier, label: label, value: value,
             index: index)
+        selector.identifierPrefix = identifierPrefix
+        selector.labelContains = labelContains
+        selector.labelMatches = labelMatches
+        selector.valueContains = valueContains
+        selector.valueMatches = valueMatches
+        if withinType != nil || withinId != nil || withinLabel != nil {
+            selector.within = ElementSelector(
+                type: withinType.flatMap(ElementTypeName.init(loosely:)) ?? .any, identifier: withinId,
+                label: withinLabel)
+        }
         selector.ref = ref
         selector.screen = screen
         return selector

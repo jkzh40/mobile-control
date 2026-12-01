@@ -272,6 +272,16 @@ public struct CommandError: LocalizedError, Equatable {
             public mutating func appendInterpolation(_ field: ElementSelector.CodingKeys) {
                 parts.append(.field(field))
             }
+            /// The fields as a list whose last two join with conjunction:
+            /// `a, b and c`.
+            public mutating func appendInterpolation(
+                list fields: [ElementSelector.CodingKeys], _ conjunction: String
+            ) {
+                for (position, field) in fields.enumerated() {
+                    if position > 0 { parts.append(.text(position == fields.count - 1 ? " \(conjunction) " : ", ")) }
+                    parts.append(.field(field))
+                }
+            }
             public mutating func appendInterpolation(_ value: some Any) {
                 parts.append(.text(String(describing: value)))
             }
@@ -306,7 +316,7 @@ extension Command: Codable {
         case button, url, appearance, surface
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
-        case exists, count, value, label, selected, hittable
+        case exists, count, value, label, valueContains, labelContains, selected, hittable
         case path, variables
     }
 
@@ -320,7 +330,10 @@ extension Command: Codable {
         "launch": [.bundleIdentifier, .arguments, .environment], "activate": [.bundleIdentifier],
         "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
         "waitGone": [.selector, .timeout], "exists": [.selector],
-        "assert": [.selector, .timeout, .exists, .count, .value, .label, .enabled, .selected, .hittable],
+        "assert": [
+            .selector, .timeout, .exists, .count, .value, .label, .valueContains, .labelContains, .enabled, .selected,
+            .hittable,
+        ],
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text], "key": [.key], "swipe": [.direction, .selector],
@@ -418,6 +431,8 @@ extension Command: Codable {
                 count: try c.decodeIfPresent(Int.self, forKey: .count),
                 value: try c.decodeIfPresent(String.self, forKey: .value),
                 label: try c.decodeIfPresent(String.self, forKey: .label),
+                valueContains: try c.decodeIfPresent(String.self, forKey: .valueContains),
+                labelContains: try c.decodeIfPresent(String.self, forKey: .labelContains),
                 enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled),
                 selected: try c.decodeIfPresent(Bool.self, forKey: .selected),
                 hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
@@ -574,6 +589,8 @@ extension Command: Codable {
             try c.encodeIfPresent(expectation.count, forKey: .count)
             try c.encodeIfPresent(expectation.value, forKey: .value)
             try c.encodeIfPresent(expectation.label, forKey: .label)
+            try c.encodeIfPresent(expectation.valueContains, forKey: .valueContains)
+            try c.encodeIfPresent(expectation.labelContains, forKey: .labelContains)
             try c.encodeIfPresent(expectation.enabled, forKey: .enabled)
             try c.encodeIfPresent(expectation.selected, forKey: .selected)
             try c.encodeIfPresent(expectation.hittable, forKey: .hittable)

@@ -8,10 +8,9 @@ struct ElementFinder {
     let app: XCUIApplication
 
     func element(_ selector: ElementSelector) -> XCUIElement {
-        var query = app.descendants(matching: selector.type.elementType)
-        if let identifier = selector.identifier { query = query.matching(identifier: identifier) }
-        if let label = selector.label { query = query.matching(NSPredicate(format: "label == %@", label)) }
-        if let value = selector.value { query = query.matching(NSPredicate(format: "value == %@", value)) }
+        let scope = selector.within.map(element) ?? app
+        var query = scope.descendants(matching: selector.type.elementType)
+        if let predicate = selector.predicate { query = query.matching(predicate) }
         return selector.index.map { query.element(boundBy: $0) } ?? query.firstMatch
     }
 

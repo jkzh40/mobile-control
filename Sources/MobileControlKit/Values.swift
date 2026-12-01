@@ -135,17 +135,35 @@ public enum ElementTypeName: String, Codable, Sendable, CaseIterable {
 }
 
 /// Which element a command acts on: the first match of every given field, or
-/// the match at index. A ref names an element of an earlier tree instead, and
+/// the match at index, among the descendants of the app, or of the element
+/// within names. A ref names an element of an earlier tree instead, and
 /// excludes the other fields. A screen target finds text or an image on a
 /// screenshot instead of the tree, and excludes the tree's fields.
 public struct ElementSelector: Codable, Sendable, Equatable {
     public var type: ElementTypeName
+    /// The exact accessibility identifier.
     public var identifier: String?
+    public var identifierPrefix: String?
     public var label: String?
+    /// Text the label holds, ignoring case.
+    public var labelContains: String?
+    /// A regular expression the whole label matches.
+    public var labelMatches: String?
     public var value: String?
+    public var valueContains: String?
+    public var valueMatches: String?
     public var index: Int?
     public var ref: String?
     public var screen: ScreenTarget?
+    /// An array of at most one, since a struct cannot hold itself.
+    private var ancestor: [ElementSelector] = []
+
+    /// The element whose descendants the selector matches, instead of the
+    /// app's.
+    public var within: ElementSelector? {
+        get { ancestor.first }
+        set { ancestor = newValue.map { [$0] } ?? [] }
+    }
 
     public init(
         type: ElementTypeName = .any, identifier: String? = nil, label: String? = nil, value: String? = nil,
@@ -258,32 +276,63 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         return holds && Double(min(a.count, b.count)) * 2 >= longer ? similarity : 0
     }
 
-    /// The elements of tree below the root that the selector, other than
-    /// its index, matches, in tree order.
+    /// The elements of tree that the selector, other than its index,
+    /// matches, in tree order: below the root, or below the element within
+    /// names. None when within names nothing.
     public func matches(in tree: ElementNode) -> [ElementNode] {
+        guard let scope = within.map({ $0.match(in: tree) }) ?? tree else { return [] }
+        let predicate = predicate
         var matches: [ElementNode] = []
         func visit(_ element: ElementNode) {
-            if self.matches(element) { matches.append(element) }
+            if type == .any || type.rawValue == element.type,
+                predicate?.evaluate(with: Self.attributes(of: element)) ?? true
+            {
+                matches.append(element)
+            }
             element.children?.forEach(visit)
         }
-        tree.children?.forEach(visit)
+        scope.children?.forEach(visit)
         return matches
     }
 
-    /// Whether XCUITest's query for the selector, other than its index,
-    /// matches node. Its identifier query matches the label, title and value
-    /// as well as the identifier.
-    func matches(_ node: ElementNode) -> Bool {
-        let identifies = identifier.map { [node.identifier, node.label, node.title, node.value].contains($0) } ?? true
-        return (type == .any || type.rawValue == node.type) && identifies && label.map { $0 == node.label } ?? true
-            && value.map { $0 == node.value } ?? true
+    /// The predicate on the identifier, label and value that the runner's
+    /// XCUITest query and matches(in:) both evaluate, so that they find the
+    /// same elements. Nil when the selector names none of them.
+    public var predicate: NSPredicate? {
+        let parts: [(String?, String)] = [
+            (identifier, "identifier == %@"), (identifierPrefix, "identifier BEGINSWITH %@"),
+            (label, "label == %@"), (labelContains, "label CONTAINS[c] %@"), (labelMatches, "label MATCHES %@"),
+            (value, "value == %@"), (valueContains, "value CONTAINS[c] %@"), (valueMatches, "value MATCHES %@"),
+        ]
+        let predicates = parts.compactMap { text, format in text.map { NSPredicate(format: format, $0) } }
+        return predicates.isEmpty ? nil : NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
     }
 
-    /// Whether the selector says which element: a ref, a type other than
-    /// any, an identifier, a label or a value. One without matches the app's
-    /// first element.
+    /// Whether text holds part, ignoring case, as a selector's
+    /// labelContains and valueContains match.
+    public static func contains(_ text: String?, _ part: String) -> Bool {
+        NSPredicate(format: "SELF CONTAINS[c] %@", part).evaluate(with: text)
+    }
+
+    /// node's attributes under the names XCUITest's predicates use. A node
+    /// without a value has no value key, which no comparison matches.
+    private static func attributes(of node: ElementNode) -> NSDictionary {
+        var attributes: [String: String] = ["identifier": node.identifier, "label": node.label]
+        attributes["value"] = node.value
+        return attributes as NSDictionary
+    }
+
+    /// The fields that name an element of the tree.
+    static let attributeFields: [CodingKeys] = [
+        .type, .identifier, .identifierPrefix, .label, .labelContains, .labelMatches, .value, .valueContains,
+        .valueMatches,
+    ]
+
+    /// Whether the selector says which element: a ref, a screen target, a
+    /// type other than any, or an attribute. One without matches the first
+    /// element.
     public var namesAnElement: Bool {
-        ref != nil || screen != nil || type != .any || identifier != nil || label != nil || value != nil
+        ref != nil || screen != nil || type != .any || predicate != nil
     }
 
     public init(from decoder: any Decoder) throws {
@@ -291,10 +340,16 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         type = try container.decodeIfPresent(ElementTypeName.self, forKey: .type) ?? .any
         identifier = try container.decodeIfPresent(String.self, forKey: .identifier)
+        identifierPrefix = try container.decodeIfPresent(String.self, forKey: .identifierPrefix)
         label = try container.decodeIfPresent(String.self, forKey: .label)
+        labelContains = try container.decodeIfPresent(String.self, forKey: .labelContains)
+        labelMatches = try container.decodeIfPresent(String.self, forKey: .labelMatches)
         value = try container.decodeIfPresent(String.self, forKey: .value)
+        valueContains = try container.decodeIfPresent(String.self, forKey: .valueContains)
+        valueMatches = try container.decodeIfPresent(String.self, forKey: .valueMatches)
         index = try container.decodeIfPresent(Int.self, forKey: .index)
         ref = try container.decodeIfPresent(String.self, forKey: .ref)
+        within = try container.decodeIfPresent(ElementSelector.self, forKey: .within)
         let screenKeys: [CodingKeys] = [.text, .image, .region, .space, .minimumScore]
         if screenKeys.contains(where: container.contains) {
             var screen = ScreenTarget(
@@ -313,26 +368,44 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         }
     }
 
+    public static let namesNoElement = CommandError(
+        "a selector needs \(list: [.ref] + attributeFields + [.text, .image], "or")")
+
     /// The rules a selector's fields keep, wherever the selector comes from:
     /// a plan, an MCP call or the CLI's options.
     public func validate() throws {
         if let index, index < 0 { throw CommandError("\(.index) is negative") }
         if ref?.isEmpty == true { throw CommandError("\(.ref) is empty") }
-        if ref != nil, type != .any || identifier != nil || label != nil || value != nil || index != nil {
-            throw CommandError(
-                "\(.ref) excludes \(.type), \(.identifier), \(.label), \(.value) and \(.index)")
+        let loose: [(CodingKeys, String?)] = [
+            (.identifierPrefix, identifierPrefix), (.labelContains, labelContains), (.labelMatches, labelMatches),
+            (.valueContains, valueContains), (.valueMatches, valueMatches),
+        ]
+        for case (let field, let text?) in loose where text.isEmpty { throw CommandError("\(field) is empty") }
+        for case (let field, let pattern?) in [(CodingKeys.labelMatches, labelMatches), (.valueMatches, valueMatches)] {
+            do {
+                _ = try NSRegularExpression(pattern: pattern)
+            } catch {
+                throw CommandError("\(field) \(pattern) is not a regular expression")
+            }
+        }
+        let treeFields = Self.attributeFields + [.within]
+        if ref != nil, type != .any || predicate != nil || within != nil || index != nil {
+            throw CommandError("\(.ref) excludes \(list: treeFields + [.index], "and")")
         }
         if let screen {
             try screen.validate()
-            if ref != nil || type != .any || identifier != nil || label != nil || value != nil {
+            if ref != nil || type != .any || predicate != nil || within != nil {
                 throw CommandError(
-                    "\(.text) or \(.image) excludes \(.ref), \(.type), \(.identifier), \(.label) and \(.value)")
+                    "\(.text) or \(.image) excludes \(list: [.ref] + treeFields, "and")")
             }
         }
-        guard namesAnElement else {
-            throw CommandError(
-                "a selector needs \(.ref), \(.type), \(.identifier), \(.label), \(.value), \(.text) or \(.image)")
+        if let within {
+            guard within.ref == nil, within.screen == nil else {
+                throw CommandError("\(.within) takes no \(.ref), \(.text) or \(.image)")
+            }
+            try within.validate()
         }
+        guard namesAnElement else { throw Self.namesNoElement }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -347,14 +420,21 @@ public struct ElementSelector: Codable, Sendable, Equatable {
             try container.encode(type, forKey: .type)
         }
         try container.encodeIfPresent(identifier, forKey: .identifier)
+        try container.encodeIfPresent(identifierPrefix, forKey: .identifierPrefix)
         try container.encodeIfPresent(label, forKey: .label)
+        try container.encodeIfPresent(labelContains, forKey: .labelContains)
+        try container.encodeIfPresent(labelMatches, forKey: .labelMatches)
         try container.encodeIfPresent(value, forKey: .value)
+        try container.encodeIfPresent(valueContains, forKey: .valueContains)
+        try container.encodeIfPresent(valueMatches, forKey: .valueMatches)
+        try container.encodeIfPresent(within, forKey: .within)
         try container.encodeIfPresent(index, forKey: .index)
         try container.encodeIfPresent(ref, forKey: .ref)
     }
 
     public enum CodingKeys: String, CodingKey, CaseIterable {
-        case type, identifier, label, value, index, ref, text, image, region, space, minimumScore
+        case type, identifier, identifierPrefix, label, labelContains, labelMatches, value, valueContains
+        case valueMatches, within, index, ref, text, image, region, space, minimumScore
     }
 
     public var description: String {
@@ -365,9 +445,13 @@ public struct ElementSelector: Codable, Sendable, Equatable {
             return parts.joined(separator: ", ")
         }
         var parts = ["type=\(type.rawValue)"]
-        if let identifier { parts.append("identifier=\(identifier)") }
-        if let label { parts.append("label=\(label)") }
-        if let value { parts.append("value=\(value)") }
+        let fields: [(String, String?)] = [
+            ("identifier", identifier), ("identifierPrefix", identifierPrefix), ("label", label),
+            ("labelContains", labelContains), ("labelMatches", labelMatches), ("value", value),
+            ("valueContains", valueContains), ("valueMatches", valueMatches),
+        ]
+        for case (let name, let text?) in fields { parts.append("\(name)=\(text)") }
+        if let within { parts.append("within=(\(within.description))") }
         if let index { parts.append("index=\(index)") }
         return parts.joined(separator: ", ")
     }

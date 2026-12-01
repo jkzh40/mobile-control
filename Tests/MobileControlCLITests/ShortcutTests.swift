@@ -31,7 +31,9 @@ final class ShortcutTests: XCTestCase {
         XCTAssertThrowsError(try SelectorOptions.parse(["--text", "General", "--type", "button"])) {
             XCTAssertEqual(
                 SelectorOptions.message(for: $0),
-                "--text or --image excludes --ref, --type, --id, --label and --value")
+                "--text or --image excludes --ref, --type, --id, --id-prefix, --label, --label-contains, "
+                    + "--label-matches, --value, --value-contains, --value-matches and "
+                    + "--within-type/--within-id/--within-label")
         }
         XCTAssertNotNil(try SelectorOptions.parse(["--text", "General"]).optionalQuery?.selector.screen)
     }
@@ -41,8 +43,10 @@ final class ShortcutTests: XCTestCase {
     func testEverySelectorFieldHasAFlag() {
         let help = SelectorOptions.helpMessage()
         for field in ElementSelector.CodingKeys.allCases {
-            guard let flag = SelectorOptions.flags[field] else { return XCTFail("\(field.rawValue) has no flag") }
-            XCTAssertTrue(help.contains(flag + " "), "\(flag) is not an option")
+            guard let flags = SelectorOptions.flags[field] else { return XCTFail("\(field.rawValue) has no flag") }
+            for flag in flags.split(separator: "/") {
+                XCTAssertTrue(help.contains(flag + " "), "\(flag) is not an option")
+            }
         }
     }
 }

@@ -8,25 +8,33 @@ public struct ElementExpectation: Sendable, Equatable {
     public var count: Int?
     public var value: String?
     public var label: String?
+    /// Text the value or label holds, ignoring case, as a selector's
+    /// valueContains and labelContains match.
+    public var valueContains: String?
+    public var labelContains: String?
     public var enabled: Bool?
     public var selected: Bool?
     public var hittable: Bool?
 
     public init(
-        exists: Bool? = nil, count: Int? = nil, value: String? = nil, label: String? = nil, enabled: Bool? = nil,
-        selected: Bool? = nil, hittable: Bool? = nil
+        exists: Bool? = nil, count: Int? = nil, value: String? = nil, label: String? = nil,
+        valueContains: String? = nil, labelContains: String? = nil, enabled: Bool? = nil, selected: Bool? = nil,
+        hittable: Bool? = nil
     ) {
         self.exists = exists
         self.count = count
         self.value = value
         self.label = label
+        self.valueContains = valueContains
+        self.labelContains = labelContains
         self.enabled = enabled
         self.selected = selected
         self.hittable = hittable
     }
 
     private var expectsAttributes: Bool {
-        value != nil || label != nil || enabled != nil || selected != nil || hittable != nil
+        value != nil || label != nil || valueContains != nil || labelContains != nil || enabled != nil
+            || selected != nil || hittable != nil
     }
 
     public func validate(for selector: ElementSelector) throws {
@@ -63,6 +71,11 @@ public struct ElementExpectation: Sendable, Equatable {
         }
         check("value", node.value, value)
         check("label", node.label, label)
+        for (name, actual, part) in [("value", node.value, valueContains), ("label", node.label, labelContains)] {
+            if let part, !ElementSelector.contains(actual, part) {
+                failures.append("\(name) is \(Self.describe(actual)), which does not contain \(Self.describe(part))")
+            }
+        }
         check("enabled", node.enabled, enabled)
         check("selected", node.selected, selected)
         if let expected = self.hittable {

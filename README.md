@@ -537,7 +537,7 @@ failed one with its error.
 | --- | --- | --- |
 | `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
 | `exists` | `selector` | Report the element now |
-| `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
+| `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, or text or an image on the screen |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
@@ -578,13 +578,39 @@ The reading fields say how Apple Vision reads the screen: `fast` (false),
 the `path` of `install` and `resetApp`, resolve against the plan file's
 directory.
 
-A selector is `{"ref"}`, or `{"type", "identifier", "label", "value",
-"index"}`, each optional, with at least a type other than `any`, an identifier,
-a label or a value, or a screen selector: see [Screen selectors](#screen-selectors). `type` is an XCUIElement type name such as
+A selector is `{"ref"}`, or the fields below, each optional, with at least
+a type other than `any` or one of the text fields, or a screen selector: see
+[Screen selectors](#screen-selectors). `type` is an XCUIElement type name such as
 `button`, `staticText` or `textField`. Prefer a ref from a fresh tree, then an
 identifier, then a label. `space` is `points` (the default), `normalized` (0
 to 1 across the app) or `pixels` (of a full-screen screenshot, upright). Points
 and normalized coordinates follow the app's interface orientation.
+
+| Field | Matches |
+| --- | --- |
+| `type` | The element type |
+| `identifier`, `label`, `value` | The exact identifier, label or value. `identifier` matches only the identifier, not the label or value as XCUITest's `matching(identifier:)` does |
+| `identifierPrefix` | The start of the identifier |
+| `labelContains`, `valueContains` | Text the label or value holds, ignoring case |
+| `labelMatches`, `valueMatches` | A regular expression the whole label or value matches |
+| `within` | A selector for an ancestor: the element is one of its descendants |
+| `index` | The match at index, from 0, in tree order |
+
+```json
+{"type": "button", "label": "Delete", "within": {"type": "cell", "labelContains": "Draft"}}
+{"type": "staticText", "labelMatches": "[0-9]+ items"}
+```
+
+- Every field given must match. The runner's XCUITest query and the
+  snapshot that `tap`, `doubleTap`, `press`, `type` and `assert` read
+  evaluate one `NSPredicate`, so both find the same elements.
+- `within` takes no `ref`, `text` or `image`, and may have its own
+  `within`. Its first match, or the one at its `index`, is the ancestor.
+- A regular expression that does not compile fails the plan before it
+  runs.
+- The shortcuts take `--id`, `--id-prefix`, `--label`, `--label-contains`,
+  `--label-matches`, `--value`, `--value-contains`, `--value-matches`, and
+  `--within-type`, `--within-id` and `--within-label` for `within`.
 
 ### Screen selectors
 
@@ -704,6 +730,8 @@ its actual value.
 - `count` counts the elements the selector matches, in the whole tree, and
   takes no other expectation, ref or index.
 - `value`, `label`, `enabled` and `selected` are read from the snapshot.
+  `valueContains` and `labelContains` hold when the value or label holds
+  the text, ignoring case, as the selector fields of the same names match.
   `hittable` finds the element again through XCUITest's query, by its type
   and identifier or label.
 - `exists` the action stays a report, which never fails.
