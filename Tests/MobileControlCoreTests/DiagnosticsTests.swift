@@ -105,7 +105,7 @@ final class DiagnosticsTests: XCTestCase {
             """.utf8)
 
         XCTAssertEqual(
-            try DeviceLog.executableNames(apps),
+            try InstalledApps.executableNames(apps),
             ["com.apple.Preferences": "Preferences", "com.apple.springboard": "SpringBoard"])
     }
 

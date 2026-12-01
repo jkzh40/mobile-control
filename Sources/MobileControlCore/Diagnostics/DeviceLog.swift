@@ -64,7 +64,7 @@ enum DeviceLog {
         let rows = try export(trace)
         let executables = try Devicectl.json(
             ["device", "info", "apps", "--device", session.device.identifier, "--include-all-apps"],
-            decode: executableNames)
+            decode: InstalledApps.executableNames)
         var written: [URL] = []
         var notInstalled: [String] = []
         for app in apps {
@@ -137,28 +137,6 @@ enum DeviceLog {
             throw MobileControlError.message("cannot read \(xml.path)")
         }
         return try OSLogTable.rows(parsing: parser)
-    }
-
-    /// Each installed app's executable by its bundle identifier, from
-    /// `devicectl device info apps`. The executable is taken to be named as
-    /// its bundle, which the log's process column matches.
-    static func executableNames(_ data: Data) throws -> [String: String] {
-        struct Apps: Decodable {
-            struct Result: Decodable { let apps: [App] }
-            struct App: Decodable {
-                let bundleIdentifier: String?
-                let url: String?
-            }
-            let result: Result
-        }
-        var names: [String: String] = [:]
-        for app in try JSONDecoder().decode(Apps.self, from: data).result.apps {
-            guard let bundleIdentifier = app.bundleIdentifier, let url = app.url.flatMap(URL.init(string:)) else {
-                continue
-            }
-            names[bundleIdentifier] = url.deletingPathExtension().lastPathComponent
-        }
-        return names
     }
 }
 

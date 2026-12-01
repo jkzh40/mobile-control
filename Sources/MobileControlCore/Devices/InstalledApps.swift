@@ -5,6 +5,12 @@ public struct InstalledApp: Codable, Equatable, Sendable {
     public let bundleIdentifier: String
 }
 
+/// What the session needs to know about an installed app.
+public struct AppInfo: Codable, Equatable, Sendable {
+    /// The name that the log gives the app's process.
+    public var executable: String
+}
+
 public enum InstalledApps {
     private struct DeviceResponse: Decodable {
         struct Result: Decodable { let apps: [App] }
@@ -24,24 +30,52 @@ public enum InstalledApps {
         return try listDeviceApps(on: device)
     }
 
-    /// Whether the device has the app, system apps included. A simulator
-    /// must be booted.
-    public static func contains(_ bundleIdentifier: String, on device: DiscoveredDevice) throws -> Bool {
+    /// The app's details, nil when the device does not have it. System apps
+    /// count. A simulator must be booted.
+    static func info(_ bundleIdentifier: String, on device: DiscoveredDevice) throws -> AppInfo? {
         if device.kind == .simulator {
             let result = try ProcessRunner.run(
                 ["xcrun", "simctl", "appinfo", device.identifier, bundleIdentifier], capture: true, check: false)
-            if result.status == 0 { return true }
             // simctl's exit status for an identifier with no app: ESRCH.
-            if result.status == ESRCH { return false }
-            throw MobileControlError.message(
-                "simctl appinfo failed (\(result.status)): \(result.standardError.prefix(300))")
+            if result.status == ESRCH { return nil }
+            let plist =
+                result.status == 0
+                ? try? PropertyListSerialization.propertyList(from: Data(result.standardOutput.utf8), format: nil)
+                : nil
+            guard let executable = (plist as? [String: Any])?["CFBundleExecutable"] as? String else {
+                throw MobileControlError.message(
+                    "simctl appinfo failed (\(result.status)): \(result.standardError.prefix(300))")
+            }
+            return AppInfo(executable: executable)
         }
-        return try !Devicectl.json(
+        let executables = try Devicectl.json(
             [
                 "device", "info", "apps", "--device", device.identifier, "--bundle-id", bundleIdentifier,
                 "--include-all-apps",
-            ], decode: decodeDeviceApps
-        ).isEmpty
+            ], decode: executableNames)
+        return executables[bundleIdentifier].map(AppInfo.init)
+    }
+
+    /// Each app's executable by its bundle identifier, from `devicectl device
+    /// info apps`. The executable is taken to be named as its bundle, which
+    /// the log's process column matches.
+    static func executableNames(_ data: Data) throws -> [String: String] {
+        struct Apps: Decodable {
+            struct Result: Decodable { let apps: [App] }
+            struct App: Decodable {
+                let bundleIdentifier: String?
+                let url: String?
+            }
+            let result: Result
+        }
+        var names: [String: String] = [:]
+        for app in try JSONDecoder().decode(Apps.self, from: data).result.apps {
+            guard let bundleIdentifier = app.bundleIdentifier, let url = app.url.flatMap(URL.init(string:)) else {
+                continue
+            }
+            names[bundleIdentifier] = url.deletingPathExtension().lastPathComponent
+        }
+        return names
     }
 
     private static func listDeviceApps(on device: String) throws -> [InstalledApp] {
@@ -101,5 +135,16 @@ public enum InstalledApps {
             $0.name.localizedCaseInsensitiveContains(query)
                 || $0.bundleIdentifier.localizedCaseInsensitiveContains(query)
         }
+    }
+}
+
+extension SessionRecord {
+    /// The app's details from installedApps, or from the device, which
+    /// installedApps then keeps. Nil when the device does not have it.
+    mutating func appInfo(_ bundleIdentifier: String) throws -> AppInfo? {
+        if let known = installedApps[bundleIdentifier] { return known }
+        let info = try InstalledApps.info(bundleIdentifier, on: device)
+        installedApps[bundleIdentifier] = info
+        return info
     }
 }

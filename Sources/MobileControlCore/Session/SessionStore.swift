@@ -18,8 +18,8 @@ public struct SessionRecord: Codable, Sendable {
     /// How far each app's log has been read, in bytes.
     public var logOffsets: [String: UInt64] = [:]
     /// The apps found installed, by bundle identifier. An app that was not
-    /// found is looked up again at its next launch or activate.
-    public var installedApps: [String] = []
+    /// found is looked up again at its next use.
+    public var installedApps: [String: AppInfo] = [:]
     /// The crash reports already reported, by file name.
     public var reportedCrashes: [String] = []
     /// The process group of a device's log recorder.

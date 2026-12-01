@@ -22,7 +22,9 @@ enum AppLog {
     static func ensureStream(_ bundleIdentifier: String, session: inout SessionRecord) throws {
         guard session.device.kind == .simulator else { return }
         if let group = session.logStreams[bundleIdentifier], kill(group, 0) == 0 { return }
-        let executable = try executableName(bundleIdentifier, simulator: session.device.identifier)
+        guard let executable = try session.appInfo(bundleIdentifier)?.executable else {
+            throw MobileControlError.message("\(bundleIdentifier) is not installed on the simulator")
+        }
         let predicate =
             "process == \"\(executable.replacingOccurrences(of: "\"", with: "\\\""))\" "
             + "AND NOT (subsystem BEGINSWITH \"com.apple.\")"
@@ -78,15 +80,5 @@ enum AppLog {
     /// Stops the session's streams: each stream's shell leads a process group.
     static func stopStreams(of session: SessionRecord) {
         for group in session.logStreams.values { kill(-group, SIGTERM) }
-    }
-
-    /// The app's executable, which the log names its process by.
-    private static func executableName(_ bundleIdentifier: String, simulator: String) throws -> String {
-        let info = try ProcessRunner.run(["xcrun", "simctl", "appinfo", simulator, bundleIdentifier], capture: true)
-        let plist = try? PropertyListSerialization.propertyList(from: Data(info.standardOutput.utf8), format: nil)
-        guard let executable = (plist as? [String: Any])?["CFBundleExecutable"] as? String else {
-            throw MobileControlError.message("\(bundleIdentifier) is not installed on the simulator")
-        }
-        return executable
     }
 }

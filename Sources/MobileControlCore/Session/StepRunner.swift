@@ -127,11 +127,7 @@ public struct StepRunner: Sendable {
         case .activate(let bundleIdentifier): app = bundleIdentifier
         default: return nil
         }
-        if session.installedApps.contains(app) { return nil }
-        if try InstalledApps.contains(app, on: session.device) {
-            session.installedApps.append(app)
-            return nil
-        }
+        if try session.appInfo(app) != nil { return nil }
         return StepResult(
             id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
             error: "\(app) is not installed on \(session.device.name); list its apps with apps", output: nil)
