@@ -26,43 +26,44 @@ public struct StepRunner: Sendable {
     public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
         let run = Timestamp.directoryName(Date())
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
+        let written = planned.steps + planned.finally
+        let filled = written.map { step in Result { try planned.playing(step) } }
+        var position = 0
+        let names = written.map { step in
+            if !step.isPrologue { position += 1 }
+            return String(
+                format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
+        }
         var session = self.session
         var app: String?
-        var position = 0
-        func play(_ written: Step) throws -> StepResult {
-            if !written.isPrologue { position += 1 }
-            let name = String(
-                format: "%02d-%@", written.isPrologue ? 0 : position,
-                Self.fileName(written.id ?? written.command.action))
-            let filled = Result { try planned.playing(written) }
-            let step = (try? filled.get()) ?? written
-            app = step.command.bundleIdentifier ?? app
-            var result: StepResult
-            if case .failure(let error) = filled {
-                result = StepResult(
+        func attempt(_ index: Int, _ written: Step) throws -> StepResult {
+            let step: Step
+            switch filled[index] {
+            case .success(let filled): step = filled
+            case .failure(let error):
+                return StepResult(
                     id: written.id ?? written.command.action, action: written.command.action, status: .failed,
                     seconds: 0, error: "cannot fill the step's variables: \(error)", output: nil)
-            } else if let missing = try Self.missingApp(step, session: &session) {
-                result = missing
-            } else {
-                if let app {
-                    Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
-                }
-                result =
-                    if !step.command.needsSession {
-                        Self.location(step, on: session.device)
-                    } else if step.command.runsOnHost {
-                        screen(step, session: session, name: name)
-                    } else {
-                        try runner(step)
-                    }
-                if result.status == .failed, let mode = step.failureContext, mode != .none,
-                    step.command.looksAtApp, result.appState == .runningForeground, result.appExited != true
-                {
-                    // The tree does not describe what a screen selector looks for.
-                    let screenSelector = step.command.selector?.screen != nil
-                    result.context = context(screenSelector ? .screenshot : mode, after: step, name: name)
-                }
+            }
+            app = step.command.bundleIdentifier ?? app
+            if let missing = try Self.missingApp(step, session: &session) { return missing }
+            if let app {
+                Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
+            }
+            if !step.command.needsSession { return Self.location(step, on: session.device) }
+            if step.command.runsOnHost { return screen(step, session: session, name: names[index]) }
+            return try runner(step)
+        }
+        func finish(_ index: Int, _ written: Step, _ result: StepResult) throws -> StepResult {
+            var result = result
+            let name = names[index]
+            if result.status == .failed, case .success(let step) = filled[index], let mode = step.failureContext,
+                mode != .none, step.command.looksAtApp, result.appState == .runningForeground,
+                result.appExited != true
+            {
+                // The tree does not describe what a screen selector looks for.
+                let screenSelector = step.command.selector?.screen != nil
+                result.context = context(screenSelector ? .screenshot : mode, after: step, name: name)
             }
             if case .artifact(let artifact) = result.output, let data = artifact.data {
                 let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
@@ -80,7 +81,7 @@ public struct StepRunner: Sendable {
                     logOffset: app.flatMap { session.logOffsets[$0] }))
             return result
         }
-        let played = try planned.play(play)
+        let played = try planned.play(attempt: attempt, finish: finish)
         try store.save(session)
         return played
     }
@@ -250,7 +251,7 @@ public struct Report: Codable, Sendable {
         self.results = results
         self.finally = finally.isEmpty ? nil : finally
         self.videos = videos.map(\.path)
-        succeeded = (results + finally).allSatisfy { $0.status == .ok }
+        succeeded = (results + finally).allSatisfy { $0.status != .failed }
     }
 
     /// The results of the steps, then of the finally steps.

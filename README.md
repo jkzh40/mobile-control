@@ -190,8 +190,9 @@ attribute.
 
 ### Reports
 
-Each step's result has its `status`, `seconds`, `error` when it failed, its
-`output`, and the app's `appState` after it. These come when they apply:
+Each step's result has its `status` (`ok`, `failed`, or `skipped` for an
+optional step that failed), `seconds`, `error` when it failed, its `output`,
+and the app's `appState` after it. These come when they apply:
 
 - `changes`: after a step that acts on the app, what it changed in the tree,
   element by element, keyed by ref. An action on a ref counts from the
@@ -212,6 +213,8 @@ Each step's result has its `status`, `seconds`, `error` when it failed, its
   given, and MCP tools unless `reportsChanges` is false. A plan file reports
   them only when it or the step sets `reportsChanges`, since a replay checks
   its steps' results and the changes cost snapshots after each action.
+- `attempts`: the errors of the attempts before the last, of a step that
+  retried. See [Plans](#plans).
 - `performed`: true on a failed step whose action ran, such as a tap whose
   changes cannot be read.
 - `context`: on a failed step that looks for an element or acts on the
@@ -347,6 +350,8 @@ is one, exported from a session with ref steps on an iPad's Settings.
   the other way, and every `launch`.
 - Read-only steps are left out: `tree`, `screenshot`, `describe`, `exists`,
   `elementAt` and `see`. `--keep-reads` keeps them.
+- A step keeps `optional` and `retry`, and an optional step that was
+  skipped stays: the replay may meet what it handles.
 - A `waitStable` goes before a step that acts at once (`tap`, `doubleTap`,
   `press`, `type`, `key`, `swipe`, `tapAt`, `drag` or `gesture`) when the
   step before it changed the screen and its `changes` settled. The pauses
@@ -479,6 +484,19 @@ failed one with its error.
   `finally`, and the run succeeds only when they do. A run that the CLI's
   process does not finish, such as one stopped with Ctrl-C, plays no
   finally steps.
+- `"optional": true` on a step reports its failure as `skipped`, with its
+  error, and the plan goes on: for a sheet or a prompt that shows only
+  sometimes. A step whose app exited still fails.
+- `"retry": {"times": 2, "delay": 0.5}` plays a failed step up to `times`
+  more, `delay` seconds (0.5) after each failure. It plays again only when
+  its action did not run and its app did not exit, and its result lists
+  the earlier errors in `attempts`. `wait`, `waitGone`, `exists`, `assert`,
+  `tap`, `doubleTap`, `press`, `waitStable`, `find`, `compare` and
+  `waitScreen` take a retry. Other actions do not: a partial `type`,
+  `gesture` or `drag` changes the screen, and a repeat would type or move
+  twice.
+- A plan has no conditions or loops. A flow that needs them is a script
+  that calls `steps` or `run`.
 - A step's `id` names its result and files. A step without one gets its
   position and action, for example `3-tap`, and a finally step
   `finally-1-clearLocation`. Two steps with one id, or a step

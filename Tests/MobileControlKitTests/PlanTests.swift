@@ -198,6 +198,18 @@ final class PlanTests: XCTestCase {
         }
     }
 
+    /// A repeated type would type twice, and a repeated gesture move twice.
+    func testARetryOnAnActionThatCouldActTwiceFailsToDecode() throws {
+        let wait = #"{"action": "wait", "selector": {"label": "x"}, "retry": {"times": 2}}"#
+        XCTAssertEqual(try JSONDecoder().decode(Step.self, from: Data(wait.utf8)).retry, Retry(times: 2))
+        for json in [
+            #"{"action": "type", "text": "a", "retry": {"times": 2}}"#,
+            #"{"action": "wait", "selector": {"label": "x"}, "retry": {"times": 0}}"#,
+        ] {
+            XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)), json)
+        }
+    }
+
     func testANegativeTimeoutFailsToDecode() {
         let json = #"{"action": "wait", "selector": {"label": "x"}, "timeout": -5}"#
         XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)))

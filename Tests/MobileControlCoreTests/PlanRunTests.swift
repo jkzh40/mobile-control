@@ -18,7 +18,7 @@ final class PlanRunTests: XCTestCase {
             finally: [Step(id: "undo-fails", .clearLocation), Step(id: "undo", .appearance(.light))])
         var played: [String] = []
 
-        let (results, finally) = try planned.play { step in
+        let (results, finally) = try planned.play { _, step in
             played.append(step.id ?? "")
             return result(step, step.id?.hasSuffix("fails") == true ? .failed : .ok)
         }
@@ -29,12 +29,49 @@ final class PlanRunTests: XCTestCase {
 
         played = []
         XCTAssertThrowsError(
-            try planned.play { step in
+            try planned.play { _, step in
                 played.append(step.id ?? "")
                 if step.id == "fails" { throw Broken() }
                 return result(step, .ok)
             }
         ) { XCTAssertTrue($0 is Broken) }
         XCTAssertEqual(played, ["ok", "fails", "undo-fails", "undo"])
+    }
+
+    /// Fails if optional is ignored, which stops the plan at a sheet that
+    /// shows only sometimes.
+    func testAnOptionalStepThatFailsDoesNotStopThePlan() throws {
+        let planned = PlanRun(steps: [
+            Step(id: "whats-new", .screenshot, optional: true), Step(id: "next", .screenshot),
+        ])
+
+        let (results, _) = try planned.play { _, step in result(step, step.id == "whats-new" ? .failed : .ok) }
+
+        XCTAssertEqual(results.map(\.status), [.skipped, .ok])
+    }
+
+    /// A retry plays again until the step succeeds, and reports the errors
+    /// before. A failure whose action ran is not played again: a tap would
+    /// land twice.
+    func testARetryPlaysAgainOnlyWhileTheActionDidNotRun() throws {
+        let tap = Command.tap(ElementQuery(ElementSelector(identifier: "go")))
+        let planned = PlanRun(steps: [
+            Step(id: "flaky", tap, retry: Retry(times: 3, delay: 0)),
+            Step(id: "ran", tap, retry: Retry(times: 3, delay: 0)),
+        ])
+        var attempts: [String: Int] = [:]
+
+        let (results, _) = try planned.play { _, step in
+            attempts[step.id ?? "", default: 0] += 1
+            var failed = result(step, .failed)
+            failed.error = "attempt \(attempts[step.id ?? ""] ?? 0)"
+            if step.id == "ran" { failed.performed = true }
+            return step.id == "flaky" && attempts["flaky"] == 3 ? result(step, .ok) : failed
+        }
+
+        XCTAssertEqual(attempts, ["flaky": 3, "ran": 1])
+        XCTAssertEqual(results.map(\.status), [.ok, .failed])
+        XCTAssertEqual(results[0].attempts, ["attempt 1", "attempt 2"])
+        XCTAssertNil(results[1].attempts)
     }
 }

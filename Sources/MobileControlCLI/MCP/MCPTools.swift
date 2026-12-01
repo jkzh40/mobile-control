@@ -64,7 +64,10 @@ final class MCPTools {
             "run_steps",
             """
             Run steps on an app in order, stopping at the first that fails. A step is {"action": ..., fields}. \
-            An optional "id" names its result.
+            An optional "id" names its result. "optional": true reports a failure as skipped and goes on. \
+            "retry": {"times", "delay" 0.5} plays a failed step again \
+            while its action did not run: for wait, waitGone, exists, assert, tap, doubleTap, press, waitStable, \
+            find, compare and waitScreen.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}. On a screen the tree \
             does not describe: {"text": ...} or {"image": path}, with minimumScore 0.8, region, space and index, \
             for tap, doubleTap, press, wait, waitGone and exists. They act on the match found on a screenshot.

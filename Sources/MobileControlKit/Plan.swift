@@ -1,39 +1,54 @@
 import Foundation
 
 /// A command, the name its result carries, whether its result reports
-/// what it changed on the screen, and what it reports when it fails. Nil
-/// reportsChanges and failureContext take the plan's.
+/// what it changed on the screen, what it reports when it fails, and what a
+/// failure does to the run. Nil reportsChanges and failureContext take the
+/// plan's.
 public struct Step: Codable, Sendable, Equatable {
     public var id: String?
     public var command: Command
     public var reportsChanges: Bool?
     public var failureContext: FailureContext?
+    /// Whether a failure is reported as skipped, and the run goes on.
+    public var optional: Bool
+    public var retry: Retry?
     /// Whether a plan added the step before its commands to set the app up.
     /// It is not coded: a plan's own steps are never prologue.
     public var isPrologue: Bool
 
     public init(
         id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, failureContext: FailureContext? = nil,
-        isPrologue: Bool = false
+        optional: Bool = false, retry: Retry? = nil, isPrologue: Bool = false
     ) {
         self.id = id
         self.command = command
         self.reportsChanges = reportsChanges
         self.failureContext = failureContext
+        self.optional = optional
+        self.retry = retry
         self.isPrologue = isPrologue
     }
 
-    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext }
+    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext, optional, retry }
 
-    /// The step's keys are the command's, plus `id`, `reportsChanges` and
-    /// `failureContext`.
+    /// The step's keys are the command's, plus `id`, `reportsChanges`,
+    /// `failureContext`, `optional` and `retry`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decodeIfPresent(String.self, forKey: .id)
         reportsChanges = try container.decodeIfPresent(Bool.self, forKey: .reportsChanges)
         failureContext = try container.decodeIfPresent(FailureContext.self, forKey: .failureContext)
+        optional = try container.decodeIfPresent(Bool.self, forKey: .optional) ?? false
+        retry = try container.decodeIfPresent(Retry.self, forKey: .retry)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
         isPrologue = false
+        if retry != nil, !Retry.actions.contains(command.action) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .retry, in: container,
+                debugDescription:
+                    "\(command.action) takes no retry: a repeat after a partial attempt could act twice. Retry "
+                    + Retry.actions.sorted().joined(separator: ", "))
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -42,6 +57,50 @@ public struct Step: Codable, Sendable, Equatable {
         try container.encodeIfPresent(id, forKey: .id)
         try container.encodeIfPresent(reportsChanges, forKey: .reportsChanges)
         try container.encodeIfPresent(failureContext, forKey: .failureContext)
+        if optional { try container.encode(optional, forKey: .optional) }
+        try container.encodeIfPresent(retry, forKey: .retry)
+    }
+}
+
+/// How many more times a failed step plays, and the seconds it waits
+/// before each. A step plays again only when its action did not run and the
+/// app did not exit.
+public struct Retry: Codable, Sendable, Equatable {
+    /// The actions whose repeat is safe: they only read the app, or they act
+    /// once their target is found, and an attempt whose action ran is not
+    /// repeated.
+    public static let actions: Set<String> = [
+        "wait", "waitGone", "exists", "assert", "tap", "doubleTap", "press", "waitStable", "find", "compare",
+        "waitScreen",
+    ]
+
+    public var times: Int
+    public var delay: Double
+
+    public init(times: Int, delay: Double = 0.5) {
+        self.times = times
+        self.delay = delay
+    }
+
+    enum Key: String, CodingKey, CaseIterable { case times, delay }
+
+    public init(from decoder: any Decoder) throws {
+        try decoder.rejectUnknownKeys(Set(Key.allCases.map(\.rawValue)), in: "retry")
+        let c = try decoder.container(keyedBy: Key.self)
+        times = try c.decode(Int.self, forKey: .times)
+        delay = try c.decodeIfPresent(Double.self, forKey: .delay) ?? 0.5
+        guard times >= 1 else {
+            throw DecodingError.dataCorruptedError(forKey: .times, in: c, debugDescription: "times must be 1 or more")
+        }
+        guard delay >= 0, delay.isFinite else {
+            throw DecodingError.dataCorruptedError(forKey: .delay, in: c, debugDescription: "delay must be 0 or more")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(times, forKey: .times)
+        try c.encode(delay, forKey: .delay)
     }
 }
 
@@ -209,7 +268,7 @@ public struct Plan: Codable, Sendable, Equatable {
             Step(
                 id: step.id ?? "\(prefix)\(index + 1)-\(step.command.action)", step.command,
                 reportsChanges: step.reportsChanges ?? reportsChanges,
-                failureContext: step.failureContext ?? failureContext)
+                failureContext: step.failureContext ?? failureContext, optional: step.optional, retry: step.retry)
         }
     }
 }

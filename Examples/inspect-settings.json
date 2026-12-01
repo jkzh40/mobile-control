@@ -4,6 +4,16 @@
   "initialState": "activate",
   "commands": [
     {
+      "id": "dismiss-sheet",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "label": "Not Now"
+      },
+      "timeout": 1,
+      "optional": true
+    },
+    {
       "id": "wait-for-settings",
       "action": "wait",
       "selector": {
@@ -19,7 +29,11 @@
         "type": "button",
         "identifier": "com.apple.settings.general"
       },
-      "enabled": true
+      "enabled": true,
+      "retry": {
+        "times": 2,
+        "delay": 0.5
+      }
     },
     {
       "id": "capture-tree",

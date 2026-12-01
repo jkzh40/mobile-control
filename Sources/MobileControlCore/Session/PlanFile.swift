@@ -15,16 +15,38 @@ public struct PlanRun: Sendable {
         self.variables = variables
     }
 
-    /// The results of perform on each step up to and including the first
-    /// that fails, then on every finally step. When perform throws, the
-    /// finally steps still play before the first error propagates, so that a
-    /// broken connection does not leave a location or an appearance set.
-    func play(_ perform: (Step) throws -> StepResult) throws -> (results: [StepResult], finally: [StepResult]) {
+    /// The results of the steps up to and including the first that fails,
+    /// then of every finally step. Index is the step's position in steps,
+    /// then finally. attempt plays a step once. A step that fails plays again
+    /// as its retry says, while its action did not run and its app did not
+    /// exit. An optional step that still fails is skipped, unless its app
+    /// exited. finish completes the result of the last attempt. When attempt
+    /// or finish throws, the finally steps still play before the first error
+    /// propagates, so that a broken connection does not leave a location or
+    /// an appearance set.
+    func play(
+        attempt: (_ index: Int, Step) throws -> StepResult,
+        finish: (_ index: Int, Step, StepResult) throws -> StepResult = { $2 }
+    ) throws -> (results: [StepResult], finally: [StepResult]) {
+        func play(_ index: Int, _ step: Step) throws -> StepResult {
+            var result = try attempt(index, step)
+            var errors: [String] = []
+            while result.status == .failed, result.performed != true, result.appExited != true,
+                errors.count < step.retry?.times ?? 0
+            {
+                errors.append(result.error ?? "\(step.command.action) failed")
+                Thread.sleep(forTimeInterval: step.retry?.delay ?? 0)
+                result = try attempt(index, step)
+            }
+            if !errors.isEmpty { result.attempts = errors }
+            if result.status == .failed, step.optional, result.appExited != true { result.status = .skipped }
+            return try finish(index, step, result)
+        }
         var results: [StepResult] = []
         var failure: (any Error)?
         do {
-            for step in steps {
-                let result = try perform(step)
+            for (index, step) in steps.enumerated() {
+                let result = try play(index, step)
                 results.append(result)
                 if result.status == .failed { break }
             }
@@ -32,9 +54,9 @@ public struct PlanRun: Sendable {
             failure = error
         }
         var cleanup: [StepResult] = []
-        for step in finally {
+        for (offset, step) in finally.enumerated() {
             do {
-                cleanup.append(try perform(step))
+                cleanup.append(try play(steps.count + offset, step))
             } catch {
                 if failure == nil {
                     failure = error

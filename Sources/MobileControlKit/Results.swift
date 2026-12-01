@@ -335,7 +335,11 @@ public struct LogLine: Codable, Sendable, Equatable {
 /// app stopped without a terminate step since the previous step ended. The
 /// Mac adds the crash report and the log's new errors and faults.
 public struct StepResult: Codable, Sendable, Equatable {
-    public enum Status: String, Codable, Sendable { case ok, failed }
+    public enum Status: String, Codable, Sendable {
+        case ok, failed
+        /// An optional step failed, and the run went on.
+        case skipped
+    }
 
     public var id: String
     public var action: String
@@ -343,6 +347,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// Wall time of the step on the runner.
     public var seconds: Double
     public var error: String?
+    /// The errors of the attempts before the last, of a step that retries.
+    public var attempts: [String]?
     /// True on a failed step whose action ran: a tap whose changes cannot
     /// be read, or an action during which XCTest reported an issue.
     public var performed: Bool?

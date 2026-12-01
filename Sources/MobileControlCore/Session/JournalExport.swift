@@ -76,6 +76,8 @@ public enum JournalExport {
     ///   activate of an app that is not in front, a target of another app,
     ///   idle waits set the other way, and every launch.
     /// - Read-only steps stay only with keepsReads.
+    /// - A step keeps optional and retry, and an optional step that was
+    ///   skipped stays, since the replay may meet what it handles.
     /// - skipped lists the steps that failed before they acted, that cannot
     ///   replay, or whose selector needs an index, which elements added
     ///   before it shift.
@@ -105,7 +107,7 @@ public enum JournalExport {
                 }
                 if result.appState != .runningForeground || result.appExited == true { inFront = nil }
             }
-            guard result.status == .ok || result.performed == true else {
+            guard result.status != .failed || result.performed == true else {
                 export.skipped.append("\(result.id): \(step.command.action) failed before it acted")
                 continue
             }
@@ -126,7 +128,10 @@ public enum JournalExport {
                 commands.append(
                     Step(.waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout)))
             }
-            commands.append(Step(command))
+            commands.append(
+                Step(
+                    command, optional: step.optional,
+                    retry: Retry.actions.contains(command.action) ? step.retry : nil))
             settledChange = command.changesScreen && result.changes?.settled == true
             if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
                 export.skipped.append(
