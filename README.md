@@ -934,6 +934,13 @@ The output is shaped for a model:
 - `see`, `find`, `compare` and `wait_for_screen` run the steps of
   [Vision](#vision), with the same fields and defaults. With `overlay`, the
   first three add the screenshot with their boxes, as a JPEG.
+- What `see`, `find` and `wait_for_screen` read, and the screen steps and
+  screen selectors of `run_steps`, comes back as
+  `{"kind": "compactReading", "text": ...}`: the screenshot's path and size,
+  then one line per element, `id kind "label" @x,y,widthxheight` in pixels,
+  with its confidence below 1. A `find` line starts with the match's rank,
+  score and centre, where `tapAt` in pixels taps it. The journal keeps the
+  full output.
 - `watch` follows the screen as CLI `watch` does, for `seconds` (up to 60) or
   `scenes` (up to 20), both required. Each scene comes back as its `time`,
   its `text` and `controls` as `label @x,y,widthxheight` in pixels, and its

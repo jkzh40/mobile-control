@@ -124,6 +124,9 @@ public enum Output: Codable, Sendable, Equatable {
     /// A tree as compact text, one line per element, which the Mac renders
     /// from a tree for an agent.
     case compactTree(String)
+    /// What see, find or waitScreen read, as compact text, which the Mac
+    /// renders from the full output for an agent. See CompactVision.
+    case compactReading(String)
     case artifact(Artifact)
     case gesture(fingers: Int, seconds: Double)
     /// The elements at a point, outermost first. hittable is the deepest
@@ -152,6 +155,7 @@ public enum Output: Codable, Sendable, Equatable {
         case "element": self = .element(try c.decode(ElementSnapshot.self, forKey: .element))
         case "tree": self = .tree(try c.decode(ElementNode.self, forKey: .tree))
         case "compactTree": self = .compactTree(try c.decode(String.self, forKey: .text))
+        case "compactReading": self = .compactReading(try c.decode(String.self, forKey: .text))
         case "artifact": self = .artifact(try c.decode(Artifact.self, forKey: .artifact))
         case "gesture":
             self = .gesture(
@@ -195,6 +199,9 @@ public enum Output: Codable, Sendable, Equatable {
             try c.encode(tree, forKey: .tree)
         case .compactTree(let text):
             try c.encode("compactTree", forKey: .kind)
+            try c.encode(text, forKey: .text)
+        case .compactReading(let text):
+            try c.encode("compactReading", forKey: .kind)
             try c.encode(text, forKey: .text)
         case .artifact(let artifact):
             try c.encode("artifact", forKey: .kind)

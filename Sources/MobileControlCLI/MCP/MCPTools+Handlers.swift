@@ -84,8 +84,7 @@ extension MCPTools {
             file = scene.file
             let elements = scene.analysis?.elements ?? []
             func line(_ element: MobileVisionElement) -> String {
-                let f = element.frame
-                let box = "@\(Int(f.x)),\(Int(f.y)),\(Int(f.width))x\(Int(f.height))"
+                let box = CompactVision.box(element.frame)
                 return element.label.map { "\($0) \(box)" } ?? box
             }
             text = elements.filter { $0.kind == .text }.map(line)
