@@ -14,7 +14,7 @@ final class ShortcutTests: XCTestCase {
         "resetApp": "reset-app", "button": "button", "openURL": "open-url",
         "siri": "siri", "appearance": "appearance", "show": "show", "alert": "alert", "permission": "permission",
         "push": "push",
-        "statusBar": "status-bar", "clipboard": "clipboard",
+        "statusBar": "status-bar", "clipboard": "clipboard", "biometric": "biometric",
         "screenshot": "screenshot",
         "describe": "describe", "tree": "tree", "audit": "audit", "see": "see", "find": "find",
         "compare": "compare", "waitScreen": "wait-screen",

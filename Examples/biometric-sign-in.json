@@ -1,0 +1,45 @@
+{
+  "version": 10,
+  "bundleIdentifier": "com.example.app",
+  "initialState": "launch",
+  "commands": [
+    {
+      "id": "enroll",
+      "action": "biometric",
+      "event": "enroll"
+    },
+    {
+      "id": "sign-in",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "login.biometric"
+      }
+    },
+    {
+      "id": "wrong-face",
+      "action": "biometric",
+      "event": "fail"
+    },
+    {
+      "id": "right-face",
+      "action": "biometric",
+      "event": "match"
+    },
+    {
+      "id": "wait-for-dashboard",
+      "action": "wait",
+      "selector": {
+        "identifier": "dashboard"
+      },
+      "timeout": 10
+    }
+  ],
+  "finally": [
+    {
+      "id": "unenroll",
+      "action": "biometric",
+      "event": "unenroll"
+    }
+  ]
+}

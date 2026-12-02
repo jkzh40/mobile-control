@@ -49,6 +49,10 @@ enum DeviceSteps {
             return .text(
                 try ProcessRunner.run(["xcrun", "simctl", "pbpaste", device.identifier], capture: true)
                     .standardOutput)
+        case .biometric(let event):
+            try simulatorOnly(command, on: device, instead: "enroll and authenticate by hand")
+            try ProcessRunner.run(
+                ["xcrun", "simctl", "spawn", device.identifier, "notifyutil"] + event.notifyArguments, capture: true)
         default:
             preconditionFailure("\(command.action) needs a session")
         }
@@ -58,6 +62,22 @@ enum DeviceSteps {
     private static func simulatorOnly(_ command: Command, on device: DiscoveredDevice, instead: String) throws {
         guard device.kind == .simulator else {
             throw MobileControlError.message("\(command.action) runs on a simulator only. On a device, \(instead)")
+        }
+    }
+}
+
+extension BiometricEvent {
+    /// The Darwin notifications that the Simulator's Face ID and Touch ID
+    /// menus post. A match or a failure goes to both sensors, Face ID's
+    /// pearl and Touch ID's fingerTouch, since only the device's own listens.
+    var notifyArguments: [String] {
+        let enrollment = "com.apple.BiometricKit.enrollmentChanged"
+        let sensors = ["pearl", "fingerTouch"]
+        switch self {
+        case .enroll: return ["-s", enrollment, "1", "-p", enrollment]
+        case .unenroll: return ["-s", enrollment, "0", "-p", enrollment]
+        case .match: return sensors.flatMap { ["-p", "com.apple.BiometricKit_Sim.\($0).match"] }
+        case .fail: return sensors.flatMap { ["-p", "com.apple.BiometricKit_Sim.\($0).nomatch"] }
         }
     }
 }

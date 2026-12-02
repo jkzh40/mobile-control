@@ -150,6 +150,9 @@ public enum Command: Sendable, Equatable {
     /// Sets a simulator's clipboard to the text, or with nil reads it, from
     /// the Mac.
     case clipboard(String?)
+    /// Enrolls a simulator in Face ID or Touch ID, or answers its prompt, from
+    /// the Mac.
+    case biometric(BiometricEvent)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -213,6 +216,7 @@ public enum Command: Sendable, Equatable {
         case .push: "push"
         case .statusBar: "statusBar"
         case .clipboard: "clipboard"
+        case .biometric: "biometric"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -234,7 +238,7 @@ public enum Command: Sendable, Equatable {
     public var runsOnHost: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .see, .find, .compare, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .see, .find, .compare, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -258,7 +262,7 @@ public enum Command: Sendable, Equatable {
     public var needsSession: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard:
+            .statusBar, .clipboard, .biometric:
             false
         default: true
         }
@@ -273,7 +277,7 @@ public enum Command: Sendable, Equatable {
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
-            .clipboard, .screenshot, .describe, .tree,
+            .clipboard, .biometric, .screenshot, .describe, .tree,
             .audit,
             .see, .find, .compare, .waitScreen, .runPlan:
             false
@@ -343,7 +347,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access, payload, clear
+        case path, variables, maxSwipes, service, access, payload, clear, event
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
@@ -372,7 +376,7 @@ extension Command: Codable {
         "alert": [.button, .timeout], "permission": [.service, .access, .bundleIdentifier],
         "push": [.bundleIdentifier, .payload, .path],
         "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
-        "clipboard": [.text],
+        "clipboard": [.text], "biometric": [.event],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -572,6 +576,7 @@ extension Command: Codable {
                 self = .statusBar(try validated(override, StatusBarOverride.validate))
             }
         case "clipboard": self = .clipboard(try c.decodeIfPresent(String.self, forKey: .text))
+        case "biometric": self = .biometric(try c.decode(BiometricEvent.self, forKey: .event))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -736,6 +741,7 @@ extension Command: Codable {
             try c.encodeIfPresent(override.cellularBars, forKey: .cellularBars)
             try c.encodeIfPresent(override.operatorName, forKey: .operatorName)
         case .clipboard(let text): try c.encodeIfPresent(text, forKey: .text)
+        case .biometric(let event): try c.encode(event, forKey: .event)
         case .openURL(let url): try c.encode(url.absoluteString, forKey: .url)
         case .siri(let text): try c.encode(text, forKey: .text)
         case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)

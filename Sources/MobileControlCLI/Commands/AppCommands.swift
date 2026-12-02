@@ -148,3 +148,18 @@ struct ClipboardCommand: ParsableCommand {
 
     func run() throws { try execution.run([Step(id: "clipboard", .clipboard(text))]) }
 }
+
+extension BiometricEvent: ExpressibleByArgument {}
+
+struct BiometricCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "biometric", abstract: "Enroll a simulator in Face ID or Touch ID, or answer its prompt.",
+        discussion: "match and fail answer the prompt in front, which shows once the app asks to authenticate.")
+
+    @Argument(help: "enroll, unenroll, match or fail.")
+    var event: BiometricEvent
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run([Step(id: "biometric", .biometric(event))]) }
+}

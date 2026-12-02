@@ -102,6 +102,7 @@ mobile-control permission grant location <bundle-id>   # grant, revoke or reset;
 mobile-control push <bundle-id> --payload '{"aps": {"alert": "Hi"}}'   # or --file push.json; a simulator only
 mobile-control status-bar --time 9:41 --battery-level 100 | --clear   # a simulator only
 mobile-control clipboard "text" | clipboard          # set or read; a simulator only
+mobile-control biometric match                       # enroll, unenroll, match or fail; a simulator only
 mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
@@ -481,7 +482,7 @@ failed one with its error.
 
 ```json
 {
-  "version": 9,
+  "version": 10,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -583,6 +584,7 @@ failed one with its error.
 | `push` | `bundleIdentifier`, `payload` or `path` | Deliver a push notification, on a simulator. See [Simulator controls](#simulator-controls) |
 | `statusBar` | `time`, `batteryLevel`, `batteryState`, `wifiBars`, `cellularBars`, `operatorName`, or `clear` | Override what a simulator's status bar shows, or clear the overrides |
 | `clipboard` | optional `text` | Set a simulator's clipboard, or without `text` read it |
+| `biometric` | `event` | Enroll a simulator in Face ID or Touch ID, or answer its prompt |
 | `see` | `overlay`, and the reading fields | Read the screen with Apple Vision, on the Mac |
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
@@ -829,13 +831,14 @@ changes.
 
 ## Simulator controls
 
-`push`, `statusBar` and `clipboard` run simctl on the Mac, with or
-without a session, and fail on a device.
+`push`, `statusBar`, `clipboard` and `biometric` run simctl on the Mac,
+with or without a session, and fail on a device.
 
 ```json
 {"action": "push", "bundleIdentifier": "com.example.app", "payload": {"aps": {"alert": {"title": "Hi", "body": "There"}}}}
 {"action": "statusBar", "time": "9:41", "batteryLevel": 100, "batteryState": "charged", "wifiBars": 3, "cellularBars": 4}
 {"action": "clipboard", "text": "${CODE}"}
+{"action": "biometric", "event": "match"}
 ```
 
 - `push` delivers `payload`, an object with an `aps` key, or the JSON file
@@ -849,6 +852,13 @@ without a session, and fail on a device.
 - `clipboard` with `text` sets the clipboard through `simctl pbcopy`.
   Without it, the step's output is the clipboard's text,
   `{"kind": "text", "text": ...}`.
+- `biometric` posts the notifications of the Simulator's Face ID or Touch
+  ID menu. `enroll` and `unenroll` set whether the simulator has a face or
+  a finger enrolled, as an app's `canEvaluatePolicy` reads it. `match` and
+  `fail` answer the prompt in front: put the step after the one that makes
+  the app ask. A failed match leaves the prompt up for another try. While
+  the prompt shows, a step that reads the app's elements fails: read the
+  prompt with `waitScreen` or `find`.
 
 ## Timed gestures
 

@@ -97,7 +97,8 @@ final class MCPTools {
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier) through simctl \
             privacy. push (bundleIdentifier, payload object with aps, or path). statusBar (time, batteryLevel, \
             batteryState, wifiBars, cellularBars, operatorName, or clear true). clipboard (text sets it; without \
-            text it returns the clipboard's text).
+            text it returns the clipboard's text). biometric (event enroll, unenroll, match or fail); match and \
+            fail answer the Face ID or Touch ID prompt in front.
             App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
             terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). uninstall \
             (bundleIdentifier). resetApp (bundleIdentifier, path) uninstalls and installs again, which clears the \
