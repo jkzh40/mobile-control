@@ -93,6 +93,16 @@ enum ProcessRunner {
         return pid
     }
 
+    /// Waits until pid ends, for up to timeout seconds. False when it still runs.
+    static func waitForExit(_ pid: pid_t, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while isRunning(pid) {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return true
+    }
+
     /// Whether pid names a running process. A finished child of this process
     /// is reaped here.
     static func isRunning(_ pid: pid_t) -> Bool {

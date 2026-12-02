@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 /// A screen recording in progress: the recorder's process and its file.
-public struct Recording: Codable, Sendable {
+public struct Recording: ProcessRecord, Sendable {
     public let device: String
     public let pid: Int32
     public let file: URL
@@ -28,17 +28,7 @@ public struct ScreenRecorder: Sendable {
     public init(directory: URL = XDGDirectories.recordings) { self.directory = directory }
 
     /// The device's recording, when its worker still runs.
-    public func recording(for device: String) throws -> Recording? {
-        guard let data = FileManager.default.contents(atPath: recordFile(device).path) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let recording = try decoder.decode(Recording.self, from: data)
-        guard ProcessRunner.isRunning(recording.pid) else {
-            try? FileManager.default.removeItem(at: recordFile(device))
-            return nil
-        }
-        return recording
-    }
+    public func recording(for device: String) throws -> Recording? { try records.load(device) }
 
     /// Runs worker, which records into file, an .mp4, and returns once it
     /// records.
@@ -60,17 +50,15 @@ public struct ScreenRecorder: Sendable {
             Thread.sleep(forTimeInterval: 0.1)
         }
         let recording = Recording(device: device.identifier, pid: pid, file: file, started: Date())
-        try JSONEncoder.prettyPrinted.encode(recording).write(to: recordFile(device.identifier), options: .atomic)
+        try records.save(recording, for: device.identifier)
         return recording
     }
 
     /// Stops the recording and returns its file once the worker wrote it.
     public func stop(_ recording: Recording) throws -> URL {
-        defer { try? FileManager.default.removeItem(at: recordFile(recording.device)) }
+        defer { records.remove(recording.device) }
         kill(recording.pid, SIGINT)
-        let deadline = Date().addingTimeInterval(Self.stopTimeout)
-        while ProcessRunner.isRunning(recording.pid), Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
-        if ProcessRunner.isRunning(recording.pid) {
+        if !ProcessRunner.waitForExit(recording.pid, timeout: Self.stopTimeout) {
             kill(recording.pid, SIGTERM)
             throw MobileControlError.message("the recorder \(recording.pid) did not finish; sent it SIGTERM")
         }
@@ -88,7 +76,7 @@ public struct ScreenRecorder: Sendable {
         return text.contains(startedLine)
     }
 
-    private func recordFile(_ device: String) -> URL { directory.appending(path: "\(device).json") }
+    private var records: ProcessRecordStore<Recording> { ProcessRecordStore(directory: directory, kind: "recording") }
 }
 
 /// Cuts a part of a video without re-encoding it.

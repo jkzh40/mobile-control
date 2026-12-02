@@ -113,9 +113,7 @@ public struct SessionLauncher: Sendable {
             }
         }
         _ = try? record.client.send(.stop, timeout: 10)
-        let deadline = Date().addingTimeInterval(Self.stopTimeout)
-        while ProcessRunner.isRunning(record.pid), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
-        if ProcessRunner.isRunning(record.pid) {
+        if !ProcessRunner.waitForExit(record.pid, timeout: Self.stopTimeout) {
             kill(record.pid, SIGTERM)
             throw MobileControlError.message("xcodebuild \(record.pid) did not end; sent it SIGTERM")
         }

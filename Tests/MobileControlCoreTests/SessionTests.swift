@@ -32,6 +32,32 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(targets[1]["EnvironmentVariables"])
     }
 
+    /// Fails if a record an older version wrote blocks its device after its
+    /// xcodebuild ended, or if one unreadable record of a running process
+    /// hides the other sessions from all().
+    func testAnUnreadableSessionRecordGoesOnceItsProcessEnds() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ended = Process()
+        ended.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try ended.run()
+        ended.waitUntilExit()
+        let running = ProcessInfo.processInfo.processIdentifier
+        for (device, pid) in [("ENDED", ended.processIdentifier), ("RUNNING", running)] {
+            try Data(#"{"pid": \#(pid), "installedApps": []}"#.utf8).write(
+                to: directory.appending(path: "\(device).json"))
+        }
+        let store = SessionStore(directory: directory)
+
+        XCTAssertNil(try store.session(for: "ENDED"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appending(path: "ENDED.json").path))
+        XCTAssertThrowsError(try store.session(for: "RUNNING")) {
+            XCTAssertTrue($0.localizedDescription.contains("it goes once process \(running) ends"), "\($0)")
+        }
+        XCTAssertEqual(try store.all().count, 0)
+    }
+
     /// Through a real socket: the steps go in order, the files land under names
     /// in step order, and the run ends at the first failed step.
     func testStepsRunInOrderAndStopAtTheFirstFailure() throws {

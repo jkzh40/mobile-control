@@ -49,9 +49,7 @@ enum DeviceLog {
         _ session: SessionRecord, recorder: Int32, apps: [String]
     ) throws -> (files: [URL], notInstalled: [String]) {
         kill(recorder, SIGINT)
-        let deadline = Date().addingTimeInterval(stopTimeout)
-        while ProcessRunner.isRunning(recorder), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
-        if ProcessRunner.isRunning(recorder) {
+        if !ProcessRunner.waitForExit(recorder, timeout: stopTimeout) {
             kill(-recorder, SIGTERM)
             throw MobileControlError.message("xctrace did not save the device log in \(Int(stopTimeout)) s")
         }

@@ -3,7 +3,7 @@ import MobileControlKit
 
 /// A running session: the xcodebuild process that hosts the runner, how to
 /// reach the runner, and the session's directory of files.
-public struct SessionRecord: Codable, Sendable {
+public struct SessionRecord: ProcessRecord, Sendable {
     public let device: DiscoveredDevice
     public let host: String
     public let port: UInt16
@@ -43,45 +43,24 @@ public struct SessionStore: Sendable {
     /// The device's session, when its xcodebuild still runs. A record whose
     /// process has ended is removed, with the log streams it left.
     public func session(for device: String) throws -> SessionRecord? {
-        let file = recordFile(device)
-        guard let data = FileManager.default.contents(atPath: file.path) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let record: SessionRecord
-        do {
-            record = try decoder.decode(SessionRecord.self, from: data)
-        } catch {
-            throw MobileControlError.message(
-                "cannot read the session record \(file.path): \(error). Remove it after its xcodebuild has ended.")
-        }
-        guard ProcessRunner.isRunning(record.pid) else {
-            AppLog.stopStreams(of: record)
-            try? FileManager.default.removeItem(at: file)
-            return nil
-        }
-        return record
+        try records.load(device, onStale: AppLog.stopStreams)
     }
 
-    public func all() throws -> [SessionRecord] {
-        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" }
-            .compactMap { try session(for: $0.deletingPathExtension().lastPathComponent) }
-    }
+    /// The sessions whose xcodebuild still runs. An unreadable record is
+    /// noted and left out.
+    public func all() throws -> [SessionRecord] { try records.all(onStale: AppLog.stopStreams) }
 
-    func save(_ record: SessionRecord) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder.prettyPrinted.encode(record).write(
-            to: recordFile(record.device.identifier), options: .atomic)
-    }
+    func save(_ record: SessionRecord) throws { try records.save(record, for: record.device.identifier) }
 
-    func remove(_ device: String) { try? FileManager.default.removeItem(at: recordFile(device)) }
+    func remove(_ device: String) { records.remove(device) }
+
+    private var records: ProcessRecordStore<SessionRecord> {
+        ProcessRecordStore(directory: directory, kind: "session")
+    }
 
     func newSessionDirectory(_ device: String) -> URL {
         directory.appending(path: "\(Timestamp.directoryName(Date()))-\(device)")
     }
-
-    private func recordFile(_ device: String) -> URL { directory.appending(path: "\(device).json") }
 }
 
 enum Timestamp {
