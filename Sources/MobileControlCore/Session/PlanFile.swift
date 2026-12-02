@@ -97,6 +97,12 @@ public struct PlanRun: Sendable {
         }
     }
 
+    /// Whether step types text that holds a secret's value.
+    func typesSecret(_ step: Step) -> Bool {
+        guard case .type(_, let text) = step.command else { return false }
+        return redacting(text) != text
+    }
+
     func redacting(_ result: StepResult) throws -> StepResult {
         guard !secretValues.isEmpty else { return result }
         func redact(_ value: Any) -> Any {

@@ -9,6 +9,8 @@
 - (instancetype)initForTouchAtPoint:(CGPoint)point offset:(double)offset;
 - (void)moveToPoint:(CGPoint)point atOffset:(double)offset;
 - (void)liftUpAtOffset:(double)offset;
+- (instancetype)initForTextInput;
+- (void)typeText:(NSString *)text atOffset:(double)offset typingSpeed:(NSUInteger)speed shouldRedact:(BOOL)redact;
 @end
 
 @protocol MCSynthesizedEventRecord <NSObject>
@@ -126,6 +128,27 @@ static BOOL MCFail(NSError **error, NSString *message) {
         [path liftUpAtOffset:samples.lastObject.offset];
         [record addPointerEventPath:path];
     }
+    return [record synthesizeWithError:error];
+}
+
++ (BOOL)synthesizeRedactedText:(NSString *)text
+          interfaceOrientation:(NSInteger)orientation
+                         error:(NSError **)error {
+    // XCUIElement's typeText types this many characters a second unless a
+    // user default says otherwise.
+    static const NSUInteger typingSpeed = 60;
+    Class pathClass = NSClassFromString(@"XCPointerEventPath");
+    Class recordClass = NSClassFromString(@"XCSynthesizedEventRecord");
+    if (![pathClass instancesRespondToSelector:@selector(initForTextInput)] ||
+        ![pathClass instancesRespondToSelector:@selector(typeText:atOffset:typingSpeed:shouldRedact:)] || !recordClass) {
+        return MCFail(error, @"this Xcode's XCPointerEventPath lacks initForTextInput or "
+                             @"typeText:atOffset:typingSpeed:shouldRedact:");
+    }
+    id<MCSynthesizedEventRecord> record = [(id<MCSynthesizedEventRecord>)[recordClass alloc] initWithName:@"type"
+                                                                                   interfaceOrientation:orientation];
+    id<MCPointerEventPath> path = [(id<MCPointerEventPath>)[pathClass alloc] initForTextInput];
+    [path typeText:text atOffset:0 typingSpeed:typingSpeed shouldRedact:YES];
+    [record addPointerEventPath:path];
     return [record synthesizeWithError:error];
 }
 

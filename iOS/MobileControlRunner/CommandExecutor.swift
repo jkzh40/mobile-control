@@ -29,7 +29,7 @@ final class CommandExecutor {
         self.screen = screen
     }
 
-    func run(_ step: Step) -> StepResult {
+    func run(_ step: Step, redactsText: Bool = false) -> StepResult {
         let id = step.id ?? step.command.action
         let action = step.command.action
         let started = Date()
@@ -62,7 +62,7 @@ final class CommandExecutor {
                 _ = try snapshot()
                 baseline = lastEntries
             }
-            let output = try perform(step.command, elementTree: elementTree)
+            let output = try perform(step.command, elementTree: elementTree, redactsText: redactsText)
             ran = true
             let issues = issues.end()
             result = StepResult(
@@ -194,7 +194,7 @@ final class CommandExecutor {
     // MARK: - Commands
 
     /// elementTree is the snapshot an action on an element finds it in.
-    private func perform(_ command: Command, elementTree: ElementNode?) throws -> Output? {
+    private func perform(_ command: Command, elementTree: ElementNode?, redactsText: Bool) throws -> Output? {
         switch command {
         case .launch(let launch):
             let app = use(launch.bundleIdentifier)
@@ -249,14 +249,14 @@ final class CommandExecutor {
                 on: query, in: elementTree,
                 at: {
                     $0.tap()
-                    app.typeText(text)
+                    try type(text, into: app, redacted: redactsText)
                 },
                 on: {
                     $0.tap()
-                    $0.typeText(text)
+                    if redactsText { try typeRedacted(text, into: app) } else { $0.typeText(text) }
                 })
         case .type(nil, let text):
-            try current().typeText(text)
+            try type(text, into: try current(), redacted: redactsText)
             return nil
         case .key(let key):
             try current().typeText(key.text)
@@ -346,6 +346,22 @@ final class CommandExecutor {
     private func current() throws -> XCUIApplication {
         guard let app else { throw RunnerError("no app yet: start with launch, activate or target") }
         return app.app
+    }
+
+    private func type(_ text: String, into app: XCUIApplication, redacted: Bool) throws {
+        if redacted { try typeRedacted(text, into: app) } else { app.typeText(text) }
+    }
+
+    /// XCTest's typeText checks focus before it types. The redacted event
+    /// does not, and without focus it types nowhere and succeeds. The wait
+    /// covers a keyboard that is still coming up after the tap.
+    private func typeRedacted(_ text: String, into app: XCUIApplication) throws {
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
+        guard focused.firstMatch.waitForExistence(timeout: 2) else {
+            throw RunnerError("no element has keyboard focus to type into")
+        }
+        try MCEventSynthesis.synthesizeRedactedText(
+            text, interfaceOrientation: try MCEventSynthesis.interfaceOrientation(of: app).intValue)
     }
 
     private func synthesizer() throws -> TouchSynthesizer {
@@ -441,18 +457,18 @@ final class CommandExecutor {
     /// can miss an element the snapshot shows: on iOS 27 it types some
     /// SwiftUI buttons as other.
     private func acting(
-        on query: ElementQuery, in tree: ElementNode?, at coordinate: (XCUICoordinate) -> Void,
-        on element: (XCUIElement) -> Void
+        on query: ElementQuery, in tree: ElementNode?, at coordinate: (XCUICoordinate) throws -> Void,
+        on element: (XCUIElement) throws -> Void
     ) throws -> Output {
         if let tree, let node = query.selector.match(in: tree),
             let centre = try synthesizer().centre(of: node.frame, in: tree.frame)
         {
             if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
-            coordinate(centre)
+            try coordinate(centre)
             return .element(ElementSnapshot(node))
         }
         let found = try ElementFinder(app: current()).existing(located(query))
-        element(found)
+        try element(found)
         return .element(ElementFinder.snapshot(of: found))
     }
 }

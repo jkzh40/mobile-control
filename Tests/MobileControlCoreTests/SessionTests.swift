@@ -295,7 +295,7 @@ private final class FakeRunner: @unchecked Sendable {
                 let response: Response
                 if request.token != Self.token {
                     response = .rejected("wrong session token")
-                } else if case .step(let step) = request.body {
+                } else if case .step(let step, _) = request.body {
                     recorder.add(step)
                     response = .result(answer(step))
                 } else {

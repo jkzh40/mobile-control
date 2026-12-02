@@ -75,6 +75,16 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(redacted.output, .compactTree(#"e1 textField ="ada@example.com, ${PASSWORD}, ${PIN}""#))
     }
 
+    /// Fails if a type step whose filled text holds a secret's value among
+    /// other text goes to the runner unredacted, so XCTest logs the value,
+    /// or if text with no secret is redacted.
+    func testATypeStepIsRedactedWhenItsTextHoldsASecret() {
+        let planned = PlanRun(steps: [], variables: ["PIN": "42", "EMAIL": "ada@example.com"], secrets: ["PIN"])
+
+        XCTAssertTrue(planned.typesSecret(Step(.type(nil, text: "pin 42\n"))))
+        XCTAssertFalse(planned.typesSecret(Step(.type(nil, text: "ada@example.com"))))
+    }
+
     /// Fails if optional is ignored, which stops the plan at a sheet that
     /// shows only sometimes.
     func testAnOptionalStepThatFailsDoesNotStopThePlan() throws {

@@ -14,7 +14,9 @@ public enum RunnerEnvironment {
 public struct Request: Codable, Sendable, Equatable {
     public enum Body: Codable, Sendable, Equatable {
         case ping
-        case step(Step)
+        /// redactsText types a type step's text so that XCTest's log does not
+        /// record it.
+        case step(Step, redactsText: Bool = false)
         /// Streams captures on the connection: FrameEvent lines, each frame's
         /// followed by its JPEG bytes. It runs beside steps, until the request's
         /// count is sent or the connection closes.

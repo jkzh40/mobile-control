@@ -1,5 +1,5 @@
-// Private XCTest calls: touch paths played as one synthesized event, the idle
-// waits around each action turned off, the app's process identifier, the apps
+// Private XCTest calls: touch paths played as one synthesized event, text
+// typed as one redacted event, the idle waits around each action turned off, the app's process identifier, the apps
 // in front, and screen captures with an encoding and the interface
 // orientation. They use undocumented classes and selectors of
 // XCUIAutomation.framework (Xcode 26 and 27), found by name at run time.
@@ -28,6 +28,13 @@ NS_ASSUME_NONNULL_BEGIN
                         name:(NSString *)name
         interfaceOrientation:(NSInteger)orientation
                        error:(NSError **)error;
+// Types text into the focused element as one event marked for redaction, as
+// XCUIElement's typeText does for a secure field. Unlike typeText, it logs no
+// activity, so the text shows neither in the test's output nor in its result
+// bundle. It does not check focus. Returns when the event ends.
++ (BOOL)synthesizeRedactedText:(NSString *)text
+          interfaceOrientation:(NSInteger)orientation
+                         error:(NSError **)error;
 // The app's interface orientation as UIInterfaceOrientation's raw value,
 // which the event needs and which screen points turn with.
 + (nullable NSNumber *)interfaceOrientationOfApplication:(XCUIApplication *)application error:(NSError **)error;

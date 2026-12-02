@@ -56,7 +56,7 @@ public struct StepRunner: Sendable {
             if step.command.runsOnHost {
                 return screen(step, session: session, name: names[index], planned: planned)
             }
-            return try runner(step)
+            return try runner(step, redactsText: planned.typesSecret(step))
         }
         func finish(_ index: Int, _ written: Step, _ result: StepResult) throws -> StepResult {
             var result = result
@@ -98,8 +98,9 @@ public struct StepRunner: Sendable {
         return played
     }
 
-    private func runner(_ step: Step) throws -> StepResult {
-        let response = try session.client.send(.step(step), timeout: Self.timeout(for: step.command))
+    private func runner(_ step: Step, redactsText: Bool = false) throws -> StepResult {
+        let response = try session.client.send(
+            .step(step, redactsText: redactsText), timeout: Self.timeout(for: step.command))
         guard case .result(let result) = response else {
             throw MobileControlError.message("the runner answered \(response) to a step")
         }

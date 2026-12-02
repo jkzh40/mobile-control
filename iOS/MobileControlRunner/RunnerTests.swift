@@ -49,7 +49,8 @@ final class RunnerTests: XCTestCase {
             lastRequest = Date()
             switch incoming.body {
             case .ping: incoming.reply(.pong(info))
-            case .step(let step): incoming.reply(.result(executor.run(step)))
+            case .step(let step, let redactsText):
+                incoming.reply(.result(executor.run(step, redactsText: redactsText)))
             case .frames: incoming.reply(.rejected("the server streams frames itself"))
             case .stop:
                 incoming.reply(.stopping)
