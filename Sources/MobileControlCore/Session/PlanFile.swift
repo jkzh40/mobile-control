@@ -97,6 +97,14 @@ public struct PlanRun: Sendable {
         }
     }
 
+    /// Throws when a secret has a value: a recording of the frames shows the
+    /// screen as it is, and a tree read per frame cannot keep up with them.
+    public func checkRecordable() throws {
+        guard let secret = secretValues.first?.name else { return }
+        throw MobileControlError.message(
+            "a recording cannot hide the value of the secret \(secret): record the run without the secret")
+    }
+
     func typesSecret(_ step: Step) -> Bool {
         guard case .type(_, let text) = step.command else { return false }
         return redacting(text) != text

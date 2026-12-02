@@ -334,7 +334,8 @@ for the interface orientation, at once.
 - `record start` runs a worker process that records until `record stop`. A
   device without a session gets one, which goes on after the recording.
 - `--video` on a command records the run into `recording.mp4` in its
-  artifacts directory.
+  artifacts directory. A run with a `--secret` takes no `--video`: see
+  [Variables](#variables).
 - `clip` cuts seconds of a recording into a new file, without re-encoding.
   The journal notes when each recording started.
 
@@ -720,9 +721,12 @@ PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=per
   When the tree cannot be read, such as for an app not in front, the step
   fails and writes no image. A `describe` file shows the value as
   `${NAME}`. Text no element holds, such as text drawn in a game, still
-  shows. So do `--video` recordings: leave them out of a run that types a
-  secret into a field that is not secure. `watch`, `record` and `frames`
-  take no secrets.
+  shows. `watch`, `record` and `frames` take no secrets.
+- A run with a secret takes no `--video`, and fails before any step plays
+  with an error that names the secret. A recording keeps every frame, up
+  to 60 a second, and a tree read per frame cannot keep up, so no mask
+  covers each frame. This holds when the value goes only into a secure
+  field too.
 - A `type` step whose text holds a secret's value types it as one event
   that XCTest does not log, so the session's `xcodebuild.log` and
   `Session.xcresult` do not record it. It needs the keyboard focus within

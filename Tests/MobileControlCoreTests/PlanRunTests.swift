@@ -85,6 +85,12 @@ final class PlanRunTests: XCTestCase {
         XCTAssertFalse(planned.typesSecret(Step(.type(nil, text: "ada@example.com"))))
     }
 
+    /// Fails if a run with a secret can be recorded, which keeps the value
+    /// in the video.
+    func testARunWithASecretCannotBeRecorded() {
+        XCTAssertThrowsError(try PlanRun(steps: [], variables: ["PIN": "42"], secrets: ["PIN"]).checkRecordable())
+    }
+
     /// Fails if optional is ignored, which stops the plan at a sheet that
     /// shows only sometimes.
     func testAnOptionalStepThatFailsDoesNotStopThePlan() throws {

@@ -93,6 +93,7 @@ struct ExecutionOptions: ParsableArguments {
     /// its files in a directory of --output named by its position and name.
     func execute(_ runs: [PlanRun], names: [String]) throws -> [Report] {
         guard runs.count > 1 else { return try runs.map(execute) }
+        if video { for run in runs { try run.checkRecordable() } }
         let automation = try destination.automation()
         return try automation.withSession(options: session.options()) { _ in
             try zip(runs, names).enumerated().map { index, run in

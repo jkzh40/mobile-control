@@ -49,10 +49,12 @@ public struct Automation: Sendable {
     }
 
     /// Plays steps and reports them. artifacts defaults to a new directory in
-    /// the session's. video records the run from the session's frames.
+    /// the session's. video records the run from the session's frames, and
+    /// throws before any step plays when the run has a secret.
     public func run(_ planned: PlanRun, options: SessionOptions, video: FrameRequest? = nil, artifacts: URL? = nil)
         throws -> Report
     {
+        if video != nil { try planned.checkRecordable() }
         let running = try session()
         if running == nil, video == nil, !planned.steps.contains(where: \.command.needsSession) {
             let directory = artifacts ?? Self.newArtifactsDirectory()
