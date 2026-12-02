@@ -69,7 +69,6 @@ struct ProcessRecordStore<Record: ProcessRecord>: Sendable {
     private func file(_ device: String) -> URL { directory.appending(path: "\(device).json") }
 }
 
-/// A record of a running process that this version cannot decode.
 struct UnreadableRecord: LocalizedError {
     let file: URL
     let kind: String

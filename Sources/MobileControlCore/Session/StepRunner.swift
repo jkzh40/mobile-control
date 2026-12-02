@@ -336,7 +336,6 @@ extension Command {
     }
 }
 
-/// A file that could show a secret's value, which the step does not write.
 struct SecretsShow: LocalizedError {
     let reason: String
     var errorDescription: String? { "the step's file could show a secret, so it is not written: \(reason)" }

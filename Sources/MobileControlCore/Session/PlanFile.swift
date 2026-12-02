@@ -85,7 +85,6 @@ public struct PlanRun: Sendable {
         return try PlanVariables.fill(step, from: variables)
     }
 
-    /// The secrets' values that are not empty, which no result or file shows.
     var secretValues: [(name: String, value: String)] {
         secrets.sorted().compactMap { name in variables?[name].flatMap { $0.isEmpty ? nil : (name, $0) } }
     }
@@ -98,7 +97,6 @@ public struct PlanRun: Sendable {
         }
     }
 
-    /// result with each secret's value in its strings replaced by ${NAME}.
     func redacting(_ result: StepResult) throws -> StepResult {
         guard !secretValues.isEmpty else { return result }
         func redact(_ value: Any) -> Any {

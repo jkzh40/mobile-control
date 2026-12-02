@@ -135,8 +135,8 @@ struct MaskedTemplate {
         sumTT = vDSP.sum(vDSP.multiply(masked, template.values))
     }
 
-    /// The correlation with image, whose values squared are squared, with the
-    /// template's top left at origin. 0 where the image has no detail.
+    /// The correlation with image, the template's top left at origin.
+    /// squared holds image's values squared. 0 where image has no detail.
     func correlation(with image: Plane, squared: Plane, at origin: (x: Int, y: Int)) -> Float {
         var sumI: Float = 0
         var sumII: Float = 0

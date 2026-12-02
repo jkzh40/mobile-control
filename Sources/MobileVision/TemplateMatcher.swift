@@ -225,7 +225,6 @@ public struct TemplateMatcher: Sendable {
         return Array(found.sorted { $0.score > $1.score }.prefix(8))
     }
 
-    /// The reference drawn at one scale, in luminance and in edges.
     struct ScaledReference {
         let gray: MaskedTemplate
         let edges: MaskedTemplate

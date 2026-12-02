@@ -46,8 +46,6 @@ public struct SessionStore: Sendable {
         try records.load(device, onStale: AppLog.stopStreams)
     }
 
-    /// The sessions whose xcodebuild still runs. An unreadable record is
-    /// noted and left out.
     public func all() throws -> [SessionRecord] { try records.all(onStale: AppLog.stopStreams) }
 
     func save(_ record: SessionRecord) throws { try records.save(record, for: record.device.identifier) }
