@@ -981,8 +981,14 @@ step with an error naming what is missing.
 - Snapshots of the app's elements: `XCUIDevice`'s `accessibilityInterface`
   and its `requestSnapshotForElement:attributes:parameters:error:` with
   `XCElementSnapshot`'s `axAttributesForElementSnapshotKeyPaths:isMacOS:`,
-  which ask only for the attributes the tree reads. An Xcode without them
-  takes XCTest's snapshot instead, 30 to 80 % slower.
+  which ask only for the attributes the tree reads. The frames go into the
+  app's interface orientation through `XCElementSnapshot`'s
+  `hostingAndOrientationTransformedRect:error:` and
+  `userOrientationTransformedEventSynthesisRect:error:`, probed once per
+  `windowContextID` and `displayID`, with the app's `currentProcess` as the
+  `dataSource` and the app as the `application`. An Xcode without them takes
+  XCTest's snapshot instead, 30 to 80 % slower, in which SpringBoard's frames
+  stay in the portrait layout in landscape.
 - `idleWaits` and `waitsForIdle`: `XCUIApplicationProcess`'s two
   `waitForQuiescenceIncludingAnimationsIdle:` methods, replaced with ones
   that return at once.

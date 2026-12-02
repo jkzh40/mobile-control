@@ -117,6 +117,129 @@ static BOOL MCFail(NSError **error, NSString *message) {
     return identifiers;
 }
 
+// Two rects that differ only in x. Their transforms give a quarter-turn
+// rotation, its scale and its offset.
+static const CGRect MCProbes[2] = {{{100, 100}, {10, 20}}, {{200, 100}, {10, 20}}};
+
+static BOOL MCCanPlaceFrames(XCUIApplication *application) {
+    Class snapshotClass = NSClassFromString(@"XCElementSnapshot");
+    for (NSString *name in @[
+             @"setDataSource:", @"setApplication:", @"setFrame:", @"windowContextID", @"displayID",
+             @"interfaceOrientation",
+             @"hostingAndOrientationTransformedRect:error:", @"userOrientationTransformedEventSynthesisRect:error:"
+         ]) {
+        if (![snapshotClass instancesRespondToSelector:NSSelectorFromString(name)]) return NO;
+    }
+    return [application respondsToSelector:NSSelectorFromString(@"currentProcess")];
+}
+
+// rect through XCTest's two frame steps: from node's window context to the
+// screen, then to the app's interface orientation. NO when the first step
+// fails, for one when the window closed after the snapshot. XCTest then
+// keeps the frame the snapshot gave.
+static BOOL MCTransformRect(id node, CGRect rect, CGRect *transformed) {
+    SEL rectSelector = NSSelectorFromString(@"rect");
+    id screen = ((id(*)(id, SEL, CGRect, NSError **))objc_msgSend)(
+        node, NSSelectorFromString(@"hostingAndOrientationTransformedRect:error:"), rect, NULL);
+    if (!screen) return NO;
+    CGRect onScreen = ((CGRect(*)(id, SEL))objc_msgSend)(screen, rectSelector);
+    id oriented = ((id(*)(id, SEL, CGRect, NSError **))objc_msgSend)(
+        node, NSSelectorFromString(@"userOrientationTransformedEventSynthesisRect:error:"), onScreen, NULL);
+    *transformed = oriented ? ((CGRect(*)(id, SEL))objc_msgSend)(oriented, rectSelector) : onScreen;
+    return YES;
+}
+
+// CGRectApplyAffineTransform leaves an empty rect's size unturned.
+static CGRect MCApply(CGRect rect, CGAffineTransform transform) {
+    CGPoint a = CGPointApplyAffineTransform(rect.origin, transform);
+    CGPoint b = CGPointApplyAffineTransform(CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect)), transform);
+    return CGRectMake(MIN(a.x, b.x), MIN(a.y, b.y), fabs(b.x - a.x), fabs(b.y - a.y));
+}
+
+static BOOL MCNear(CGRect a, CGRect b) {
+    return fabs(a.origin.x - b.origin.x) < 0.01 && fabs(a.origin.y - b.origin.y) < 0.01 &&
+           fabs(a.size.width - b.size.width) < 0.01 && fabs(a.size.height - b.size.height) < 0.01;
+}
+
+// The transform XCTest applies to the frames of node's window context. It
+// probes the context with an AX request per probe.
+static BOOL MCContextTransform(id node, id process, CGAffineTransform *transform, NSError **error) {
+    SEL dataSourceSelector = NSSelectorFromString(@"setDataSource:");
+    ((void (*)(id, SEL, id))objc_msgSend)(node, dataSourceSelector, process);
+    // A probe that stays put means the identity: a window context does not
+    // turn half a turn about the probe's centre.
+    CGRect first = MCProbes[0], second = MCProbes[1];
+    BOOL turned = MCTransformRect(node, MCProbes[0], &first) && !MCNear(first, MCProbes[0]) &&
+                  MCTransformRect(node, MCProbes[1], &second);
+    ((void (*)(id, SEL, id))objc_msgSend)(node, dataSourceSelector, nil);
+    if (!turned) {
+        *transform = CGAffineTransformIdentity;
+        return YES;
+    }
+    CGFloat dx = MCProbes[1].origin.x - MCProbes[0].origin.x;
+    CGFloat a = (CGRectGetMidX(second) - CGRectGetMidX(first)) / dx;
+    CGFloat b = (CGRectGetMidY(second) - CGRectGetMidY(first)) / dx;
+    CGAffineTransform m = CGAffineTransformMake(a, b, -b, a, 0, 0);
+    CGPoint centre = CGPointApplyAffineTransform(CGPointMake(CGRectGetMidX(MCProbes[0]), CGRectGetMidY(MCProbes[0])), m);
+    m.tx = CGRectGetMidX(first) - centre.x;
+    m.ty = CGRectGetMidY(first) - centre.y;
+    if (fabs(a * b) > 0.0001 || !MCNear(MCApply(MCProbes[0], m), first)) {
+        unsigned long long context =
+            ((unsigned long long (*)(id, SEL))objc_msgSend)(node, NSSelectorFromString(@"windowContextID"));
+        return MCFail(error, [NSString stringWithFormat:@"XCTest's frame transform of window context %llu is not "
+                                                        @"a quarter-turn rotation: %@ became %@",
+                                                        context, NSStringFromCGRect(MCProbes[0]),
+                                                        NSStringFromCGRect(first)]);
+    }
+    *transform = m;
+    return YES;
+}
+
+// Puts each frame of the snapshot in the app's interface orientation, as
+// XCTest's queries report it. The snapshot gives each frame in its window
+// context's layout. XCTest's queries transform each frame on its first read,
+// with an AX request per element. This transforms one window context at a
+// time instead. Without it, SpringBoard's frames in landscape stay in the
+// panel's portrait layout.
+static BOOL MCPlaceFrames(id root, XCUIApplication *application, NSError **error) {
+    NSMutableArray *nodes = [NSMutableArray arrayWithObject:root];
+    for (NSUInteger i = 0; i < nodes.count; ++i) [nodes addObjectsFromArray:[nodes[i] children]];
+    // Read before the probes set a data source, which makes a read transform the frame.
+    NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:nodes.count];
+    for (id node in nodes) [frames addObject:[NSValue valueWithCGRect:[node frame]]];
+    // The second frame step reads the root's interface orientation, which
+    // the root loads from the app through a data source, once.
+    id process = ((id(*)(id, SEL))objc_msgSend)(application, NSSelectorFromString(@"currentProcess"));
+    SEL dataSourceSelector = NSSelectorFromString(@"setDataSource:");
+    ((void (*)(id, SEL, id))objc_msgSend)(root, NSSelectorFromString(@"setApplication:"), application);
+    ((void (*)(id, SEL, id))objc_msgSend)(root, dataSourceSelector, process);
+    ((long long (*)(id, SEL))objc_msgSend)(root, NSSelectorFromString(@"interfaceOrientation"));
+    ((void (*)(id, SEL, id))objc_msgSend)(root, dataSourceSelector, nil);
+    SEL contextSelector = NSSelectorFromString(@"windowContextID");
+    SEL displaySelector = NSSelectorFromString(@"displayID");
+    SEL frameSelector = NSSelectorFromString(@"setFrame:");
+    NSMutableDictionary<NSArray *, NSValue *> *transforms = [NSMutableDictionary dictionary];
+    for (NSUInteger i = 0; i < nodes.count; ++i) {
+        id node = nodes[i];
+        unsigned long long context = ((unsigned long long (*)(id, SEL))objc_msgSend)(node, contextSelector);
+        unsigned long long display = ((unsigned long long (*)(id, SEL))objc_msgSend)(node, displaySelector);
+        // XCTest rejects a zero window or display and keeps the frame.
+        if (context == 0 || display == 0 || CGRectIsNull(frames[i].CGRectValue)) continue;
+        NSArray *key = @[ @(context), @(display) ];
+        NSValue *known = transforms[key];
+        CGAffineTransform transform;
+        if (known) {
+            transform = known.CGAffineTransformValue;
+        } else {
+            if (!MCContextTransform(node, process, &transform, error)) return NO;
+            transforms[key] = [NSValue valueWithCGAffineTransform:transform];
+        }
+        if (CGAffineTransformIsIdentity(transform)) continue;
+        ((void (*)(id, SEL, CGRect))objc_msgSend)(node, frameSelector, MCApply(frames[i].CGRectValue, transform));
+    }
+    return YES;
+}
+
 + (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application error:(NSError **)error {
     static NSArray<NSString *> *attributes;
     static dispatch_once_t once;
@@ -136,7 +259,7 @@ static BOOL MCFail(NSError **error, NSString *message) {
     SEL parametersSelector = NSSelectorFromString(@"defaultParameters");
     SEL requestSelector = NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:");
     if (!attributes || ![XCUIDevice.sharedDevice respondsToSelector:interfaceSelector] ||
-        ![application respondsToSelector:elementSelector]) {
+        ![application respondsToSelector:elementSelector] || !MCCanPlaceFrames(application)) {
         return nil;
     }
     id interface = ((id(*)(id, SEL))objc_msgSend)(XCUIDevice.sharedDevice, interfaceSelector);
@@ -156,7 +279,7 @@ static BOOL MCFail(NSError **error, NSString *message) {
         MCFail(error, @"this Xcode's snapshot request returned no XCUIElementSnapshot");
         return nil;
     }
-    return root;
+    return MCPlaceFrames(root, application, error) ? root : nil;
 }
 
 + (BOOL)synthesizeTouchPaths:(NSArray<NSArray<MCTouchSample *> *> *)paths

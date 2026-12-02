@@ -51,8 +51,11 @@ NS_ASSUME_NONNULL_BEGIN
 // A snapshot of the app's elements with only the attributes the tree reads:
 // type, identifier, label, title, value, placeholder, enabled, selected and
 // frame. XCUIApplication's snapshot asks for every attribute and takes 30 to
-// 80 % longer. Nil, with no error, when this Xcode lacks the request: the
-// caller then takes XCTest's snapshot.
+// 80 % longer. Its frames are in the app's interface orientation, as XCTest's
+// queries report them: XCTest's frame transform runs once per window
+// context, not once per element. Nil, with no error, when this Xcode lacks
+// the request or the transform: the caller then takes XCTest's snapshot,
+// whose SpringBoard frames stay in the portrait layout in landscape.
 + (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application
                                                  error:(NSError **)error __attribute__((swift_error(nonnull_error)));
 // The pids of the apps the accessibility system reports in front. XCTest's
