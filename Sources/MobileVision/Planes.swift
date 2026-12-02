@@ -114,6 +114,49 @@ struct Pixels {
     }
 }
 
+/// An image plane with its squares, and the running sums of both, so that
+/// the sum over a box costs four reads.
+struct SummedPlane {
+    let plane: Plane
+    let squared: Plane
+    /// Row by row in width + 1 columns: the sum of the values above and left
+    /// of each place. Double, since a box's sum is the difference of sums of
+    /// most of the window, which Float would round.
+    private let sums: [Double]
+    private let squaredSums: [Double]
+
+    init(_ plane: Plane) {
+        self.plane = plane
+        squared = plane.squared
+        let stride = plane.width + 1
+        var sums = [Double](repeating: 0, count: stride * (plane.height + 1))
+        var squaredSums = sums
+        for y in 0..<plane.height {
+            var row: Double = 0
+            var squaredRow: Double = 0
+            for x in 0..<plane.width {
+                let value = Double(plane.values[y * plane.width + x])
+                row += value
+                squaredRow += value * value
+                sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row
+                squaredSums[(y + 1) * stride + x + 1] = squaredSums[y * stride + x + 1] + squaredRow
+            }
+        }
+        self.sums = sums
+        self.squaredSums = squaredSums
+    }
+
+    /// The sums of the values and of their squares in the box.
+    func boxSums(x: Int, y: Int, width: Int, height: Int) -> (values: Double, squares: Double) {
+        let stride = plane.width + 1
+        func box(_ sums: [Double]) -> Double {
+            sums[(y + height) * stride + x + width] - sums[y * stride + x + width] - sums[(y + height) * stride + x]
+                + sums[y * stride + x]
+        }
+        return (box(sums), box(squaredSums))
+    }
+}
+
 /// A template over its mask, with the template's sums, for the normalized
 /// cross-correlation with an image at many places.
 struct MaskedTemplate {
@@ -124,6 +167,9 @@ struct MaskedTemplate {
     private let n: Float
     private let sumT: Float
     private let sumTT: Float
+    /// Whether every pixel counts, so that the image's sums under the
+    /// template are box sums.
+    private let isOpaque: Bool
 
     init(_ template: Plane, mask: Plane) {
         width = template.width
@@ -133,38 +179,62 @@ struct MaskedTemplate {
         n = mask.sum
         sumT = vDSP.sum(masked)
         sumTT = vDSP.sum(vDSP.multiply(masked, template.values))
+        isOpaque = mask.values.allSatisfy { $0 == 1 }
     }
 
-    /// The correlation with image, the template's top left at origin.
-    /// squared holds image's values squared. 0 where image has no detail.
-    func correlation(with image: Plane, squared: Plane, at origin: (x: Int, y: Int)) -> Float {
-        var sumI: Float = 0
-        var sumII: Float = 0
-        var sumIT: Float = 0
-        let length = vDSP_Length(width)
-        mask.withUnsafeBufferPointer { mask in
-            masked.withUnsafeBufferPointer { masked in
-                image.values.withUnsafeBufferPointer { values in
-                    squared.values.withUnsafeBufferPointer { squares in
-                        var dot: Float = 0
-                        for y in 0..<height {
-                            let imageRow = (origin.y + y) * image.width + origin.x
-                            let templateRow = y * width
-                            vDSP_dotpr(
-                                mask.baseAddress! + templateRow, 1, values.baseAddress! + imageRow, 1, &dot, length)
-                            sumI += dot
-                            vDSP_dotpr(
-                                mask.baseAddress! + templateRow, 1, squares.baseAddress! + imageRow, 1, &dot, length)
-                            sumII += dot
-                            vDSP_dotpr(
-                                masked.baseAddress! + templateRow, 1, values.baseAddress! + imageRow, 1, &dot, length)
-                            sumIT += dot
+    /// The correlation with image at each place of the template's top left
+    /// in columns × rows from the image's top left, row by row. 0 where
+    /// image has no detail.
+    func correlations(with image: SummedPlane, columns: Int, rows: Int) -> [Float] {
+        let sumIT = sums(of: masked, over: image.plane, columns: columns, rows: rows)
+        let sumI: [Float]
+        let sumII: [Float]
+        if isOpaque {
+            var values = [Float](repeating: 0, count: columns * rows)
+            var squares = values
+            for y in 0..<rows {
+                for x in 0..<columns {
+                    let box = image.boxSums(x: x, y: y, width: width, height: height)
+                    values[y * columns + x] = Float(box.values)
+                    squares[y * columns + x] = Float(box.squares)
+                }
+            }
+            sumI = values
+            sumII = squares
+        } else {
+            sumI = sums(of: mask, over: image.plane, columns: columns, rows: rows)
+            sumII = sums(of: mask, over: image.squared, columns: columns, rows: rows)
+        }
+        return (0..<(columns * rows)).map {
+            MobileVision.correlation(n: n, sumI: sumI[$0], sumII: sumII[$0], sumT: sumT, sumTT: sumTT, sumIT: sumIT[$0])
+        }
+    }
+
+    /// The sum of weights times image under the template at each place. Each
+    /// template row correlates with an image row at every column in one
+    /// vDSP_conv call, rather than one dot product a place.
+    private func sums(of weights: [Float], over image: Plane, columns: Int, rows: Int) -> [Float] {
+        var result = [Float](repeating: 0, count: columns * rows)
+        var row = [Float](repeating: 0, count: columns)
+        weights.withUnsafeBufferPointer { weights in
+            image.values.withUnsafeBufferPointer { values in
+                result.withUnsafeMutableBufferPointer { result in
+                    row.withUnsafeMutableBufferPointer { row in
+                        for y in 0..<rows {
+                            let sums = result.baseAddress! + y * columns
+                            for templateY in 0..<height {
+                                vDSP_conv(
+                                    values.baseAddress! + (y + templateY) * image.width, 1,
+                                    weights.baseAddress! + templateY * width, 1, row.baseAddress!, 1,
+                                    vDSP_Length(columns), vDSP_Length(width))
+                                vDSP_vadd(sums, 1, row.baseAddress!, 1, sums, 1, vDSP_Length(columns))
+                            }
                         }
                     }
                 }
             }
         }
-        return MobileVision.correlation(n: n, sumI: sumI, sumII: sumII, sumT: sumT, sumTT: sumTT, sumIT: sumIT)
+        return result
     }
 }
 

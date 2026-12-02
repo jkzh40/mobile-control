@@ -255,15 +255,18 @@ public struct TemplateMatcher: Sendable {
             let region = screen.cropping(
                 to: CGRect(x: left, y: top, width: windowWidth, height: windowHeight))
         else { return nil }
-        let window = Pixels(region, width: windowWidth, height: windowHeight).luminance
-        let windowSquared = window.squared
-        let windowEdges = window.edges
-        let edgesSquared = windowEdges.squared
+        let luminance = Pixels(region, width: windowWidth, height: windowHeight).luminance
+        let window = SummedPlane(luminance)
+        let windowEdges = SummedPlane(luminance.edges)
+        let columns = right - left + 1
+        let rows = bottom - top + 1
+        let grays = template.gray.correlations(with: window, columns: columns, rows: rows)
+        let edges = template.edges.correlations(with: windowEdges, columns: columns, rows: rows)
         var best: (x: Int, y: Int, gray: Float, edge: Float, score: Float)?
-        for y in 0...(bottom - top) {
-            for x in 0...(right - left) {
-                let gray = template.gray.correlation(with: window, squared: windowSquared, at: (x, y))
-                let edge = template.edges.correlation(with: windowEdges, squared: edgesSquared, at: (x, y))
+        for y in 0..<rows {
+            for x in 0..<columns {
+                let gray = grays[y * columns + x]
+                let edge = edges[y * columns + x]
                 let score = (abs(gray) + edge) / 2
                 if score > best?.score ?? -1 { best = (x, y, gray, edge, score) }
             }

@@ -23,11 +23,10 @@ public enum RegionComparator {
         try referencePixels.checkDetail(mask: mask)
         let screenGray = screenPixels.luminance
         let referenceGray = referencePixels.luminance
-        let gray = MaskedTemplate(referenceGray, mask: mask).correlation(
-            with: screenGray, squared: screenGray.squared, at: (0, 0))
-        let screenEdges = screenGray.edges
-        let edge = MaskedTemplate(referenceGray.edges, mask: mask).correlation(
-            with: screenEdges, squared: screenEdges.squared, at: (0, 0))
+        let gray = MaskedTemplate(referenceGray, mask: mask).correlations(
+            with: SummedPlane(screenGray), columns: 1, rows: 1)[0]
+        let edge = MaskedTemplate(referenceGray.edges, mask: mask).correlations(
+            with: SummedPlane(screenGray.edges), columns: 1, rows: 1)[0]
         var difference: Float = 0
         for index in mask.values.indices where mask.values[index] > 0 {
             difference +=
