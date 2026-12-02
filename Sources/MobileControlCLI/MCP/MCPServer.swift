@@ -32,7 +32,7 @@ struct MCPServer {
                 result: .object([
                     "protocolVersion": .string(version),
                     "capabilities": .object(["tools": .object([:])]),
-                    "instructions": .string(MCPTools.instructions),
+                    "instructions": .string(MCPToolCatalog.instructions),
                     "serverInfo": .object([
                         "name": .string("mobile-control"), "version": .string(MobileControl.configuration.version),
                     ]),
@@ -40,7 +40,7 @@ struct MCPServer {
         case "ping":
             send(result: .object([:]), id: id)
         case "tools/list":
-            send(result: .object(["tools": .array(MCPTools.definitions)]), id: id)
+            send(result: .object(["tools": .array(MCPToolCatalog.definitions)]), id: id)
         case "tools/call":
             guard let name = params["name"]?.string else {
                 return send(error: -32602, "tools/call needs a name", id: id)

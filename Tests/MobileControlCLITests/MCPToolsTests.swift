@@ -32,7 +32,7 @@ final class MCPToolsTests: XCTestCase {
     /// Fails when a field is added to a tool's schema or to the type its call
     /// decodes, but not to both.
     func testEachToolsSchemaListsTheKeysItsCallDecodes() throws {
-        for definition in MCPTools.definitions {
+        for definition in MCPToolCatalog.definitions {
             let name = try XCTUnwrap(definition["name"]?.string)
             guard case .object(let properties)? = definition["inputSchema"]?["properties"] else {
                 return XCTFail("\(name) has no properties")
@@ -43,7 +43,7 @@ final class MCPToolsTests: XCTestCase {
 
     /// Fails when an action is added without telling the model about it.
     func testTheRunStepsDescriptionNamesEveryAction() throws {
-        let runSteps = try XCTUnwrap(MCPTools.definitions.first { $0["name"]?.string == "run_steps" })
+        let runSteps = try XCTUnwrap(MCPToolCatalog.definitions.first { $0["name"]?.string == "run_steps" })
         let description = try XCTUnwrap(runSteps["description"]?.string)
         let words = Set(description.split { !$0.isLetter }.map(String.init))
         XCTAssertEqual(Command.actions.subtracting(words), [])
