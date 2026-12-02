@@ -9,6 +9,7 @@
 #import <Foundation/Foundation.h>
 
 @class XCUIApplication;
+@protocol XCUIElementSnapshot;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -47,6 +48,13 @@ NS_ASSUME_NONNULL_BEGIN
 // XCUIApplication.state keeps reporting an app that exited as running until
 // a query touches the app; the pid lets the runner ask the system instead.
 + (nullable NSNumber *)processIdentifierOfApplication:(XCUIApplication *)application error:(NSError **)error;
+// A snapshot of the app's elements with only the attributes the tree reads:
+// type, identifier, label, title, value, placeholder, enabled, selected and
+// frame. XCUIApplication's snapshot asks for every attribute and takes 30 to
+// 80 % longer. Nil, with no error, when this Xcode lacks the request: the
+// caller then takes XCTest's snapshot.
++ (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application
+                                                 error:(NSError **)error __attribute__((swift_error(nonnull_error)));
 // The pids of the apps the accessibility system reports in front. XCTest's
 // state of an app it activated earlier keeps reporting it in front after
 // another app comes forward, until a query touches it.

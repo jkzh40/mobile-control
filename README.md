@@ -204,7 +204,7 @@ attribute.
   text and icons keep their refs while rows above scroll away. A ref never
   names another element later in the session.
 - `tap`, `doubleTap`, `press` and `type` take a snapshot, about 0.05 s on a
-  simulator and 0.3 s on a device, find the element there by its ref or
+  simulator and 0.1 to 0.2 s on a device, find the element there by its ref or
   selector, and act at the centre of its frame. That skips XCUITest's element
   query, which takes about a second, and on iOS 27 misses some SwiftUI
   buttons that the snapshot types as buttons. When the snapshot does not show
@@ -721,7 +721,7 @@ PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=per
   step's context, the screenshot of `see`, `find` and `compare`, and each
   scene of `waitScreen` cover the elements whose identifier, label, title,
   value or placeholder holds the value: the step reads the tree after the
-  capture, about 0.3 s on a device, and fills their frames black. It reads
+  capture, 0.1 to 0.2 s on a device, and fills their frames black. It reads
   the covered image, so `find` and `waitScreen` do not find the value.
   When the tree cannot be read, such as for an app not in front, the step
   fails and writes no image. A `describe` file shows the value as
@@ -963,7 +963,7 @@ The output is shaped for a model:
 
 ## Private XCTest APIs
 
-Nine things use undocumented parts of XCTest's frameworks, found by
+Ten things use undocumented parts of XCTest's frameworks, found by
 name at run time in `EventSynthesis.m`. An Xcode that changes them fails the
 step with an error naming what is missing.
 
@@ -978,6 +978,11 @@ step with an error naming what is missing.
 - `type` with a secret: XCTest's debug log, which the result bundle keeps,
   turned off for the rest of the session with `XCSetDebugLogger` and
   `XCTASSetDebugLogger`.
+- Snapshots of the app's elements: `XCUIDevice`'s `accessibilityInterface`
+  and its `requestSnapshotForElement:attributes:parameters:error:` with
+  `XCElementSnapshot`'s `axAttributesForElementSnapshotKeyPaths:isMacOS:`,
+  which ask only for the attributes the tree reads. An Xcode without them
+  takes XCTest's snapshot instead, 30 to 80 % slower.
 - `idleWaits` and `waitsForIdle`: `XCUIApplicationProcess`'s two
   `waitForQuiescenceIncludingAnimationsIdle:` methods, replaced with ones
   that return at once.

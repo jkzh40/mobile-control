@@ -159,7 +159,9 @@ final class CommandExecutor {
     /// A snapshot of the app with the session's refs. A full one becomes the
     /// baseline of later changes.
     private func snapshot(maxDepth: Int? = nil) throws -> ElementNode {
-        let tree = refs.assign(ElementFinder.node(of: try current().snapshot(), depth: 0, maxDepth: maxDepth))
+        let app = try current()
+        let snapshot = try MCEventSynthesis.snapshot(of: app) ?? app.snapshot()
+        let tree = refs.assign(ElementFinder.node(of: snapshot, depth: 0, maxDepth: maxDepth))
         if maxDepth == nil {
             lastTree = tree
             lastEntries = CompactTree.entries(tree).entries

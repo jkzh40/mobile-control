@@ -117,6 +117,48 @@ static BOOL MCFail(NSError **error, NSString *message) {
     return identifiers;
 }
 
++ (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application error:(NSError **)error {
+    static NSArray<NSString *> *attributes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        SEL selector = NSSelectorFromString(@"axAttributesForElementSnapshotKeyPaths:isMacOS:");
+        Class snapshotClass = NSClassFromString(@"XCElementSnapshot");
+        if (![snapshotClass respondsToSelector:selector]) return;
+        NSArray *paths = @[
+            @"elementType", @"identifier", @"label", @"title", @"value", @"placeholderValue", @"enabled", @"selected",
+            @"frame"
+        ];
+        id found = ((id(*)(id, SEL, id, BOOL))objc_msgSend)(snapshotClass, selector, paths, NO);
+        if ([found isKindOfClass:NSSet.class]) attributes = [found allObjects];
+    });
+    SEL interfaceSelector = NSSelectorFromString(@"accessibilityInterface");
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    SEL parametersSelector = NSSelectorFromString(@"defaultParameters");
+    SEL requestSelector = NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:");
+    if (!attributes || ![XCUIDevice.sharedDevice respondsToSelector:interfaceSelector] ||
+        ![application respondsToSelector:elementSelector]) {
+        return nil;
+    }
+    id interface = ((id(*)(id, SEL))objc_msgSend)(XCUIDevice.sharedDevice, interfaceSelector);
+    if (![interface respondsToSelector:parametersSelector] || ![interface respondsToSelector:requestSelector]) return nil;
+    id element = ((id(*)(id, SEL))objc_msgSend)(application, elementSelector);
+    if (!element) {
+        MCFail(error, @"the app has no accessibility element: it is not running");
+        return nil;
+    }
+    NSDictionary *parameters = ((id(*)(id, SEL))objc_msgSend)(interface, parametersSelector);
+    id result = ((id(*)(id, SEL, id, id, id, NSError **))objc_msgSend)(interface, requestSelector, element, attributes,
+                                                                       parameters, error);
+    if (!result) return nil;
+    SEL rootSelector = NSSelectorFromString(@"rootElementSnapshot");
+    id root = [result respondsToSelector:rootSelector] ? ((id(*)(id, SEL))objc_msgSend)(result, rootSelector) : nil;
+    if (![root conformsToProtocol:@protocol(XCUIElementSnapshot)]) {
+        MCFail(error, @"this Xcode's snapshot request returned no XCUIElementSnapshot");
+        return nil;
+    }
+    return root;
+}
+
 + (BOOL)synthesizeTouchPaths:(NSArray<NSArray<MCTouchSample *> *> *)paths
                         name:(NSString *)name
         interfaceOrientation:(NSInteger)orientation
