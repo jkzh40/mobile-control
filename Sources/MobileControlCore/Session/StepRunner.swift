@@ -132,16 +132,16 @@ public struct StepRunner: Sendable {
         }
     }
 
-    /// artifact with the secrets' values hidden: a screenshot with the
-    /// elements that hold them filled, from a tree read now, or a text with
-    /// them replaced by ${NAME}. Throws SecretsShow when the tree cannot be
-    /// read, so that no file shows a value.
+    /// artifact with the secrets' values hidden: a screenshot or a scene
+    /// with the elements that hold them filled, from a tree read now, or a
+    /// text with them replaced by ${NAME}. Throws SecretsShow when the tree
+    /// cannot be read, so that no file shows a value.
     private func hidingSecrets(_ artifact: Artifact, of planned: PlanRun) throws -> Artifact {
         let secrets = planned.secretValues
         guard !secrets.isEmpty, let data = artifact.data else { return artifact }
         var hidden = artifact
         switch artifact.fileExtension {
-        case "png":
+        case "png", "jpg":
             let tree: ElementNode
             do {
                 let read = try runner(Step(.tree(maxDepth: nil)))
@@ -154,7 +154,9 @@ public struct StepRunner: Sendable {
             }
             let frames = SecretMask.frames(in: tree, holding: secrets.map(\.value))
             if !frames.isEmpty {
-                hidden.data = try SecretMask.png(data, covering: frames, scale: artifact.scale ?? 1)
+                hidden.data = try SecretMask.image(
+                    data, covering: frames, scale: artifact.scale ?? 1,
+                    as: artifact.fileExtension == "png" ? .png : .jpeg)
             }
         case "txt":
             hidden.data = Data(planned.redacting(String(decoding: data, as: UTF8.self)).utf8)
@@ -202,7 +204,7 @@ public struct StepRunner: Sendable {
                 last = result
                 if inner.command != .screenshot { action = result }
                 return result
-            }, reportsChanges: step.reportsChanges)
+            }, hidingSecrets: { try hidingSecrets($0, of: planned) }, reportsChanges: step.reportsChanges)
         var result = Self.timed(step) { try steps.run(step.command) }
         result.appState = last?.appState
         result.appExited = last?.appExited

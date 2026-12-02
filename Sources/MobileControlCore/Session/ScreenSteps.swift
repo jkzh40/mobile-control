@@ -13,6 +13,9 @@ struct ScreenSteps {
     let file: (_ suffix: String) -> URL
     /// Plays a step in the runner: a screenshot, or the action at a match.
     let runner: (Step) throws -> StepResult
+    /// An image with the run's secrets hidden. It runs on the thread that
+    /// takes a scene.
+    let hidingSecrets: @Sendable (Artifact) throws -> Artifact
     var reportsChanges: Bool?
 
     /// The step's output, and the reason it failed when it did.
@@ -39,10 +42,14 @@ struct ScreenSteps {
                 ? String(format: "the region scores %.2f, below %.2f", comparison.score, check.minimumScore) : nil
             return (.compared(comparison, overlay: try draw(check.overlay, image, [box])), failure)
         case .waitScreen(let wait):
+            let hidingSecrets = hidingSecrets
             let scene = try ScreenWatcher.wait(
                 for: try ScreenExpectation(wait), session: session, request: try FrameRequest(),
                 thresholds: ChangeGate.Thresholds(settle: wait.quiet, longest: wait.longest),
-                analyzer: MobileVisionAnalyzer(wait.reading), directory: file("-scenes"), timeout: wait.timeout)
+                analyzer: MobileVisionAnalyzer(wait.reading), directory: file("-scenes"), timeout: wait.timeout,
+                hiding: { jpeg, scale in
+                    try hidingSecrets(Artifact(fileExtension: "jpg", data: jpeg, scale: scale)).data ?? jpeg
+                })
             return (.scene(scene), nil)
         case .tap(let query), .doubleTap(let query), .press(let query, _):
             guard let target = query.selector.screen else { break }

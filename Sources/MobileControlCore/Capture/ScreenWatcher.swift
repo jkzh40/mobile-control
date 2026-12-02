@@ -16,6 +16,7 @@ public final class ScreenWatcher: @unchecked Sendable {
 
     private let directory: URL
     private let analyzer: MobileVisionAnalyzer?
+    private let hiding: Hiding?
     private let onScene: @Sendable (ScreenScene) throws -> Void
     private let condition = NSCondition()
     private var pending: FrameStream.Frame?
@@ -28,15 +29,22 @@ public final class ScreenWatcher: @unchecked Sendable {
     private var superseded = 0
     private let started = ProcessInfo.processInfo.systemUptime
 
-    /// Starts watching. onScene runs on the watcher's thread; the watcher
-    /// takes no frame while it runs. An error it throws ends the watch.
+    /// Covers what a scene must not show, given the scene's upright JPEG and
+    /// its pixels per point, before the scene is written and analyzed.
+    public typealias Hiding = @Sendable (_ jpeg: Data, _ scale: Double) throws -> Data
+
+    /// Starts watching. onScene and hiding run on the watcher's thread; the
+    /// watcher takes no frame while they run. An error either throws ends the
+    /// watch.
     public init(
         session: SessionRecord, request: FrameRequest, thresholds: ChangeGate.Thresholds = .init(),
-        analyzer: MobileVisionAnalyzer?, directory: URL, onScene: @escaping @Sendable (ScreenScene) throws -> Void
+        analyzer: MobileVisionAnalyzer?, directory: URL, hiding: Hiding? = nil,
+        onScene: @escaping @Sendable (ScreenScene) throws -> Void
     ) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.directory = directory
         self.analyzer = analyzer
+        self.hiding = hiding
         self.onScene = onScene
         gate = ChangeGate(thresholds: thresholds)
         stream = try FrameStream(session: session, request: request) { [weak self] frame in
@@ -116,7 +124,9 @@ public final class ScreenWatcher: @unchecked Sendable {
 
     private func scene(_ frame: FrameStream.Frame, _ decision: ChangeGate.Decision) throws -> ScreenScene {
         let file = directory.appending(path: String(format: "scene-%06d.jpg", frame.header.sequence))
-        try OrientationTag.jpeg(frame.jpeg, orientation: frame.header.orientation.exifOrientation).write(to: file)
+        var jpeg = try OrientationTag.jpeg(frame.jpeg, orientation: frame.header.orientation.exifOrientation)
+        if let hiding { jpeg = try hiding(jpeg, frame.header.scale) }
+        try jpeg.write(to: file)
         let started = ProcessInfo.processInfo.systemUptime
         let analysis = try analyzer?.analyze(imageAt: file)
         return ScreenScene(
@@ -230,13 +240,13 @@ extension ScreenWatcher {
     static func wait(
         for expectation: ScreenExpectation, session: SessionRecord, request: FrameRequest,
         thresholds: ChangeGate.Thresholds = .init(), analyzer: MobileVisionAnalyzer, directory: URL,
-        timeout: TimeInterval
+        timeout: TimeInterval, hiding: Hiding? = nil
     ) throws -> ScreenScene {
         let found = Locked<ScreenScene?>(nil)
         let done = DispatchSemaphore(value: 0)
         let watcher = try ScreenWatcher(
             session: session, request: request, thresholds: thresholds,
-            analyzer: expectation.needsAnalysis ? analyzer : nil, directory: directory
+            analyzer: expectation.needsAnalysis ? analyzer : nil, directory: directory, hiding: hiding
         ) { scene in
             guard found.get() == nil, expectation.isMet(by: scene) else { return }
             found.set(scene)

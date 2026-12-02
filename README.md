@@ -712,16 +712,17 @@ PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=per
   variable's value with `${NAME}` in every string of each result, in the
   report and the journal.
 - With a secret, each screenshot a step writes, the screenshot of a failed
-  step's context and the screenshot of `see`, `find` and `compare` cover
-  the elements whose identifier, label, title, value or placeholder holds
-  the value: the step reads the tree after the capture, about 0.3 s on a
-  device, and fills their frames black. It reads the covered screenshot,
-  so `find` does not find the value. When the tree cannot be read, such as
-  for an app not in front, the step fails and writes no screenshot. A
-  `describe` file shows the value as `${NAME}`. Text no element holds, such
-  as text drawn in a game, still shows. So do the scenes of `waitScreen`
-  and `watch`, recordings and frames: leave them out of a run that types a
-  secret into a field that is not secure.
+  step's context, the screenshot of `see`, `find` and `compare`, and each
+  scene of `waitScreen` cover the elements whose identifier, label, title,
+  value or placeholder holds the value: the step reads the tree after the
+  capture, about 0.3 s on a device, and fills their frames black. It reads
+  the covered image, so `find` and `waitScreen` do not find the value.
+  When the tree cannot be read, such as for an app not in front, the step
+  fails and writes no image. A `describe` file shows the value as
+  `${NAME}`. Text no element holds, such as text drawn in a game, still
+  shows. So do `--video` recordings: leave them out of a run that types a
+  secret into a field that is not secure. `watch`, `record` and `frames`
+  take no secrets.
 - A `type` step whose text holds a secret's value types it as one event
   that XCTest does not log, so the session's `xcodebuild.log` and
   `Session.xcresult` do not record it. It needs the keyboard focus within

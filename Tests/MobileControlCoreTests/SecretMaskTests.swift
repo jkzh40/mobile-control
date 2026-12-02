@@ -24,7 +24,7 @@ final class SecretMaskTests: XCTestCase {
             children: [field, other])
 
         let frames = SecretMask.frames(in: tree, holding: ["x42y"])
-        let masked = try ScreenImage.upright(try SecretMask.png(tagged, covering: frames, scale: 2))
+        let masked = try ScreenImage.upright(try SecretMask.image(tagged, covering: frames, scale: 2, as: .png))
 
         XCTAssertEqual(frames, [field.frame])
         XCTAssertEqual([masked.width, masked.height], [40, 60])

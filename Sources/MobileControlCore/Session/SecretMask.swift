@@ -18,9 +18,9 @@ enum SecretMask {
     }
 
     /// The screenshot, decoded upright, with frames in points filled black,
-    /// as an upright PNG. scale is the screenshot's pixels per point.
-    static func png(_ png: Data, covering frames: [Frame], scale: Double) throws -> Data {
-        let image = try ScreenImage.upright(png)
+    /// encoded upright as type. scale is the screenshot's pixels per point.
+    static func image(_ data: Data, covering frames: [Frame], scale: Double, as type: UTType) throws -> Data {
+        let image = try ScreenImage.upright(data)
         let width = image.width
         let height = image.height
         guard
@@ -44,7 +44,7 @@ enum SecretMask {
             throw MobileControlError.message("cannot draw the screenshot to hide the secrets")
         }
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+        guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil)
         else { throw MobileControlError.message("cannot encode the screenshot with the secrets hidden") }
         CGImageDestinationAddImage(destination, masked, nil)
         guard CGImageDestinationFinalize(destination) else {
