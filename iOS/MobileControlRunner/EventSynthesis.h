@@ -1,8 +1,9 @@
 // Private XCTest calls: touch paths played as one synthesized event, text
-// typed as one redacted event, the idle waits around each action turned off,
-// the app's process identifier, the apps in front, and screen captures with
-// an encoding and the interface orientation. They use undocumented classes and selectors of
-// XCUIAutomation.framework (Xcode 26 and 27), found by name at run time.
+// typed as one redacted event, XCTest's debug log turned off, the idle waits
+// around each action turned off, the app's process identifier, the apps in
+// front, and screen captures with an encoding and the interface orientation.
+// They use undocumented classes, selectors and functions of XCTest's
+// frameworks (Xcode 26 and 27), found by name at run time.
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -35,6 +36,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)synthesizeRedactedText:(NSString *)text
           interfaceOrientation:(NSInteger)orientation
                          error:(NSError **)error;
+// Drops XCTest's debug log for the rest of the process. The result bundle
+// keeps that log, and it shows the value of each element XCTest reads, a
+// typed secret included.
++ (BOOL)silenceDebugLogWithError:(NSError **)error;
 // The app's interface orientation as UIInterfaceOrientation's raw value,
 // which the event needs and which screen points turn with.
 + (nullable NSNumber *)interfaceOrientationOfApplication:(XCUIApplication *)application error:(NSError **)error;

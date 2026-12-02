@@ -356,6 +356,7 @@ final class CommandExecutor {
     /// does not, and without focus it types nowhere and succeeds. The wait
     /// covers a keyboard that is still coming up after the tap.
     private func typeRedacted(_ text: String, into app: XCUIApplication) throws {
+        try MCEventSynthesis.silenceDebugLog()
         let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
         guard focused.firstMatch.waitForExistence(timeout: 2) else {
             throw RunnerError("no element has keyboard focus to type into")

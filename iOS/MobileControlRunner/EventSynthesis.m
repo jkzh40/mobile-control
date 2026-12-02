@@ -1,6 +1,7 @@
 #import "EventSynthesis.h"
 
 #import <XCTest/XCTest.h>
+#import <dlfcn.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -44,6 +45,15 @@ static BOOL MCFail(NSError **error, NSString *message) {
     if (error) *error = [NSError errorWithDomain:MCErrorDomain code:1 userInfo:@{NSLocalizedDescriptionKey : message}];
     return NO;
 }
+
+@interface MCDroppedDebugLog : NSObject
+- (void)logDebugMessage:(NSString *)message;
+@end
+
+@implementation MCDroppedDebugLog
+- (void)logDebugMessage:(__unused NSString *)message {
+}
+@end
 
 @implementation MCTouchSample
 
@@ -150,6 +160,22 @@ static BOOL MCFail(NSError **error, NSString *message) {
     [path typeText:text atOffset:0 typingSpeed:typingSpeed shouldRedact:YES];
     [record addPointerEventPath:path];
     return [record synthesizeWithError:error];
+}
+
++ (BOOL)silenceDebugLogWithError:(NSError **)error {
+    // XCTestCore logs through XCSetDebugLogger's logger. XCUIAutomation's
+    // element reads log through XCTAutomationSupport's, which is separate.
+    static MCDroppedDebugLog *dropped;
+    typedef void (*SetLogger)(id);
+    SetLogger setCore = (SetLogger)dlsym(RTLD_DEFAULT, "XCSetDebugLogger");
+    SetLogger setAutomation = (SetLogger)dlsym(RTLD_DEFAULT, "XCTASSetDebugLogger");
+    if (!setCore || !setAutomation) {
+        return MCFail(error, @"this Xcode's XCTest lacks XCSetDebugLogger or XCTASSetDebugLogger");
+    }
+    if (!dropped) dropped = [MCDroppedDebugLog new];
+    setCore(dropped);
+    setAutomation(dropped);
+    return YES;
 }
 
 + (BOOL)setIdleWaitsEnabled:(BOOL)enabled error:(NSError **)error {

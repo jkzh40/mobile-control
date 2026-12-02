@@ -728,9 +728,11 @@ PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=per
   covers each frame. This holds when the value goes only into a secure
   field too.
 - A `type` step whose text holds a secret's value types it as one event
-  that XCTest does not log, so the session's `xcodebuild.log` and
-  `Session.xcresult` do not record it. It needs the keyboard focus within
-  2 s, and fails without it.
+  that XCTest does not log. From that step to the end of the session, the
+  runner turns off XCTest's debug log, which shows the value of each
+  element XCTest reads. So the session's `xcodebuild.log` and
+  `Session.xcresult` do not record the value. The step needs the keyboard
+  focus within 2 s, and fails without it.
 
 ### Plans that run plans
 
@@ -946,7 +948,7 @@ The output is shaped for a model:
 
 ## Private XCTest APIs
 
-Seven things use undocumented parts of XCUIAutomation.framework, found by
+Eight things use undocumented parts of XCTest's frameworks, found by
 name at run time in `EventSynthesis.m`. An Xcode that changes them fails the
 step with an error naming what is missing.
 
@@ -954,6 +956,9 @@ step with an error naming what is missing.
 - `type` with a secret: `XCPointerEventPath`'s `initForTextInput` and
   `typeText:atOffset:typingSpeed:shouldRedact:`, in an
   `XCSynthesizedEventRecord`.
+- `type` with a secret: XCTest's debug log, which the result bundle keeps,
+  turned off for the rest of the session with `XCSetDebugLogger` and
+  `XCTASSetDebugLogger`.
 - `idleWaits` and `waitsForIdle`: `XCUIApplicationProcess`'s two
   `waitForQuiescenceIncludingAnimationsIdle:` methods, replaced with ones
   that return at once.
