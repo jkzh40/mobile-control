@@ -183,7 +183,7 @@ enum MCPToolCatalog {
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
                 "maxDepth": integer("The deepest level to include."),
-                "interactiveOnly": boolean("Only elements that take input: buttons, fields, switches, cells."),
+                "interactive": boolean("Only elements that take input: buttons, fields, switches, cells."),
                 "root": string("The ref of the element whose subtree to return."),
                 "maxElements": integer("The most elements to return."),
                 "format": .object([

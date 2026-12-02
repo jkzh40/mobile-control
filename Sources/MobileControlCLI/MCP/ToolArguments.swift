@@ -113,19 +113,19 @@ struct TreeArguments: ToolArguments {
     var device: String?
     var bundleIdentifier: String
     var maxDepth: Int?
-    var interactiveOnly: Bool?
+    var interactive: Bool?
     var root: String?
     var maxElements: Int?
     var format: TreeFormat?
 
     var filter: TreeFilter {
         var filter = TreeFilter(root: root, maxElements: maxElements)
-        if let interactiveOnly { filter.interactiveOnly = interactiveOnly }
+        if let interactive { filter.interactiveOnly = interactive }
         return filter
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, bundleIdentifier, maxDepth, interactiveOnly, root, maxElements, format
+        case device, bundleIdentifier, maxDepth, interactive, root, maxElements, format
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
