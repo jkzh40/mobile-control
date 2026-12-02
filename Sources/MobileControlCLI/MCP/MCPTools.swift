@@ -84,23 +84,10 @@ final class MCPTools {
                 return .text("no tool \(name)", isError: true)
             }
         } catch let error as DecodingError {
-            return .text(Self.describe(error), isError: true)
+            return .text(error.explanation, isError: true)
         } catch {
             return .text(error.localizedDescription, isError: true)
         }
-    }
-
-    /// What is wrong with a tool's arguments, which Foundation's own
-    /// description of a DecodingError leaves out.
-    private static func describe(_ error: DecodingError) -> String {
-        let context: DecodingError.Context
-        switch error {
-        case .dataCorrupted(let c), .keyNotFound(_, let c), .typeMismatch(_, let c), .valueNotFound(_, let c):
-            context = c
-        @unknown default: return error.localizedDescription
-        }
-        let path = context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
-        return path.isEmpty ? context.debugDescription : "\(path): \(context.debugDescription)"
     }
 
     func shutdown() {

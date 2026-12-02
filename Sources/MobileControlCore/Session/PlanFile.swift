@@ -200,8 +200,10 @@ extension Plan {
     public static func decode(_ data: Data, source: String, referencesIn directory: URL) throws -> Plan {
         do {
             return try JSONDecoder().decode(Plan.self, from: data).resolvingReferences(relativeTo: directory)
+        } catch let error as DecodingError {
+            throw MobileControlError.message("cannot read the plan from \(source): \(error.explanation)")
         } catch {
-            throw MobileControlError.message("cannot read the plan from \(source): \(error)")
+            throw MobileControlError.message("cannot read the plan from \(source): \(error.localizedDescription)")
         }
     }
 

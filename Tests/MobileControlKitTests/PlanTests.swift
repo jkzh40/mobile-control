@@ -3,6 +3,16 @@ import MobileControlKit
 import XCTest
 
 final class PlanTests: XCTestCase {
+    /// An agent fixes a step from the error alone: it names the step and the
+    /// missing field, not Foundation's coding key types.
+    func testAMissingFieldNamesItsStepAndKey() {
+        let json =
+            #"{"version": 10, "bundleIdentifier": "a", "commands": [{"action": "pause", "seconds": 1}, {"action": "launch"}]}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8))) { error in
+            XCTAssertEqual((error as? DecodingError)?.explanation, "commands.1: missing bundleIdentifier")
+        }
+    }
+
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
