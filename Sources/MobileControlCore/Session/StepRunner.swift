@@ -307,11 +307,14 @@ public struct Report: Codable, Sendable {
 
     public var allResults: [StepResult] { results + (finally ?? []) }
 
-    /// The report for an agent: each tree and each reading of the screen as
-    /// compact text.
+    /// The report for an agent: without the prologue steps that succeeded,
+    /// each step's seconds to the millisecond, and each tree and each reading
+    /// of the screen as compact text.
     public func compacted(_ filter: TreeFilter = TreeFilter()) -> Report {
         func compact(_ results: inout [StepResult]) {
+            results.removeAll { $0.prologue == true && $0.status == .ok }
             for index in results.indices {
+                results[index].seconds = (results[index].seconds * 1000).rounded() / 1000
                 switch results[index].output {
                 case .tree(let tree)?: results[index].output = .compactTree(CompactTree.text(tree, filter: filter))
                 case .seen(let seen, let overlay)?:

@@ -38,6 +38,23 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(played, ["ok", "fails", "undo-fails", "undo"])
     }
 
+    /// An agent's report leaves out the prologue that set up the app, unless
+    /// it failed, since its error explains the run's.
+    func testTheReportForAnAgentLeavesOutThePrologueStepsThatSucceeded() throws {
+        let steps = Plan.steps([.screenshot], on: "com.example.app")
+        let planned = PlanRun(steps: steps)
+        let failedStart = try planned.play { _, step in
+            result(step, step.isPrologue && step.id != "idle-waits" ? .failed : .ok)
+        }
+        let played = try planned.play { _, step in result(step, .ok) }
+        func report(_ results: [StepResult]) -> Report {
+            Report(device: "d", artifacts: URL(fileURLWithPath: "/tmp"), results: results, videos: [])
+        }
+
+        XCTAssertEqual(report(played.results).compacted().results.map(\.action), ["screenshot"])
+        XCTAssertEqual(report(failedStart.results).compacted().results.map(\.action), ["activate"])
+    }
+
     /// Fails if a run stopped by a signal skips its finally steps, or plays
     /// on past the step boundary.
     func testASignalStopsTheRunAtTheNextStepAndPlaysTheFinallySteps() throws {

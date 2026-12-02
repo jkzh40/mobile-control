@@ -917,7 +917,10 @@ plan or the CLI.
 
 The output is shaped for a model:
 
-- Results are compact JSON.
+- Results are compact JSON. A report leaves out the prologue steps that
+  succeeded, the `activate` or `launch` and the `idle-waits` before the
+  steps, and gives each step's `seconds` to the millisecond. The journal
+  keeps them.
 - `tree` returns the compact text with refs, with `interactiveOnly`, `root`
   and `maxElements` filters. `format: "json"` returns every attribute.
 - `run_steps` reports each action's `changes` unless `reportsChanges` is

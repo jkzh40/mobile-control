@@ -48,7 +48,9 @@ public struct PlanRun: Sendable {
             }
             if !errors.isEmpty { result.attempts = errors }
             if result.status == .failed, step.optional, result.appExited != true { result.status = .skipped }
-            return try finish(index, step, result)
+            var finished = try finish(index, step, result)
+            if step.isPrologue { finished.prologue = true }
+            return finished
         }
         var results: [StepResult] = []
         var failure: (any Error)?

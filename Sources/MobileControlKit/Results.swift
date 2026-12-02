@@ -380,6 +380,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var logErrorsOmitted: Int?
     /// What the screen showed after a failed step, as its failureContext says.
     public var context: FailureDetails?
+    /// True on a step of the prologue that sets up the app for a run.
+    public var prologue: Bool?
 
     public init(
         id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,
