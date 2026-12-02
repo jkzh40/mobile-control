@@ -97,8 +97,8 @@ public struct PlanRun: Sendable {
         }
     }
 
-    /// Throws when a secret has a value: a recording of the frames shows the
-    /// screen as it is, and a tree read per frame cannot keep up with them.
+    /// A tree read per frame cannot keep up with the frames, so a recording
+    /// cannot mask a secret.
     public func checkRecordable() throws {
         guard let secret = secretValues.first?.name else { return }
         throw MobileControlError.message(
