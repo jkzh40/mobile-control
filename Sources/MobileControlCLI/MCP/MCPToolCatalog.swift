@@ -9,8 +9,7 @@ enum MCPToolCatalog {
     static let instructions = """
         Drives installed iPhone and iPad apps on devices and simulators through an XCUITest runner.
         1. Call tree to read the screen. Each line starts with a ref such as e12.
-        2. Act with run_steps, with {"ref": "e12"} as the selector. A ref skips XCUITest's element query, which \
-        takes about a second.
+        2. Act with run_steps, with {"ref": "e12"} as the selector. A ref names exactly the element the tree showed.
         3. Read each action's changes instead of calling tree again. Call tree when changes.settled is false or \
         lines were omitted.
         4. Check status, appExited, crash and logErrors in every result.
