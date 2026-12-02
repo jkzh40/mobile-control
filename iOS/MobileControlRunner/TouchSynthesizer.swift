@@ -2,13 +2,15 @@ import Foundation
 import MobileControlKit
 import XCTest
 
-/// Turns the app's coordinates into touches. XCUICoordinate drives taps and
-/// drags. Gestures go through MCEventSynthesis, which takes screen points.
+/// Turns the app's coordinates into touches. Taps and gestures go through
+/// MCEventSynthesis, which takes screen points and skips the interruption
+/// check and app lookups of XCUICoordinate's tap, about 0.5 s on a device.
+/// XCUICoordinate drives drags.
 @MainActor
 final class TouchSynthesizer {
     private let app: XCUIApplication
     private let screen: ScreenCapture
-    private var corners: (orientation: Int, origin: CGPoint, right: CGPoint, down: CGPoint)?
+    private var corners: (orientation: Int, appFrame: CGRect, origin: CGPoint, right: CGPoint, down: CGPoint)?
 
     init(app: XCUIApplication, screen: ScreenCapture) {
         self.app = app
@@ -16,18 +18,24 @@ final class TouchSynthesizer {
     }
 
     func coordinate(_ point: MobileControlKit.Point, space: CoordinateSpace) throws -> XCUICoordinate {
+        let offset = try normalized(point, space: space)
+        return app.coordinate(withNormalizedOffset: CGVector(dx: offset.x, dy: offset.y))
+    }
+
+    /// point as a fraction of the app's width and height, from its top-left.
+    func normalized(_ point: MobileControlKit.Point, space: CoordinateSpace) throws -> CGPoint {
         switch space {
         case .points:
             let frame = app.frame
             guard (0...frame.width).contains(point.x), (0...frame.height).contains(point.y) else {
                 throw RunnerError("point (\(point.x), \(point.y)) is outside the app's \(frame.width)x\(frame.height)")
             }
-            return app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
+            return CGPoint(x: point.x / frame.width, y: point.y / frame.height)
         case .normalized:
             guard (0...1).contains(point.x), (0...1).contains(point.y) else {
                 throw RunnerError("normalized coordinates run from 0 to 1")
             }
-            return app.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y))
+            return CGPoint(x: point.x, y: point.y)
         case .pixels:
             let size = try pixelSize()
             let width = Double(size.width)
@@ -35,17 +43,16 @@ final class TouchSynthesizer {
             guard (0...width).contains(point.x), (0...height).contains(point.y) else {
                 throw RunnerError("pixel (\(point.x), \(point.y)) is outside the \(width)x\(height) screenshot")
             }
-            return app.coordinate(withNormalizedOffset: CGVector(dx: point.x / width, dy: point.y / height))
+            return CGPoint(x: point.x / width, y: point.y / height)
         }
     }
 
-    /// The coordinate at the centre of frame, which is in the tree's screen
-    /// points. Nil when the centre is outside appFrame, also in screen points.
-    func centre(of frame: MobileControlKit.Frame, in appFrame: MobileControlKit.Frame) -> XCUICoordinate? {
+    /// The centre of frame as a fraction of appFrame, both in the tree's
+    /// screen points. Nil when the centre is outside appFrame.
+    func centre(of frame: MobileControlKit.Frame, in appFrame: MobileControlKit.Frame) -> CGPoint? {
         let centre = frame.center
         guard frame.width > 0, frame.height > 0, appFrame.contains(centre) else { return nil }
-        return app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: centre.x - appFrame.x, dy: centre.y - appFrame.y))
+        return CGPoint(x: (centre.x - appFrame.x) / appFrame.width, y: (centre.y - appFrame.y) / appFrame.height)
     }
 
     /// point in the app's points, as the tree's frames are.
@@ -79,14 +86,41 @@ final class TouchSynthesizer {
             withVelocity: drag.velocity.xcui, thenHoldForDuration: drag.holdSeconds)
     }
 
+    /// A finger's touch from press to lift.
+    static let tapSeconds = 0.05
+    /// The time between the taps of a double tap.
+    static let doubleTapGap = 0.1
+
+    /// Taps count times at point, a fraction of the app's width and height
+    /// from its top-left, each finger down for seconds, between XCTest's idle
+    /// waits. appFrame is the app's frame in screen points, as a snapshot or
+    /// XCUIApplication reads it.
+    func tap(at point: CGPoint, in appFrame: CGRect, count: Int = 1, seconds: TimeInterval = tapSeconds) throws {
+        let taps = (0..<count).map { index in
+            let start = Double(index) * (seconds + Self.doubleTapGap)
+            return [
+                TouchSample(x: point.x, y: point.y, t: start),
+                TouchSample(x: point.x, y: point.y, t: start + seconds),
+            ]
+        }
+        try MCEventSynthesis.waitForIdle(of: app, preEvent: true)
+        try synthesize(taps, space: .normalized, appFrame: appFrame, name: "tap")
+        try MCEventSynthesis.waitForIdle(of: app, preEvent: false)
+    }
+
     func play(_ gesture: Gesture) throws {
-        let frame = app.frame
+        try synthesize(gesture.touches, space: gesture.space, appFrame: app.frame, name: "gesture")
+    }
+
+    private func synthesize(_ touches: [[TouchSample]], space: CoordinateSpace, appFrame: CGRect, name: String)
+        throws
+    {
         let unit =
-            gesture.space == .normalized
-            ? CGSize(width: 1, height: 1) : CGSize(width: 1 / frame.width, height: 1 / frame.height)
+            space == .normalized
+            ? CGSize(width: 1, height: 1) : CGSize(width: 1 / appFrame.width, height: 1 / appFrame.height)
         let orientation = try MCEventSynthesis.interfaceOrientation(of: app).intValue
-        let (origin, right, down) = screenCorners(orientation)
-        let paths = gesture.touches.map { finger in
+        let (origin, right, down) = screenCorners(orientation, appFrame: appFrame)
+        let paths = touches.map { finger in
             Self.holdingStill(
                 finger.map { sample in
                     let nx = sample.x * unit.width
@@ -98,7 +132,7 @@ final class TouchSynthesizer {
                         offset: sample.t)
                 })
         }
-        try MCEventSynthesis.synthesizeTouchPaths(paths, name: "gesture", interfaceOrientation: orientation)
+        try MCEventSynthesis.synthesizeTouchPaths(paths, name: name, interfaceOrientation: orientation)
     }
 
     /// XCTest drops the time a finger rests without moving, so a finger that
@@ -128,14 +162,17 @@ final class TouchSynthesizer {
     /// corners. Synthesized events take screen points, which do not turn with
     /// the interface: in landscape the app's x runs along the screen's y. Each
     /// query takes a snapshot of the app, about 0.1 s on a device, so the
-    /// synthesizer asks again only when the interface orientation changes.
-    private func screenCorners(_ orientation: Int) -> (CGPoint, CGPoint, CGPoint) {
-        if let corners, corners.orientation == orientation { return (corners.origin, corners.right, corners.down) }
+    /// synthesizer asks again only when the interface orientation or the
+    /// app's frame changes, as a launch on an iPad can change it.
+    private func screenCorners(_ orientation: Int, appFrame: CGRect) -> (CGPoint, CGPoint, CGPoint) {
+        if let corners, corners.orientation == orientation, corners.appFrame == appFrame {
+            return (corners.origin, corners.right, corners.down)
+        }
         let screen = { (dx: CGFloat, dy: CGFloat) in
             self.app.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)).screenPoint
         }
         let found = (origin: screen(0, 0), right: screen(1, 0), down: screen(0, 1))
-        corners = (orientation, found.origin, found.right, found.down)
+        corners = (orientation, appFrame, found.origin, found.right, found.down)
         return found
     }
 }

@@ -51,6 +51,9 @@ NS_ASSUME_NONNULL_BEGIN
 // state of an app it activated earlier keeps reporting it in front after
 // another app comes forward, until a query touches it.
 + (nullable NSArray<NSNumber *> *)activeProcessIdentifiersWithError:(NSError **)error;
+// Waits as XCTest does before or after an action, until the app is idle,
+// animations included. Returns at once while idle waits are off.
++ (BOOL)waitForIdleOfApplication:(XCUIApplication *)application preEvent:(BOOL)preEvent error:(NSError **)error;
 // Turns XCUIApplicationProcess's quiescence waits off or back on, for every
 // later action in the process. XCTest otherwise waits before and after every
 // action until the app is idle, animations included.

@@ -236,19 +236,20 @@ final class CommandExecutor {
         case .assert(let query, let expectation):
             return try asserting(query, expectation)
         case .tap(let query):
-            return try acting(on: query, in: elementTree, at: { $0.tap() }, on: { $0.tap() })
+            return try acting(on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
         case .doubleTap(let query):
-            return try acting(on: query, in: elementTree, at: { $0.doubleTap() }, on: { $0.doubleTap() })
+            return try acting(
+                on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, count: 2) }, on: { $0.doubleTap() })
         case .press(let query, let seconds):
             return try acting(
-                on: query, in: elementTree, at: { $0.press(forDuration: seconds) },
+                on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, seconds: seconds) },
                 on: { $0.press(forDuration: seconds) })
         case .type(let query?, let text):
             let app = try current()
             return try acting(
                 on: query, in: elementTree,
                 at: {
-                    $0.tap()
+                    try $0.tap(at: $1, in: $2)
                     try type(text, into: app, redacted: redactsText)
                 },
                 on: {
@@ -269,7 +270,8 @@ final class CommandExecutor {
         case .scrollTo(let selector, let direction, let maxSwipes):
             return try scrolling(to: selector, direction: direction, maxSwipes: maxSwipes)
         case .tapAt(let point, let space):
-            try synthesizer().coordinate(point, space: space).tap()
+            let touches = try synthesizer()
+            try touches.tap(at: touches.normalized(point, space: space), in: try current().frame)
             return nil
         case .elementAt(let point, let space):
             let target = try synthesizer().appPoint(point, space: space)
@@ -330,12 +332,11 @@ final class CommandExecutor {
         }
     }
 
-    /// Makes bundleIdentifier the app later commands act on. Its screen
-    /// mapping is found again, since a launch can change it.
+    /// Makes bundleIdentifier the app later commands act on.
     @discardableResult
     private func use(_ bundleIdentifier: String) -> XCUIApplication {
-        touches = nil
         if let app, app.bundleIdentifier == bundleIdentifier { return app.app }
+        touches = nil
         let created = XCUIApplication(bundleIdentifier: bundleIdentifier)
         app = (bundleIdentifier, created)
         lastTree = nil
@@ -458,14 +459,15 @@ final class CommandExecutor {
     /// can miss an element the snapshot shows: on iOS 27 it types some
     /// SwiftUI buttons as other.
     private func acting(
-        on query: ElementQuery, in tree: ElementNode?, at coordinate: (XCUICoordinate) throws -> Void,
+        on query: ElementQuery, in tree: ElementNode?, at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void,
         on element: (XCUIElement) throws -> Void
     ) throws -> Output {
+        let touches = try synthesizer()
         if let tree, let node = query.selector.match(in: tree),
-            let centre = try synthesizer().centre(of: node.frame, in: tree.frame)
+            let centre = touches.centre(of: node.frame, in: tree.frame)
         {
             if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
-            try coordinate(centre)
+            try point(touches, centre, tree.frame.cgRect)
             return .element(ElementSnapshot(node))
         }
         let found = try ElementFinder(app: current()).existing(located(query))

@@ -20,6 +20,10 @@
 - (BOOL)synthesizeWithError:(NSError **)error;
 @end
 
+@protocol MCApplicationProcess <NSObject>
+- (void)waitForQuiescenceIncludingAnimationsIdle:(BOOL)animationsIdle isPreEvent:(BOOL)preEvent;
+@end
+
 @protocol MCImageEncoding <NSObject>
 - (instancetype)initWithUniformTypeIdentifier:(NSString *)uti compressionQuality:(double)quality;
 @end
@@ -175,6 +179,19 @@ static BOOL MCFail(NSError **error, NSString *message) {
     if (!dropped) dropped = [MCDroppedDebugLog new];
     setCore(dropped);
     setAutomation(dropped);
+    return YES;
+}
+
++ (BOOL)waitForIdleOfApplication:(XCUIApplication *)application preEvent:(BOOL)preEvent error:(NSError **)error {
+    SEL processSelector = NSSelectorFromString(@"currentProcess");
+    if (![application respondsToSelector:processSelector]) {
+        return MCFail(error, @"this Xcode's XCUIAutomation lacks -[XCUIApplication currentProcess]");
+    }
+    id process = ((id(*)(id, SEL))objc_msgSend)(application, processSelector);
+    if (![process respondsToSelector:@selector(waitForQuiescenceIncludingAnimationsIdle:isPreEvent:)]) {
+        return MCFail(error, @"this Xcode's XCUIApplicationProcess lacks waitForQuiescenceIncludingAnimationsIdle:isPreEvent:");
+    }
+    [(id<MCApplicationProcess>)process waitForQuiescenceIncludingAnimationsIdle:YES isPreEvent:preEvent];
     return YES;
 }
 

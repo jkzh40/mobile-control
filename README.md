@@ -212,6 +212,11 @@ attribute.
   for it: a ref by its type and identifier, or else its type and label.
   `exists` on a ref reads the snapshot. `wait`, `waitGone` and `swipe` find
   the element through the query.
+- A tap at the centre of a frame, `tapAt`, and the touches of `doubleTap`
+  and `press` play as one synthesized event between XCTest's idle waits.
+  That skips the interruption check and the app lookups of XCTest's own
+  tap, about 0.5 s a tap on a device. A system alert in front takes such a
+  tap: answer it with `alert`.
 - A selector built from a ref has the element's `index` among the elements it
   matches, in tree order, when the tree it came from holds more than one. A
   step on a ref reports that selector as `resolvedSelector`.
@@ -948,11 +953,15 @@ The output is shaped for a model:
 
 ## Private XCTest APIs
 
-Eight things use undocumented parts of XCTest's frameworks, found by
+Nine things use undocumented parts of XCTest's frameworks, found by
 name at run time in `EventSynthesis.m`. An Xcode that changes them fails the
 step with an error naming what is missing.
 
-- `gesture`: `XCPointerEventPath` and `XCSynthesizedEventRecord`.
+- `gesture`, and a tap at a point: `XCPointerEventPath` and
+  `XCSynthesizedEventRecord`.
+- A tap at a point waits for the app to idle as XCTest's own tap does:
+  `XCUIApplication`'s `currentProcess` and its
+  `waitForQuiescenceIncludingAnimationsIdle:isPreEvent:`.
 - `type` with a secret: `XCPointerEventPath`'s `initForTextInput` and
   `typeText:atOffset:typingSpeed:shouldRedact:`, in an
   `XCSynthesizedEventRecord`.

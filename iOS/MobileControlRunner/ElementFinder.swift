@@ -56,6 +56,7 @@ extension Frame {
     init(_ rect: CGRect) {
         self.init(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
     }
+    var cgRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 }
 
 extension XCUIElement.ElementType {
