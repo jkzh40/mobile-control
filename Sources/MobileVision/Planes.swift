@@ -146,7 +146,6 @@ struct SummedPlane {
         self.squaredSums = squaredSums
     }
 
-    /// The sums of the values and of their squares in the box.
     func boxSums(x: Int, y: Int, width: Int, height: Int) -> (values: Double, squares: Double) {
         let stride = plane.width + 1
         func box(_ sums: [Double]) -> Double {

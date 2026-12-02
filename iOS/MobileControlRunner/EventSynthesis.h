@@ -1,7 +1,7 @@
 // Private XCTest calls: touch paths played as one synthesized event, text
-// typed as one redacted event, the idle waits around each action turned off, the app's process identifier, the apps
-// in front, and screen captures with an encoding and the interface
-// orientation. They use undocumented classes and selectors of
+// typed as one redacted event, the idle waits around each action turned off,
+// the app's process identifier, the apps in front, and screen captures with
+// an encoding and the interface orientation. They use undocumented classes and selectors of
 // XCUIAutomation.framework (Xcode 26 and 27), found by name at run time.
 
 #import <CoreGraphics/CoreGraphics.h>

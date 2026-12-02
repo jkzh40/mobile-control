@@ -533,8 +533,7 @@ public enum PushPayload: Sendable, Equatable {
     case path(String)
 }
 
-/// What a biometric step does: enroll or unenroll the simulator, or answer
-/// the Face ID or Touch ID prompt in front with a match or a failed match.
+/// match and fail answer the Face ID or Touch ID prompt in front.
 public enum BiometricEvent: String, Codable, Sendable, CaseIterable {
     case enroll, unenroll, match, fail
 }
