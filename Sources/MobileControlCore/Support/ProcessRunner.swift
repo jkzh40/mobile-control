@@ -104,10 +104,17 @@ enum ProcessRunner {
     }
 
     /// Whether pid names a running process. A finished child of this process
-    /// is reaped here.
+    /// is reaped here. A finished child of another process, such as the MCP
+    /// server that started a session, stays a zombie until that process
+    /// reaps it, and counts as ended.
     static func isRunning(_ pid: pid_t) -> Bool {
         var status: Int32 = 0
         if waitpid(pid, &status, WNOHANG) == pid { return false }
-        return kill(pid, 0) == 0
+        guard kill(pid, 0) == 0 else { return false }
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return false }
+        return info.kp_proc.p_stat != SZOMB
     }
 }

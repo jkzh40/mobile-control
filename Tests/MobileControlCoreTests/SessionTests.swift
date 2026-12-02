@@ -9,6 +9,31 @@ import XCTest
 @testable import MobileControlCore
 
 final class SessionTests: XCTestCase {
+    /// A session's xcodebuild that ended stays a zombie while the process
+    /// that started it, such as the MCP server, runs. Another process's stop
+    /// must see it as ended, not wait for it.
+    func testAZombieOfAnotherProcessIsNotRunning() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "zombie-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = directory.appending(path: "log")
+        // sleep never reaps the finished true, which the shell started.
+        let parent = try ProcessRunner.spawnDetached(
+            ["sh", "-c", "true & echo $!; exec sleep 5"], currentDirectory: directory, log: log)
+        defer { kill(parent, SIGKILL) }
+        var child: pid_t?
+        let deadline = Date().addingTimeInterval(5)
+        while child == nil, Date() < deadline {
+            child = (try? String(contentsOf: log, encoding: .utf8)).flatMap {
+                pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        let zombie = try XCTUnwrap(child)
+        XCTAssertTrue(ProcessRunner.waitForExit(zombie, timeout: 2))
+        XCTAssertTrue(ProcessRunner.isRunning(parent))
+    }
+
     /// The runner reads its port and token from the test target's environment.
     /// Xcode nests the target differently by .xctestrun format version.
     func testTheTestRunFileGivesTheRunnerItsEnvironmentAtAnyDepth() throws {
