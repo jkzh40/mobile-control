@@ -17,19 +17,24 @@ extension GestureVelocity: ExpressibleByArgument {
     public init?(argument: String) { self.init(argument) }
 }
 
+/// What a device option means, as Automation.configured resolves it.
+let deviceHelp =
+    "Device or simulator name or UDID. Defaults to the device of the one running session, else the configured device."
+
 /// Which device, and how to build and sign the runner for it.
 struct DestinationOptions: ParsableArguments {
     @Option(name: .customLong("project-root"), help: "The mobile-control checkout that holds MobileControl.xcodeproj.")
     var projectRoot: String?
 
-    @Option(help: "Device or simulator name or UDID. Defaults to the configured device.")
+    @Option(help: ArgumentHelp(deviceHelp))
     var device: String?
 
     @Option(help: "Apple development team ID. Defaults to the configured team.")
     var team: String?
 
-    func automation() throws -> Automation {
-        try Automation.configured(projectRoot: projectRoot, device: device, team: team)
+    func automation(followsSessions: Bool = true) throws -> Automation {
+        try Automation.configured(
+            projectRoot: projectRoot, device: device, team: team, followsSessions: followsSessions)
     }
 }
 

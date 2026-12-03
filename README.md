@@ -29,6 +29,16 @@ sources change. The configuration lives in
 `$XDG_CONFIG_HOME/mobile-control/config.json` (`~/.config` by default).
 `--device` and `--team` override it per command.
 
+A command without `--device` chooses its device in this order, and names it
+on standard error:
+
+1. One session runs: its device.
+2. Several sessions run: the configured device when it has one of them.
+   Otherwise the command fails and lists them.
+3. No session runs: the configured device.
+
+`session start` always uses `--device` or the configured device.
+
 The runner builds when a session starts and no build matches its inputs: the
 runner's sources, `MobileControlKit`, the project, the selected Xcode and the
 team. One build serves every simulator. A device build serves the devices it
@@ -71,7 +81,8 @@ indented on a terminal and compact otherwise.
 
 ```sh
 mobile-control devices [--available-only] [--json]
-mobile-control apps [query] [--json]
+mobile-control activate-device [--device <name or UDID>]  # boot a simulator, or check a device is unlocked
+mobile-control apps [query] [--device <name or UDID>] [--json]
 mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
 mobile-control tap <bundle-id> --ref e12            # an element of the last tree
 mobile-control tap <bundle-id> --type button --id login.submit

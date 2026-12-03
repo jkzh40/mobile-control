@@ -22,7 +22,7 @@ struct SessionCommand: ParsableCommand {
         var deviceLog = false
 
         func run() throws {
-            let automation = try destination.automation()
+            let automation = try destination.automation(followsSessions: false)
             var options = session.options()
             options.recordsDeviceLog = deviceLog
             let record = try automation.launcher.start(on: automation.device, options: options)

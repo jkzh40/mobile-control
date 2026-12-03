@@ -12,19 +12,45 @@ public struct Automation: Sendable {
         self.device = device
     }
 
-    /// The device and team given, or else the configured ones, and the
-    /// checkout at projectRoot, or else the one ProjectLayout finds. A UDID
+    /// The device and team given, and the checkout at projectRoot, or else
+    /// the one ProjectLayout finds. Without a device, a running session
+    /// chooses it, as sessionDevice says, unless followsSessions is false.
+    /// Then the configured device does, and a note names the choice. A UDID
     /// with a running session takes the device from the session's record,
     /// which saves listing the devices.
-    public static func configured(projectRoot: String?, device: String?, team: String?) throws -> Automation {
+    public static func configured(
+        projectRoot: String?, device: String?, team: String?, followsSessions: Bool = true
+    ) throws -> Automation {
         let config = try MobileControlConfigStore().load()
         let launcher = SessionLauncher(
             layout: try ProjectLayout.discover(explicit: projectRoot), team: team ?? config.team)
-        let query = device ?? config.device
+        if let device {
+            let target =
+                try launcher.store.session(for: device)?.device ?? DeviceDiscovery.destination(device, config: config)
+            return Automation(launcher: launcher, device: target)
+        }
+        if followsSessions,
+            let running = try sessionDevice(configured: config.device, sessions: launcher.store.all().map(\.device))
+        {
+            note("using \(running.name): its session runs")
+            return Automation(launcher: launcher, device: running)
+        }
         let target =
-            try query.flatMap { try launcher.store.session(for: $0)?.device }
-            ?? DeviceDiscovery.destination(query, config: config)
+            try config.device.flatMap { try launcher.store.session(for: $0)?.device }
+            ?? DeviceDiscovery.destination(nil, config: config)
+        note("using \(target.name): the configured device")
         return Automation(launcher: launcher, device: target)
+    }
+
+    /// The device of the one running session. Among several, the configured
+    /// device's, and an error when it has none. Nil when no session runs.
+    static func sessionDevice(configured: String?, sessions: [DiscoveredDevice]) throws -> DiscoveredDevice? {
+        guard sessions.count > 1 else { return sessions.first }
+        if let configured, let match = sessions.first(where: { $0.identifier == configured || $0.name == configured }) {
+            return match
+        }
+        let list = sessions.map { "  \($0.name)  \($0.identifier)" }.joined(separator: "\n")
+        throw MobileControlError.message("sessions run on several devices; pass --device:\n" + list)
     }
 
     public func installedApps(matching query: String?) throws -> [InstalledApp] {

@@ -32,11 +32,11 @@ struct ActivateDeviceCommand: ParsableCommand {
         commandName: "activate-device", abstract: "Boot a simulator, or check that a device is reachable and unlocked.",
         aliases: ["wake"])
 
-    @Argument(help: "Device name or UDID. Defaults to the configured device.")
+    @Option(help: ArgumentHelp(deviceHelp))
     var device: String?
 
     func run() throws {
-        let match = try DeviceDiscovery.destination(device, config: try MobileControlConfigStore().load())
+        let match = try Automation.configured(projectRoot: nil, device: device, team: nil).device
         print(try DeviceActivation.activate(match))
     }
 }
@@ -48,14 +48,19 @@ struct AppsCommand: ParsableCommand {
     @Argument(help: "Part of an app name or bundle identifier.")
     var query: String?
 
-    @Option(help: "Device name or UDID. Defaults to the configured device.")
+    @Option(help: ArgumentHelp(deviceHelp))
     var device: String?
 
     @Flag(help: "Print JSON.")
     var json = false
 
     func run() throws {
-        let apps = try Automation.configured(projectRoot: nil, device: device, team: nil).installedApps(matching: query)
+        let automation = try Automation.configured(projectRoot: nil, device: device, team: nil)
+        let apps = try automation.installedApps(matching: query)
+        if apps.isEmpty {
+            let name = automation.device.name
+            note(query.map { "no installed app on \(name) matches `\($0)`" } ?? "no installed apps on \(name)")
+        }
         if json { return try printJSON(apps) }
         for app in apps { print("\(app.name)\n  \(app.bundleIdentifier)") }
     }

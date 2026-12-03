@@ -339,7 +339,7 @@ enum MCPToolCatalog {
             ]),
     ]
 
-    private static let deviceProperty = string("Device or simulator name or UDID. Defaults to the configured device.")
+    private static let deviceProperty = string(deviceHelp)
     private static let bundleProperty = string("The app's bundle identifier.")
     private static let variablesProperty = JSONValue.object([
         "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),

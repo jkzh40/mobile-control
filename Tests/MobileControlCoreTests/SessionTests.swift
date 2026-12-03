@@ -9,6 +9,24 @@ import XCTest
 @testable import MobileControlCore
 
 final class SessionTests: XCTestCase {
+    private let phone = DiscoveredDevice(
+        name: "Phone", identifier: "PHONE-1", kind: .physical, available: true, operatingSystemVersion: "27.0")
+    private let pad = DiscoveredDevice(
+        name: "Pad", identifier: "PAD-1", kind: .physical, available: true, operatingSystemVersion: "27.0")
+
+    /// A command without --device acts where the one session runs, not on a
+    /// configured device that would start a second session.
+    func testTheOneSessionChoosesTheDeviceOverTheConfiguredOne() throws {
+        XCTAssertEqual(try Automation.sessionDevice(configured: "PAD-1", sessions: [phone]), phone)
+        XCTAssertNil(try Automation.sessionDevice(configured: "PAD-1", sessions: []))
+    }
+
+    func testAmongSessionsTheConfiguredDeviceChoosesOrTheCommandFails() throws {
+        XCTAssertEqual(try Automation.sessionDevice(configured: "Pad", sessions: [phone, pad]), pad)
+        XCTAssertThrowsError(try Automation.sessionDevice(configured: nil, sessions: [phone, pad]))
+        XCTAssertThrowsError(try Automation.sessionDevice(configured: "OTHER", sessions: [phone, pad]))
+    }
+
     /// A session's xcodebuild that ended stays a zombie while the process
     /// that started it, such as the MCP server, runs. Another process's stop
     /// must see it as ended, not wait for it.

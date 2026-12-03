@@ -26,7 +26,8 @@ final class MCPTools {
                 return try .json(try automation(request.device).installedApps(matching: request.query))
             case "start_session":
                 let request = try arguments.arguments(SessionArguments.self)
-                return try .json(try start(automation(request.device), options: request.options))
+                return try .json(
+                    try start(automation(request.device, followsSessions: false), options: request.options))
             case "stop_session":
                 let automation = try automation(try arguments.arguments(DeviceArguments.self).device)
                 guard let record = try automation.session() else {
@@ -105,8 +106,9 @@ final class MCPTools {
         return values
     }
 
-    func automation(_ device: String?) throws -> Automation {
-        try Automation.configured(projectRoot: projectRoot, device: device, team: nil)
+    func automation(_ device: String?, followsSessions: Bool = true) throws -> Automation {
+        try Automation.configured(
+            projectRoot: projectRoot, device: device, team: nil, followsSessions: followsSessions)
     }
 
     func steps(_ request: CommandArguments) throws -> [Step] {
