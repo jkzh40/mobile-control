@@ -25,7 +25,9 @@ struct SessionCommand: ParsableCommand {
             let automation = try destination.automation(followsSessions: false)
             var options = session.options()
             options.recordsDeviceLog = deviceLog
-            let record = try automation.launcher.start(on: automation.device, options: options)
+            let record = try StopSignals.during {
+                try automation.launcher.start(on: automation.device, options: options)
+            }
             try printJSON(record)
         }
     }

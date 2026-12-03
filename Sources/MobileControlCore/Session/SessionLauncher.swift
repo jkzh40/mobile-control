@@ -32,6 +32,9 @@ public struct SessionLauncher: Sendable {
     /// A device's first session can wait for Xcode to prepare it.
     static let readyTimeout: TimeInterval = 240
     static let stopTimeout: TimeInterval = 120
+    /// xcodebuild ignores SIGTERM and SIGINT while it waits for a locked
+    /// device, and would run for minutes after the start gave up.
+    static let endGrace: TimeInterval = 5
 
     public let layout: ProjectLayout
     public let team: String?
@@ -63,6 +66,10 @@ public struct SessionLauncher: Sendable {
                 RunnerEnvironment.port: String(port), RunnerEnvironment.token: token,
                 RunnerEnvironment.idleTimeout: String(Int(options.idleTimeout)),
             ])
+        // xcodebuild waits for a locked device without saying so on its own output.
+        if device.kind == .physical, try DeviceActivation.isLocked(device.identifier) {
+            note("\(device.name) is locked: unlock it to continue. The start waits up to \(Int(Self.readyTimeout)) s.")
+        }
         let log = directory.appending(path: "xcodebuild.log")
         let pid = try ProcessRunner.spawnDetached(
             [
@@ -78,7 +85,7 @@ public struct SessionLauncher: Sendable {
         do {
             try waitUntilReady(record)
         } catch {
-            kill(pid, SIGTERM)
+            Self.end(pid)
             throw MobileControlError.message("\(error.localizedDescription)\n\(Self.tail(of: log))")
         }
         if options.recordsDeviceLog {
@@ -125,14 +132,28 @@ public struct SessionLauncher: Sendable {
         return StoppedSession(directory: record.directory.path, logs: logs.map(\.path))
     }
 
+    /// Ends the xcodebuild of a start that failed before its runner served.
+    private static func end(_ pid: pid_t) {
+        kill(pid, SIGTERM)
+        if !ProcessRunner.waitForExit(pid, timeout: endGrace) { kill(pid, SIGKILL) }
+    }
+
     private func waitUntilReady(_ record: SessionRecord) throws {
         let deadline = Date().addingTimeInterval(Self.readyTimeout)
         while Date() < deadline {
             guard ProcessRunner.isRunning(record.pid) else {
                 throw MobileControlError.message("xcodebuild ended before the runner listened")
             }
+            if let signal = StopRequest.signal.get() {
+                throw MobileControlError.message(
+                    "\(StopRequest.name(of: signal)) stopped the start before the runner listened")
+            }
             if case .pong = try? record.client.send(.ping, timeout: 5) { return }
             Thread.sleep(forTimeInterval: 1)
+        }
+        let device = record.device
+        if device.kind == .physical, try DeviceActivation.isLocked(device.identifier) {
+            throw MobileControlError.message("\(device.name) stayed locked for \(Int(Self.readyTimeout)) s")
         }
         throw MobileControlError.message("the runner did not answer within \(Int(Self.readyTimeout)) s")
     }

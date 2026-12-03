@@ -178,8 +178,7 @@ public enum DeviceActivation {
                 : "\(device.name) is already booted (\(device.identifier))"
 
         case .physical:
-            let lockState = try physicalLockState(device.identifier)
-            guard !lockState.passcodeRequired else {
+            guard try !isLocked(device.identifier) else {
                 throw MobileControlError.message(
                     "\(device.name) is reachable but requires manual wake or unlock; "
                         + "Xcode does not expose public remote unlock control")
@@ -188,9 +187,10 @@ public enum DeviceActivation {
         }
     }
 
-    private static func physicalLockState(_ identifier: String) throws -> LockStateResponse.Result {
+    /// Whether the physical device needs its passcode before XCTest can launch an app.
+    static func isLocked(_ identifier: String) throws -> Bool {
         try Devicectl.json(["device", "info", "lockState", "--device", identifier]) {
-            try JSONDecoder().decode(LockStateResponse.self, from: $0).result
+            try JSONDecoder().decode(LockStateResponse.self, from: $0).result.passcodeRequired
         }
     }
 }

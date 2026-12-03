@@ -6,6 +6,14 @@ import MobileControlKit
 /// finally steps and throws RunStopped.
 public enum StopRequest {
     public static let signal = Locked<Int32?>(nil)
+
+    static func name(of signal: Int32) -> String {
+        switch signal {
+        case SIGINT: "SIGINT"
+        case SIGTERM: "SIGTERM"
+        default: "signal \(signal)"
+        }
+    }
 }
 
 public struct RunStopped: LocalizedError {
@@ -14,12 +22,6 @@ public struct RunStopped: LocalizedError {
     public let before: String
 
     public var errorDescription: String? {
-        let name =
-            switch signal {
-            case SIGINT: "SIGINT"
-            case SIGTERM: "SIGTERM"
-            default: "signal \(signal)"
-            }
-        return "\(name) stopped the run before step \(before), then its finally steps played"
+        "\(StopRequest.name(of: signal)) stopped the run before step \(before), then its finally steps played"
     }
 }
