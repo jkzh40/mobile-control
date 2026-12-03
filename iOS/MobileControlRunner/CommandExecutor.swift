@@ -169,15 +169,17 @@ final class CommandExecutor {
         return tree
     }
 
-    /// Snapshots until the compact-tree entries hold for quiet seconds. settled is
-    /// false when they still changed at timeout.
+    /// Snapshots until the compact-tree entries hold for quiet seconds and
+    /// show no activity indicator. settled is false when they still changed,
+    /// or showed one, at timeout.
     private func settle(quiet: Double, timeout: Double) throws -> (tree: ElementNode, settled: Bool) {
         let start = Date()
         var tree = try snapshot()
         var entries = lastEntries
         var since = Date()
         while true {
-            if Date().timeIntervalSince(since) >= quiet { return (tree, true) }
+            let loading = CompactTree.showsActivity(entries ?? [])
+            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, true) }
             if Date().timeIntervalSince(start) >= timeout { return (tree, false) }
             Thread.sleep(forTimeInterval: 0.02)
             tree = try snapshot()
@@ -291,7 +293,11 @@ final class CommandExecutor {
         case .waitStable(let quiet, let timeout):
             let started = Date()
             guard try settle(quiet: quiet, timeout: timeout).settled else {
-                throw RunnerError("the screen still changed after \(timeout) s")
+                let loading = CompactTree.showsActivity(lastEntries ?? [])
+                throw RunnerError(
+                    loading
+                        ? "an activity indicator still showed after \(timeout) s"
+                        : "the screen still changed after \(timeout) s")
             }
             return .stable(seconds: Date().timeIntervalSince(started))
         case .orientation(let orientation):

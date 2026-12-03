@@ -29,6 +29,16 @@ final class CompactTreeTests: XCTestCase {
             node("e7", "keyboard", [node("e8", "key", label: "q")]),
         ])
 
+    /// UIKit labels a spinning indicator "In progress". One with an empty
+    /// frame has stopped and hidden, and must not hold the screen unsettled.
+    func testAShownActivityIndicatorMeansTheScreenLoads() {
+        let spinner = node("e2", "activityIndicator", label: "In progress", value: "1")
+        let hidden = node(
+            "e2", "activityIndicator", label: "In progress", frame: Frame(x: 0, y: 0, width: 0, height: 0))
+        XCTAssertTrue(CompactTree.showsActivity(CompactTree.entries(node("e1", "application", [spinner])).entries))
+        XCTAssertFalse(CompactTree.showsActivity(CompactTree.entries(node("e1", "application", [hidden])).entries))
+    }
+
     func testALineHoldsWhatAnAgentTargetsAndLeavesOutNoise() {
         XCTAssertEqual(
             CompactTree.render(tree).lines,

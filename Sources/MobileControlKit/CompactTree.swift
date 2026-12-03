@@ -35,6 +35,12 @@ public enum CompactTree {
     ]
     static let longestText = 80
 
+    /// Whether entries show an activity indicator, which spins without
+    /// changing the tree while the screen loads.
+    public static func showsActivity(_ entries: [Entry]) -> Bool {
+        entries.contains { $0.type == ElementTypeName.activityIndicator.rawValue }
+    }
+
     /// One shown element: what its line says, kept apart so that two trees
     /// can be compared element by element.
     public struct Entry: Equatable, Sendable {

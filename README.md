@@ -248,7 +248,8 @@ and the app's `appState` after it. These come when they apply:
 - `changes`: after a step that acts on the app, what it changed in the tree,
   element by element, keyed by ref. An action on a ref counts from the
   snapshot it acts on. Any other step counts from the last full snapshot. The runner waits up to 2 s for the tree
-  to hold still for 0.2 s first, and `settled` says whether it did.
+  to hold still for 0.2 s with no activity indicator shown first, and
+  `settled` says whether it did.
   - `added`: the tree line of each new element.
   - `changed`: each element whose attributes changed, as its identity and
     each change, for example `e24 button "Flight" #flightButton:
@@ -578,7 +579,7 @@ failed one with its error.
 | `drag` | `x`, `y`, `endX`, `endY`, `space`, `pressSeconds` (0.05), `velocity` (fast), `holdSeconds` (0) | One-finger drag. `velocity` is slow, default, fast or points per second |
 | `gesture` | `touches`, `space` | Timed finger paths. See [Timed gestures](#timed-gestures) |
 | `pause` | `seconds` | Sleep in the runner |
-| `waitStable` | `quiet` (0.3), `timeout` (5) | Wait until the tree holds still for `quiet` seconds; fail at `timeout` |
+| `waitStable` | `quiet` (0.3), `timeout` (5) | Wait until the tree holds still for `quiet` seconds and shows no activity indicator; fail at `timeout` |
 | `orientation` | `orientation` | Rotate to portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or faceDown |
 | `location` | `latitude`, `longitude` | Simulate the location, from the Mac |
 | `locationRoute` | `waypoints` (`[{latitude, longitude}]`), `speed` (m/s), `interval` (s, 1) or `distance` (m) | Simulate movement along a route, from the Mac |
