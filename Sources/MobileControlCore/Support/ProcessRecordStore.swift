@@ -59,9 +59,25 @@ struct ProcessRecordStore<Record: ProcessRecord>: Sendable {
             }
     }
 
+    /// Replaces the device's record. Concurrent processes take turns under
+    /// the device's lock file. A temporary file left by a failed write is
+    /// removed.
     func save(_ record: Record, for device: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder.prettyPrinted.encode(record).write(to: file(device), options: .atomic)
+        let data = try JSONEncoder.prettyPrinted.encode(record)
+        let temporary = directory.appending(path: "\(device).json.\(getpid()).tmp")
+        try LockedFile(directory.appending(path: "\(device).lock")).holding {
+            do {
+                try data.write(to: temporary)
+                guard rename(temporary.path, file(device).path) == 0 else {
+                    throw MobileControlError.message(
+                        "cannot replace \(file(device).path): \(String(cString: strerror(errno)))")
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: temporary)
+                throw error
+            }
+        }
     }
 
     func remove(_ device: String) { try? FileManager.default.removeItem(at: file(device)) }
