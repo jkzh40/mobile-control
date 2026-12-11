@@ -17,8 +17,8 @@ public struct Recording: ProcessRecord, Sendable {
 /// process stop it.
 public struct ScreenRecorder: Sendable {
     /// How long a worker may take to start, and to write its file once
-    /// stopped.
-    static let startTimeout: TimeInterval = 20
+    /// stopped. The start covers the worker's first-frame wait.
+    static let startTimeout: TimeInterval = StreamRecorder.firstFrameTimeout + 10
     static let stopTimeout: TimeInterval = 60
     /// The worker prints it once its first frame is written.
     public static let startedLine = "Recording started"
