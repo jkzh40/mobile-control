@@ -31,9 +31,15 @@ public struct StoppedSession: Codable, Sendable {
 public struct SessionLauncher: Sendable {
     /// A device's first session can wait for Xcode to prepare it.
     static let readyTimeout: TimeInterval = 240
+    /// How long the runner may take to answer stop. It answers after the
+    /// step it is running. A runner that does not answer in time is ended
+    /// with its xcodebuild.
+    static let stopAnswerTimeout: TimeInterval = 10
+    /// How long xcodebuild may take to end after the runner answered stop.
     static let stopTimeout: TimeInterval = 120
     /// xcodebuild ignores SIGTERM and SIGINT while it waits for a locked
-    /// device, and would run for minutes after the start gave up.
+    /// device, and ran for minutes after SIGTERM while its runner was busy.
+    /// SIGKILL follows this grace.
     static let endGrace: TimeInterval = 5
 
     public let layout: ProjectLayout
@@ -102,7 +108,9 @@ public struct SessionLauncher: Sendable {
     }
 
     /// Ends the session and its log streams, and writes the device log of
-    /// each app the session acted on. Returns what the session left.
+    /// each app the session acted on. Returns what the session left. A
+    /// runner that does not answer stop, or an xcodebuild that does not end
+    /// after it, is ended with signals.
     @discardableResult
     public func stop(_ record: SessionRecord) throws -> StoppedSession {
         defer { store.remove(record.device.identifier) }
@@ -119,10 +127,18 @@ public struct SessionLauncher: Sendable {
                 note("cannot write the device log: \(error.localizedDescription)")
             }
         }
-        _ = try? record.client.send(.stop, timeout: 10)
-        if !ProcessRunner.waitForExit(record.pid, timeout: Self.stopTimeout) {
-            kill(record.pid, SIGTERM)
-            throw MobileControlError.message("xcodebuild \(record.pid) did not end; sent it SIGTERM")
+        let answered: Bool
+        do {
+            answered = try record.client.send(.stop, timeout: Self.stopAnswerTimeout) == .stopping
+        } catch {
+            note("the runner did not stop: \(error.localizedDescription); ending xcodebuild \(record.pid)")
+            answered = false
+        }
+        if !answered || !ProcessRunner.waitForExit(record.pid, timeout: Self.stopTimeout) {
+            if answered { note("xcodebuild \(record.pid) did not end within \(Int(Self.stopTimeout)) s; ending it") }
+            guard Self.end(record.pid) else {
+                throw MobileControlError.message("xcodebuild \(record.pid) did not end after SIGKILL")
+            }
         }
         let logErrors = LogLine.folded(
             try logs.flatMap { AppLog.parse(try Data(contentsOf: $0)) }.filter {
@@ -132,10 +148,14 @@ public struct SessionLauncher: Sendable {
         return StoppedSession(directory: record.directory.path, logs: logs.map(\.path))
     }
 
-    /// Ends the xcodebuild of a start that failed before its runner served.
-    private static func end(_ pid: pid_t) {
+    /// Ends an xcodebuild whose runner does not serve. False when it still
+    /// runs after SIGKILL.
+    @discardableResult
+    private static func end(_ pid: pid_t) -> Bool {
         kill(pid, SIGTERM)
-        if !ProcessRunner.waitForExit(pid, timeout: endGrace) { kill(pid, SIGKILL) }
+        if ProcessRunner.waitForExit(pid, timeout: endGrace) { return true }
+        kill(pid, SIGKILL)
+        return ProcessRunner.waitForExit(pid, timeout: endGrace)
     }
 
     private func waitUntilReady(_ record: SessionRecord) throws {

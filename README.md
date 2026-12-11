@@ -67,6 +67,12 @@ mobile-control session status
   finds a running session without listing the devices.
 - A session ends after 30 minutes without a request or a frames stream
   (`--idle-timeout`), so a session whose CLI died does not hold the device.
+- The runner serves requests one at a time, in arrival order. It skips a
+  request whose client closed the connection before it started, as a client
+  does when it times out. `session stop` waits 10 s for the runner to answer,
+  which it does after its current step. When the runner does not answer, or
+  xcodebuild does not end within 120 s after it, `session stop` sends
+  xcodebuild SIGTERM, and SIGKILL 5 s later.
 - Each session has a directory under `$XDG_STATE_HOME/mobile-control/sessions`
   (`~/.local/state` by default). It holds the journal, the app logs, and one
   directory of files per command run in the session. It stays after the
