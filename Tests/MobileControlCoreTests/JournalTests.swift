@@ -186,6 +186,32 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(export.plan?.commands.map(\.command), [tap("one"), tap("two")])
     }
 
+    /// CLI processes that share a session append at once: each line lands
+    /// whole, after the others.
+    func testConcurrentAppendsKeepEveryLineWhole() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let journal = SessionJournal(file: file)
+        let writers = 8
+        let lines = 100
+        let entries = (0..<writers).map { writer in
+            (0..<lines).map { line in ok(tap("\(writer)-\(line)-" + String(repeating: "x", count: 2000))) }
+        }
+        let failures = Locked<[String]>([])
+        DispatchQueue.concurrentPerform(iterations: writers) { writer in
+            for entry in entries[writer] {
+                do {
+                    try journal.append(entry)
+                } catch {
+                    failures.modify { $0.append("\(error)") }
+                }
+            }
+        }
+
+        XCTAssertEqual(failures.get(), [])
+        XCTAssertEqual(try journal.entries().count, writers * lines)
+    }
+
     func testAMarkStopsOnlyWhenItIsTheInnermostOpenOne() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: file) }

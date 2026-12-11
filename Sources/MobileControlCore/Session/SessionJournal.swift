@@ -148,15 +148,13 @@ public struct SessionJournal: Sendable {
     public init(file: URL) { self.file = file }
 
     func append(_ entry: JournalEntry) throws {
-        var line = try Self.encoder.encode(entry)
+        try LockedFile(file).append(Self.line(entry))
+    }
+
+    private static func line(_ entry: JournalEntry) throws -> Data {
+        var line = try encoder.encode(entry)
         line.append(0x0A)
-        if !FileManager.default.fileExists(atPath: file.path) {
-            FileManager.default.createFile(atPath: file.path, contents: nil)
-        }
-        let handle = try FileHandle(forWritingTo: file)
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: line)
+        return line
     }
 
     /// The entries, in order: entry n is on line n + 1. A last line without
@@ -183,11 +181,14 @@ public struct SessionJournal: Sendable {
     /// Appends the start or stop of a mark. Returns the mark entry's
     /// sequence number.
     public func mark(_ edge: JournalMark.Edge, _ name: String) throws -> Int {
+        // The lock spans the check, so another process cannot append a
+        // mark between it and the append.
+        let locked = try LockedFile(file)
         let entries = try entries()
         try JournalMark.check(edge, name, in: entries)
         var entry = JournalEntry(event: edge == .start ? .markStarted : .markStopped)
         entry.mark = name
-        try append(entry)
+        try locked.append(Self.line(entry))
         return entries.count + 1
     }
 
