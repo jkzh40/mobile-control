@@ -1,0 +1,7 @@
+interface:
+  display_name: "Mobile Control"
+  short_description: "Drive iOS apps on devices and simulators"
+  default_prompt: "Use $mobile-control to operate or inspect an iOS app on my device or simulator."
+
+policy:
+  allow_implicit_invocation: true

@@ -1024,6 +1024,7 @@ step with an error naming what is missing.
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |
+| `skills/mobile-control` | The agent skill that teaches the CLI and the MCP tools |
 
 ## Development
 
