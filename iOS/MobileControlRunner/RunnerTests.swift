@@ -47,6 +47,9 @@ final class RunnerTests: XCTestCase {
                 continue
             }
             lastRequest = Date()
+            // A client that timed out has closed its connection. Running its
+            // request would hold up the requests behind it, stop included.
+            if incoming.clientClosed() { continue }
             switch incoming.body {
             case .ping: incoming.reply(.pong(info))
             case .step(let step, let redactsText):

@@ -7,11 +7,14 @@ import Network
 struct Incoming: Sendable {
     let body: Request.Body
     let reply: @Sendable (Response) -> Void
+    /// Whether the client closed the connection: it gave up waiting, and
+    /// nobody reads the response.
+    let clientClosed: @Sendable () -> Bool
 }
 
 /// Accepts TCP connections and checks each request's token. It hands frames
 /// requests to the streamer at once, and the others to one consumer thread,
-/// in arrival order. The listener and its connections run on their own
+/// in arrival order, with whether their client is still waiting. The listener and its connections run on their own
 /// queue, so the consumer can block the main thread, where XCUITest runs.
 final class CommandServer: @unchecked Sendable {
     private let listener: NWListener
@@ -57,7 +60,7 @@ final class CommandServer: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         connection.start(queue: queue)
-        receive(on: connection, buffer: Data())
+        receive(on: connection, buffer: Data(), closed: Locked(false))
     }
 
     /// Answers on the server's queue, so it does not wait for the send.
@@ -66,7 +69,7 @@ final class CommandServer: @unchecked Sendable {
         connection.send(content: data, completion: .idempotent)
     }
 
-    private func receive(on connection: NWConnection, buffer: Data) {
+    private func receive(on connection: NWConnection, buffer: Data, closed: Locked<Bool>) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, complete, error in
             guard let self else { return }
             var buffer = buffer
@@ -91,13 +94,15 @@ final class CommandServer: @unchecked Sendable {
                     streamer.serve(frames, on: connection)
                     return
                 }
-                lock.withLock { pending.append(Incoming(body: request.body, reply: reply)) }
+                let incoming = Incoming(body: request.body, reply: reply, clientClosed: { closed.get() })
+                lock.withLock { pending.append(incoming) }
                 available.signal()
             }
             if complete || error != nil {
+                closed.set(true)
                 connection.cancel()
             } else {
-                receive(on: connection, buffer: buffer)
+                receive(on: connection, buffer: buffer, closed: closed)
             }
         }
     }
