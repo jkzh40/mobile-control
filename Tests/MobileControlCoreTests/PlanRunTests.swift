@@ -39,7 +39,8 @@ final class PlanRunTests: XCTestCase {
     }
 
     /// An agent's report leaves out the prologue that set up the app, unless
-    /// it failed, since its error explains the run's.
+    /// it failed, since its error explains the run's, or found that the app
+    /// had exited, which the agent must see.
     func testTheReportForAnAgentLeavesOutThePrologueStepsThatSucceeded() throws {
         let steps = Plan.steps([.screenshot], on: "com.example.app")
         let planned = PlanRun(steps: steps)
@@ -47,12 +48,18 @@ final class PlanRunTests: XCTestCase {
             result(step, step.isPrologue && step.id != "idle-waits" ? .failed : .ok)
         }
         let played = try planned.play { _, step in result(step, .ok) }
+        let afterExit = try planned.play { _, step in
+            var played = result(step, .ok)
+            if step.command.action == "activate" { played.appExited = true }
+            return played
+        }
         func report(_ results: [StepResult]) -> Report {
             Report(device: "d", artifacts: URL(fileURLWithPath: "/tmp"), results: results, videos: [])
         }
 
         XCTAssertEqual(report(played.results).compacted().results.map(\.action), ["screenshot"])
         XCTAssertEqual(report(failedStart.results).compacted().results.map(\.action), ["activate"])
+        XCTAssertEqual(report(afterExit.results).compacted().results.map(\.action), ["activate", "screenshot"])
     }
 
     /// Fails if a run stopped by a signal skips its finally steps, or plays

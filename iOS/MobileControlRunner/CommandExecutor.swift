@@ -508,11 +508,13 @@ extension Command {
     }
 
     /// Whether the command runs after the app exited on its own: a launch or
-    /// terminate restarts or ends it anyway, a target only names it, and the
-    /// system's buttons, URLs, Siri, appearance and surfaces do not need it.
+    /// terminate restarts or ends it anyway, an activate brings forward the
+    /// app that was relaunched or starts it again, a target only names it,
+    /// and the system's buttons, URLs, Siri, appearance and surfaces do not
+    /// need it.
     var mayFollowExit: Bool {
         switch self {
-        case .launch, .terminate, .target, .button, .openURL, .siri, .appearance, .show: true
+        case .launch, .activate, .terminate, .target, .button, .openURL, .siri, .appearance, .show: true
         default: false
         }
     }
