@@ -16,6 +16,9 @@ public final class StreamRecorder: @unchecked Sendable {
     /// Frames waiting for the encoder beyond this are dropped: the Mac fell
     /// behind, and a later frame replaces them.
     static let backlogLimit = 4
+    /// How long a start waits for its first frame. Longer than the runner's
+    /// 10 s screenshot timeout, so the runner's capture error arrives first.
+    public static let firstFrameTimeout: TimeInterval = 15
 
     public let file: URL
     private var stream: FrameStream?
@@ -25,8 +28,11 @@ public final class StreamRecorder: @unchecked Sendable {
     private let firstFrame = DispatchSemaphore(value: 0)
     private var pipeline: Pipeline?
     private let framesPerSecond: Double
+    /// Seconds since the Mac started, when the start gives up.
+    private let startDeadline: TimeInterval
 
     struct Progress {
+        var received = 0
         var written = 0
         var dropped = 0
         var failure: String?
@@ -42,17 +48,23 @@ public final class StreamRecorder: @unchecked Sendable {
     }
 
     /// Starts streaming the session's frames into file. Returns once the
-    /// first frame is written, or throws when none arrives within timeout.
-    public init(session: SessionRecord, file: URL, request: FrameRequest, timeout: TimeInterval = 10) throws {
+    /// first frame is written, or throws when none is within timeout.
+    public init(
+        session: SessionRecord, file: URL, request: FrameRequest, timeout: TimeInterval = firstFrameTimeout
+    ) throws {
         self.file = file
         framesPerSecond = request.framesPerSecond
+        startDeadline = ProcessInfo.processInfo.systemUptime + timeout
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: file)
         stream = try FrameStream(session: session, request: request) { [weak self] frame in self?.enqueue(frame) }
         guard firstFrame.wait(timeout: .now() + timeout) == .success else {
             stream?.stop()
+            let progress = state.get()
+            let frames = progress.received == 1 ? "1 frame arrived" : "\(progress.received) frames arrived"
             throw MobileControlError.message(
-                stream?.failure ?? "no frame arrived within \(Int(timeout)) s to start the recording")
+                "no frame was written within \(Int(timeout)) s to start the recording: \(frames), "
+                    + "\(progress.dropped) dropped" + (stream?.failure.map { "; \($0)" } ?? ""))
         }
         if let failure = state.get().failure {
             stream?.stop()
@@ -82,6 +94,7 @@ public final class StreamRecorder: @unchecked Sendable {
     }
 
     private func enqueue(_ frame: FrameStream.Frame) {
+        state.modify { $0.received += 1 }
         let accepted = backlog.modify { count -> Bool in
             guard count < Self.backlogLimit else { return false }
             count += 1
@@ -96,7 +109,13 @@ public final class StreamRecorder: @unchecked Sendable {
             guard state.get().failure == nil else { return }
             do {
                 if pipeline == nil { pipeline = try Pipeline(file: file, first: frame) }
-                if try pipeline?.append(frame) == true {
+                // A still screen sends no next frame, so the first one waits
+                // for the encoder as long as the start does.
+                let wait =
+                    state.get().written == 0
+                    ? max(startDeadline - ProcessInfo.processInfo.systemUptime, Pipeline.encoderWait)
+                    : Pipeline.encoderWait
+                if try pipeline?.append(frame, wait: wait) == true {
                     state.modify {
                         $0.written += 1
                         $0.lastTime = frame.header.time
@@ -168,14 +187,14 @@ private final class Pipeline {
         if let transfer { VTPixelTransferSessionInvalidate(transfer) }
     }
 
-    /// The longest a frame waits for the encoder to take it. The encoder
-    /// works in bursts, so a frame that arrives during one waits. Past this
-    /// the Mac is behind, and the frame is dropped.
+    /// The longest a frame after the first waits for the encoder to take it.
+    /// The encoder works in bursts, so a frame that arrives during one waits.
+    /// Past this the Mac is behind, and the frame is dropped.
     static let encoderWait: TimeInterval = 0.25
 
-    /// False when the encoder could not take the frame in time.
-    func append(_ frame: FrameStream.Frame) throws -> Bool {
-        let deadline = ProcessInfo.processInfo.systemUptime + Self.encoderWait
+    /// False when the encoder could not take the frame within wait seconds.
+    func append(_ frame: FrameStream.Frame, wait: TimeInterval) throws -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + wait
         while !input.isReadyForMoreMediaData {
             guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
             Thread.sleep(forTimeInterval: 0.002)

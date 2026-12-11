@@ -350,6 +350,9 @@ for the interface orientation, at once.
   11-inch iPad Pro.
 - `record start` runs a worker process that records until `record stop`. A
   device without a session gets one, which goes on after the recording.
+  The start returns once the first frame is written, and fails after 15 s
+  without one. Its error counts the frames that arrived and were dropped,
+  and gives the runner's capture error.
 - `--video` on a command records the run into `recording.mp4` in its
   artifacts directory. A run with a `--secret` takes no `--video`: see
   [Variables](#variables).
