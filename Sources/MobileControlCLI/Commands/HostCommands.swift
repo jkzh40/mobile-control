@@ -278,7 +278,7 @@ struct FramesCommand: ParsableCommand {
 
     func run() throws {
         let request = try frames.request(count: count)
-        let summary = try destination.automation().withSession(options: session.options()) { record in
+        let summary = try destination.automation().withSession(options: session.lingeringOptions()) { record in
             try FrameRun.collect(session: record, request: request, seconds: seconds, into: output.map(absolute))
         }
         try printJSON(summary)

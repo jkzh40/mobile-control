@@ -246,7 +246,7 @@ struct WatchCommand: ParsableCommand {
         let request = try frames.request()
         let analyzer = noAnalysis ? nil : MobileVisionAnalyzer(vision.reading)
         let limit = scenes
-        try destination.automation().withSession(options: session.options()) { record in
+        try destination.automation().withSession(options: session.lingeringOptions()) { record in
             let totals = try ScreenWatcher.watch(
                 session: record, request: request, thresholds: try change.thresholds(), analyzer: analyzer,
                 directory: output.map(absolute) ?? record.newRunDirectory(), seconds: seconds, scenes: limit

@@ -24,6 +24,9 @@ public struct SessionRecord: ProcessRecord, Sendable {
     public var reportedCrashes: [String] = []
     /// The process group of a device's log recorder.
     public var deviceLogRecorder: Int32?
+    /// True when a command started the session for itself and the commands
+    /// after it. It ends after its idle timeout.
+    public var lingers: Bool?
 
     public var client: RunnerClient { RunnerClient(host: host, port: port, token: token) }
     var log: URL { directory.appending(path: "xcodebuild.log") }
