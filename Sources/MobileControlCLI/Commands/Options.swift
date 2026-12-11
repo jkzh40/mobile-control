@@ -38,15 +38,27 @@ struct DestinationOptions: ParsableArguments {
     }
 }
 
-/// How a session started for one run behaves. A running session keeps its own.
+/// How a session a command starts behaves. A running session keeps its own.
 struct SessionFlags: ParsableArguments {
     @Flag(help: "Build the runner even when a build matches its sources.")
     var rebuild = false
 
-    @Option(help: "Seconds without a request after which a session ends.")
-    var idleTimeout: Double = 1800
+    @Option(
+        help: """
+            Seconds without a request after which a session this command starts ends. Defaults to 1800 for \
+            session start and record start, and to 60 for the lingering session of any other command.
+            """)
+    var idleTimeout: Double?
 
-    func options() -> SessionOptions { SessionOptions(rebuild: rebuild, idleTimeout: idleTimeout) }
+    /// For a session that lasts until session stop.
+    func options() -> SessionOptions {
+        idleTimeout.map { SessionOptions(rebuild: rebuild, idleTimeout: $0) } ?? SessionOptions(rebuild: rebuild)
+    }
+
+    /// For a session a command starts for itself and the commands after it.
+    func lingeringOptions() -> SessionOptions {
+        SessionOptions(rebuild: rebuild, idleTimeout: idleTimeout ?? SessionOptions.lingerTimeout, lingers: true)
+    }
 }
 
 /// Runs steps and prints the report.
@@ -100,7 +112,7 @@ struct ExecutionOptions: ParsableArguments {
         guard runs.count > 1 else { return try runs.map(execute) }
         if video { for run in runs { try run.checkRecordable() } }
         let automation = try destination.automation()
-        return try automation.withSession(options: session.options()) { _ in
+        return try automation.withSession(options: session.lingeringOptions()) { _ in
             try zip(runs, names).enumerated().map { index, run in
                 let name = "\(index + 1)-" + URL(fileURLWithPath: run.1).deletingPathExtension().lastPathComponent
                 return try execute(
@@ -114,7 +126,7 @@ struct ExecutionOptions: ParsableArguments {
         if screenshot { planned.steps.append(Step(id: "final", .screenshot)) }
         let video = video ? try videoRequest() : nil
         return try StopSignals.during {
-            try automation.run(planned, options: session.options(), video: video, artifacts: artifacts)
+            try automation.run(planned, options: session.lingeringOptions(), video: video, artifacts: artifacts)
         }
     }
 }

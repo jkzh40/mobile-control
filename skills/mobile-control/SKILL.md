@@ -36,11 +36,13 @@ sections before writing a plan.
 2. Start a session before more than one command:
    `mobile-control session start --device <UDID>`. Each command then takes a
    fraction of a second instead of seconds. Stop it with
-   `mobile-control session stop`.
+   `mobile-control session stop`. A script that runs one command per line
+   runs `session start` before its commands and `session stop` after them.
 3. A command without `--device` uses the one running session's device. With
    several sessions, it uses the configured device's session or fails. With
-   none, it starts a session on the configured device. Pass `--device` when
-   two sessions run or when no session runs.
+   none, it starts a session on the configured device that the next
+   commands reuse, and that ends after 60 s without a request. Pass
+   `--device` when two sessions run or when no session runs.
 4. Read the screen with `tree`: one line per element, with a ref such as
    `e12`. Narrow it with `--interactive`, `--root e12` or `--max-elements`.
    Take a screenshot only for what the tree does not show: rendered content,

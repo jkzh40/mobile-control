@@ -10,13 +10,23 @@ public struct SessionOptions: Sendable {
     public var recordsDeviceLog: Bool
     /// Seconds without a request after which the runner ends the session.
     public var idleTimeout: TimeInterval
+    /// Whether a command started the session for itself and the commands
+    /// after it. Nobody stops it: it ends after its idle timeout.
+    public var lingers: Bool
+
+    /// The idle timeout of a session a command starts for itself: long
+    /// enough for a script's next command, short enough to free the device
+    /// soon after the script ends.
+    public static let lingerTimeout: TimeInterval = 60
 
     public init(
-        rebuild: Bool = false, recordsDeviceLog: Bool = false, idleTimeout: TimeInterval = 1800
+        rebuild: Bool = false, recordsDeviceLog: Bool = false, idleTimeout: TimeInterval = 1800,
+        lingers: Bool = false
     ) {
         self.rebuild = rebuild
         self.recordsDeviceLog = recordsDeviceLog
         self.idleTimeout = idleTimeout
+        self.lingers = lingers
     }
 }
 
@@ -46,10 +56,16 @@ public struct SessionLauncher: Sendable {
         self.store = store
     }
 
+    /// Starts a session. A lingering session on the device is stopped
+    /// first, since it would end when idle.
     public func start(on device: DiscoveredDevice, options: SessionOptions) throws -> SessionRecord {
         if let running = try store.session(for: device.identifier) {
-            throw MobileControlError.message(
-                "\(device.name) already has a session (xcodebuild \(running.pid)); stop it first")
+            guard running.lingers == true else {
+                throw MobileControlError.message(
+                    "\(device.name) already has a session (xcodebuild \(running.pid)); stop it first")
+            }
+            note("stopping the session a command started on \(device.name), which would end when idle")
+            try stop(running)
         }
         let source = try RunnerBuild(layout: layout, device: device, team: team).testRun(rebuild: options.rebuild)
         let directory = store.newSessionDirectory(device.identifier)
@@ -81,6 +97,7 @@ public struct SessionLauncher: Sendable {
         var record = SessionRecord(
             device: device, host: Self.host(of: device), port: port, token: token, pid: pid,
             directory: directory, started: Date())
+        record.lingers = options.lingers ? true : nil
         note("starting a session on \(device.name)")
         do {
             try waitUntilReady(record)

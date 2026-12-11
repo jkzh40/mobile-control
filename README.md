@@ -57,16 +57,21 @@ mobile-control session stop             # prints the session directory and devic
 mobile-control session status
 ```
 
-- Whoever starts a session stops it. `session start` leaves it running for
-  `session stop`. A command uses the device's session when it has one.
-  Without one, it starts a session and stops it after, which costs the start
-  each time. `record start` is the exception: its session goes on after the
-  recording, for `session stop`. The MCP server stops the sessions it started
-  when its input closes. See [MCP server](#mcp-server).
+- `session start` leaves a session running for `session stop`. A command
+  uses the device's session when it has one. Without one, it starts a
+  session that lingers: the commands after it reuse it, and it ends after
+  60 s without a request (`--idle-timeout`). So a script that runs one
+  command per line pays the start once. `record start`'s session goes on
+  after the recording, for `session stop`. The MCP server stops the
+  sessions it started when its input closes. See [MCP server](#mcp-server).
+- `session start` and MCP `start_session` stop a lingering session and
+  start one that lasts until `session stop`. A lingering session that ends
+  when idle writes no `sessionStopped` entry in its journal.
 - A command that names the device by UDID, or uses the configured device,
   finds a running session without listing the devices.
-- A session ends after 30 minutes without a request or a frames stream
-  (`--idle-timeout`), so a session whose CLI died does not hold the device.
+- A session from `session start` ends after 30 minutes without a request or
+  a frames stream (`--idle-timeout`), so a session whose CLI died does not
+  hold the device.
 - Each session has a directory under `$XDG_STATE_HOME/mobile-control/sessions`
   (`~/.local/state` by default). It holds the journal, the app logs, and one
   directory of files per command run in the session. It stays after the
@@ -917,9 +922,8 @@ standard input and output: `list_devices`, `list_apps`, `start_session`,
 `see`, `find`, `compare`, `wait_for_screen`, `watch`, `location`,
 `start_recording`, `stop_recording`, `clip_video` and `journal`.
 A tool that drives a device uses the device's session, and starts one when
-the device has none. As in [Sessions](#sessions), whoever starts a session
-stops it: the server stops the sessions it started when its input closes,
-and leaves running the ones it found. `stop_session` stops the device's
+the device has none. The server stops the sessions it started when its
+input closes, and leaves running the ones it found. `stop_session` stops the device's
 session whoever started it.
 
 Each tool's arguments decode into one type: a step's command, an inline plan

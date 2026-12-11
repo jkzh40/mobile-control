@@ -2,7 +2,8 @@ import Foundation
 import MobileControlKit
 
 /// Runs steps on a device: in its running session when it has one, or in a
-/// session started for the run and stopped after it.
+/// session started for the run, which later commands reuse until it ends
+/// after its idle timeout.
 public struct Automation: Sendable {
     public let launcher: SessionLauncher
     public let device: DiscoveredDevice
@@ -59,17 +60,22 @@ public struct Automation: Sendable {
 
     public func session() throws -> SessionRecord? { try launcher.store.session(for: device.identifier) }
 
-    /// Runs body in the device's session, or in one started for it and
-    /// stopped after.
+    /// Runs body in the device's session, or in one started with options,
+    /// which goes on after body.
     public func withSession<T>(options: SessionOptions, _ body: (SessionRecord) throws -> T) throws -> T {
-        if let running = try session() { return try body(running) }
+        if let running = try session() {
+            // A lingering runner that ended when idle stops listening a
+            // moment before its xcodebuild ends and its record goes.
+            guard running.lingers == true, try !RunnerConnection.isListening(host: running.host, port: running.port)
+            else { return try body(running) }
+            note("the session on \(device.name) ended after its idle timeout; starting another")
+            try launcher.stop(running)
+        }
         let started = try launcher.start(on: device, options: options)
-        defer {
-            do {
-                try launcher.stop(started)
-            } catch {
-                note("cannot stop the session: \(error.localizedDescription)")
-            }
+        if options.lingers {
+            note(
+                "the session serves later commands, and ends after \(Int(options.idleTimeout)) s without one, "
+                    + "or at session stop")
         }
         return try body(started)
     }

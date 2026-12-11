@@ -7,8 +7,8 @@ struct SessionCommand: ParsableCommand {
         commandName: "session",
         abstract: "Keep a runner session open, so each command starts at once.",
         discussion: """
-            Commands run in the device's session when it has one. Without one, each command starts a \
-            session and stops it after, which takes seconds on a device.
+            Commands run in the device's session when it has one. Without one, a command starts a \
+            session, which the commands after it reuse, and which ends after 60 s without a request.
             """,
         subcommands: [Start.self, Stop.self, Status.self])
 
