@@ -347,7 +347,9 @@ for the interface orientation, at once.
   each JPEG in hardware and turns it upright only when the interface is not
   portrait. The first frame sets the video's size, and a frame of the other
   aspect is letterboxed into it. The average rate is about 10 Mbit/s for an
-  11-inch iPad Pro.
+  11-inch iPad Pro. A still screen sends no frames, so the video holds a
+  frame until the next one, and holds the last one until the recording
+  stops.
 - `record start` runs a worker process that records until `record stop`. A
   device without a session gets one, which goes on after the recording.
   The start returns once the first frame is written, and fails after 15 s

@@ -88,7 +88,7 @@ public final class StreamRecorder: @unchecked Sendable {
         let ended = stream?.endedAt ?? ProcessInfo.processInfo.systemUptime
         let held = max(progress.lastArrival.map { ended - $0 } ?? 0, 1 / framesPerSecond)
         let end = (progress.lastTime ?? pipeline.firstTime) - pipeline.firstTime + held
-        try pipeline.finish(at: end)
+        try pipeline.finish(at: end, frameDuration: 1 / framesPerSecond)
         if let failure = progress.failure { throw MobileControlError.message("the recording failed: \(failure)") }
         return Summary(file: file.path, frames: progress.written, dropped: progress.dropped, seconds: end)
     }
@@ -143,6 +143,8 @@ private final class Pipeline {
     private var rotation: VTPixelRotationSession?
     private var transfer: VTPixelTransferSession?
     private var rotatedPools: [String: CVPixelBufferPool] = [:]
+    /// The last frame written and its time in the video.
+    private var last: (buffer: CVPixelBuffer, seconds: Double)?
 
     /// Bits per pixel per frame at 60 fps, about 10 Mbit/s for an 11-inch iPad
     /// Pro. Screen content holds text at this rate; the encoder's default
@@ -194,24 +196,31 @@ private final class Pipeline {
 
     /// False when the encoder could not take the frame within wait seconds.
     func append(_ frame: FrameStream.Frame, wait: TimeInterval) throws -> Bool {
-        let deadline = ProcessInfo.processInfo.systemUptime + wait
-        while !input.isReadyForMoreMediaData {
-            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
-            Thread.sleep(forTimeInterval: 0.002)
-        }
+        guard waitUntilReady(wait) else { return false }
         var buffer = try decoder.decode(frame.jpeg)
         if frame.header.orientation != .portrait { buffer = try rotate(buffer, frame.header.orientation) }
         if CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer)) != canvas {
             buffer = try letterbox(buffer)
         }
-        let time = CMTime(seconds: frame.header.time - firstTime, preferredTimescale: 600)
-        guard adaptor.append(buffer, withPresentationTime: time) else {
-            throw MobileControlError.message("the encoder refused a frame: \(writer.error?.localizedDescription ?? "")")
-        }
+        try write(buffer, at: frame.header.time - firstTime)
         return true
     }
 
-    func finish(at seconds: Double) throws {
+    /// How long the end waits for the encoder to take the last frame again.
+    /// No frame follows, so only a stalled encoder takes longer.
+    static let finishWait: TimeInterval = 2
+
+    /// Ends the video at seconds. A track ends at its last sample, so the
+    /// last frame is written again one frame before the end, to hold it
+    /// until then.
+    func finish(at seconds: Double, frameDuration: Double) throws {
+        if let last, seconds - frameDuration > last.seconds {
+            guard waitUntilReady(Self.finishWait) else {
+                throw MobileControlError.message(
+                    "the encoder did not take the last frame within \(Int(Self.finishWait)) s")
+            }
+            try write(last.buffer, at: seconds - frameDuration)
+        }
         input.markAsFinished()
         writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600))
         let done = DispatchSemaphore(value: 0)
@@ -220,6 +229,22 @@ private final class Pipeline {
         guard writer.status == .completed else {
             throw MobileControlError.message("cannot finish the video: \(writer.error?.localizedDescription ?? "")")
         }
+    }
+
+    private func waitUntilReady(_ wait: TimeInterval) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + wait
+        while !input.isReadyForMoreMediaData {
+            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.002)
+        }
+        return true
+    }
+
+    private func write(_ buffer: CVPixelBuffer, at seconds: Double) throws {
+        guard adaptor.append(buffer, withPresentationTime: CMTime(seconds: seconds, preferredTimescale: 600)) else {
+            throw MobileControlError.message("the encoder refused a frame: \(writer.error?.localizedDescription ?? "")")
+        }
+        last = (buffer, seconds)
     }
 
     private func rotate(_ buffer: CVPixelBuffer, _ orientation: ScreenOrientation) throws -> CVPixelBuffer {
