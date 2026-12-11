@@ -288,8 +288,13 @@ and the app's `appState` after it. These come when they apply:
   `run_steps`. A plan file defaults to `none`.
 - `appExited`: the app stopped since the previous step, or during this one,
   without a step that stops it. The step fails. When the exit came before the
-  step, the step did not run. The runner tracks the app's process, since
-  XCTest reports an app that crashed as running until a query touches it.
+  step, the step did not run, unless it is a step that does not need the app
+  as it was: `launch`, `activate`, `terminate`, `target`, `button`,
+  `openURL`, `siri`, `appearance` and `show`. Such a step runs and keeps
+  `appExited`. So the prologue's
+  `activate` brings forward an app relaunched outside mobile-control. The
+  runner tracks the app's process, since XCTest reports an app that crashed
+  as running until a query touches it.
 - `crash`: the crash report of an app that exited: process, exception,
   signal, termination reason and the crashed thread's top frames. The full
   `.ips` lands in the run's directory. A simulator's reports come from
@@ -932,7 +937,7 @@ The output is shaped for a model:
 - Results are compact JSON. A report leaves out the prologue steps that
   succeeded, the `activate` or `launch` and the `idle-waits` before the
   steps, and gives each step's `seconds` to the millisecond. The journal
-  keeps them.
+  keeps them. A prologue step with `appExited` stays.
 - `tree` returns the compact text with refs, with `interactive`, `root`
   and `maxElements` filters. `format: "json"` returns every attribute.
 - `run_steps` reports each action's `changes` unless `reportsChanges` is

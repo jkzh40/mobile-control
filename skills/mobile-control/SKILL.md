@@ -54,6 +54,10 @@ sections before writing a plan.
    were `omitted`. Never discard an action's output: it carries the result.
 7. Check `status`, `appExited`, `crash` and `logErrors` in every result. A
    crash fails the step and includes the report's top frames.
+   Relaunch an app with a plan whose `"initialState"` is `"launch"`, with
+   `launchArguments` when it needs them, not with `xcrun simctl launch` or
+   `devicectl`. The run after an outside relaunch reports `appExited` on its
+   first step.
 8. Wait with `wait-stable` (or `waitStable`) or `wait --id`, not fixed pauses.
    Both settle only when no activity indicator shows.
 9. Batch a path whose screens you know into one `run_steps` call or plan,
