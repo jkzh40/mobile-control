@@ -1,7 +1,8 @@
 // Private XCTest calls: touch paths played as one synthesized event, text
 // typed as one redacted event, XCTest's debug log turned off, the idle waits
-// around each action turned off, the app's process identifier, the apps in
-// front, and screen captures with an encoding and the interface orientation.
+// around each action bounded or turned off, the app's process identifier,
+// the apps in front, and screen captures with an encoding and the interface
+// orientation.
 // They use undocumented classes, selectors and functions of XCTest's
 // frameworks (Xcode 26 and 27), found by name at run time.
 
@@ -67,10 +68,14 @@ NS_ASSUME_NONNULL_BEGIN
 // Waits as XCTest does before or after an action, until the app is idle,
 // animations included. Returns at once while idle waits are off.
 + (BOOL)waitForIdleOfApplication:(XCUIApplication *)application preEvent:(BOOL)preEvent error:(NSError **)error;
-// Turns XCUIApplicationProcess's quiescence waits off or back on, for every
-// later action in the process. XCTest otherwise waits before and after every
-// action until the app is idle, animations included.
-+ (BOOL)setIdleWaitsEnabled:(BOOL)enabled error:(NSError **)error;
+// Replaces XCUIApplicationProcess's quiescence waits, which XCTest runs
+// before and after every action, for the rest of the process. The
+// replacements wait for the app's event loop to idle as XCTest does, then
+// for its animations to end for a few seconds at most, where XCTest waits up
+// to 60 s. Call it once, before the first action.
++ (BOOL)installIdleWaitsWithError:(NSError **)error;
+// Turns the installed idle waits off or back on, for every later action.
++ (void)setIdleWaitsEnabled:(BOOL)enabled;
 @end
 
 // One capture of the main screen, in the panel's layout.

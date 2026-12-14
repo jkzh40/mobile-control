@@ -28,6 +28,7 @@ final class RunnerTests: XCTestCase {
             throw RunnerError("the .xctestrun file lacks \(RunnerEnvironment.port) or \(RunnerEnvironment.token)")
         }
         let idleTimeout = environment[RunnerEnvironment.idleTimeout].flatMap(TimeInterval.init) ?? 1800
+        try MCEventSynthesis.installIdleWaits()
         let screen = try ScreenCapture.measure()
         let executor = CommandExecutor(issues: issues, screen: screen)
         let streamer = FrameStreamer(screen: screen)

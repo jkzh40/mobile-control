@@ -24,6 +24,12 @@
 - (void)waitForQuiescenceIncludingAnimationsIdle:(BOOL)animationsIdle isPreEvent:(BOOL)preEvent;
 @end
 
+@protocol MCQuiescentProcess <NSObject>
+@property(readonly) BOOL foreground;
+- (BOOL)_supportsAnimationsIdleNotifications;
+- (void)_notifyWhenAnimationsAreIdle:(void (^)(NSError *error))reply;
+@end
+
 @protocol MCImageEncoding <NSObject>
 - (instancetype)initWithUniformTypeIdentifier:(NSString *)uti compressionQuality:(double)quality;
 @end
@@ -70,6 +76,58 @@ static BOOL MCFail(NSError **error, NSString *message) {
 }
 
 @end
+
+// Whether XCUIApplicationProcess's quiescence waits wait. XCTest runs them on
+// the main thread only, and the runner sets it there.
+static BOOL MCIdleWaitsEnabled = YES;
+
+// The longest wait for an app's animations to end. XCTest waits until its
+// application state timeout, 60 s, and an app whose animations never end,
+// such as SpringBoard with an icon's menu open, then holds every action for
+// that long. In 34 sessions on an iPad Pro, 26 of 17,589 animation waits that
+// ended took more than 3 s, and 22 of them more than 10 s.
+static const NSTimeInterval MCAnimationsIdleLimit = 3;
+
+// Asks the process to report when its animations are idle. Nil when it
+// cannot report that, or is not in front, which XCTest does not wait for.
+static dispatch_semaphore_t MCAnimationsIdle(id<MCQuiescentProcess> process) {
+    if (!process.foreground || ![process _supportsAnimationsIdleNotifications]) return nil;
+    dispatch_semaphore_t idle = dispatch_semaphore_create(0);
+    [process _notifyWhenAnimationsAreIdle:^(__unused NSError *error) {
+        dispatch_semaphore_signal(idle);
+    }];
+    return idle;
+}
+
+// Waits until idle is signalled or the process leaves the front, at most
+// MCAnimationsIdleLimit. XCTest's replies to its quiescence checks dispatch
+// onto the main queue, so the main run loop runs meanwhile, as in XCTest's
+// own waits.
+static void MCWaitForAnimations(id<MCQuiescentProcess> process, dispatch_semaphore_t idle) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:MCAnimationsIdleLimit];
+    while (dispatch_semaphore_wait(idle, DISPATCH_TIME_NOW) != 0 && process.foreground &&
+           deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.002]];
+    }
+}
+
+// One of XCUIApplicationProcess's quiescence waits, with the signature the
+// replacement blocks take: void, and a BOOL for each argument.
+static Method MCQuiescenceWait(Class process, NSString *name, NSError **error) {
+    Method method = class_getInstanceMethod(process, NSSelectorFromString(name));
+    if (!method) {
+        MCFail(error, [NSString stringWithFormat:@"XCUIApplicationProcess lacks %@", name]);
+        return NULL;
+    }
+    char returnType[8] = {0};
+    method_getReturnType(method, returnType, sizeof(returnType));
+    NSUInteger arguments = [name componentsSeparatedByString:@":"].count - 1 + 2;
+    if (returnType[0] != 'v' || method_getNumberOfArguments(method) != arguments) {
+        MCFail(error, [NSString stringWithFormat:@"%@ changed its signature", name]);
+        return NULL;
+    }
+    return method;
+}
 
 @implementation MCEventSynthesis
 
@@ -354,47 +412,44 @@ static void MCPlaceFrames(id root, XCUIApplication *application) {
     return YES;
 }
 
-+ (BOOL)setIdleWaitsEnabled:(BOOL)enabled error:(NSError **)error {
-    static NSMutableDictionary<NSString *, NSValue *> *originals;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        originals = [NSMutableDictionary dictionary];
-    });
++ (BOOL)installIdleWaitsWithError:(NSError **)error {
     Class process = NSClassFromString(@"XCUIApplicationProcess");
     if (!process) return MCFail(error, @"this Xcode's XCUIAutomation lacks XCUIApplicationProcess");
-    // Both return void in Xcode 26. The checks stop a changed signature from
-    // getting a block of the wrong shape.
-    struct {
-        NSString *selector;
-        id block;
-    } waits[] = {
-        {@"waitForQuiescenceIncludingAnimationsIdle:isPreEvent:",
-         ^(__unused id me, __unused BOOL idle, __unused BOOL pre){
-         }},
-        {@"waitForQuiescenceIncludingAnimationsIdle:usingActivity:isPreEvent:",
-         ^(__unused id me, __unused BOOL idle, __unused id activity, __unused BOOL pre){
-         }},
-    };
-    for (size_t i = 0; i < sizeof(waits) / sizeof(waits[0]); ++i) {
-        SEL selector = NSSelectorFromString(waits[i].selector);
-        Method method = class_getInstanceMethod(process, selector);
-        if (!method) return MCFail(error, [NSString stringWithFormat:@"XCUIApplicationProcess lacks %@", waits[i].selector]);
-        char returnType[8] = {0};
-        method_getReturnType(method, returnType, sizeof(returnType));
-        NSUInteger expectedArguments = [waits[i].selector componentsSeparatedByString:@":"].count - 1 + 2;
-        if (returnType[0] != 'v' || method_getNumberOfArguments(method) != expectedArguments) {
-            return MCFail(error, [NSString stringWithFormat:@"%@ changed its signature", waits[i].selector]);
-        }
-        NSValue *original = originals[waits[i].selector];
-        if (enabled) {
-            if (original) method_setImplementation(method, (IMP)original.pointerValue);
-            [originals removeObjectForKey:waits[i].selector];
-        } else if (!original) {
-            IMP replaced = method_setImplementation(method, imp_implementationWithBlock(waits[i].block));
-            originals[waits[i].selector] = [NSValue valueWithPointer:(const void *)replaced];
+    NSArray<NSString *> *animationCalls =
+        @[ @"foreground", @"_supportsAnimationsIdleNotifications", @"_notifyWhenAnimationsAreIdle:" ];
+    for (NSString *name in animationCalls) {
+        if (![process instancesRespondToSelector:NSSelectorFromString(name)]) {
+            return MCFail(error, [NSString stringWithFormat:@"XCUIApplicationProcess lacks %@", name]);
         }
     }
+    Method withActivity =
+        MCQuiescenceWait(process, @"waitForQuiescenceIncludingAnimationsIdle:usingActivity:isPreEvent:", error);
+    Method plain = MCQuiescenceWait(process, @"waitForQuiescenceIncludingAnimationsIdle:isPreEvent:", error);
+    if (!withActivity || !plain) return NO;
+    typedef void (*Wait)(id, SEL, BOOL, BOOL, BOOL);
+    Wait original = (Wait)method_getImplementation(withActivity);
+    SEL selector = method_getName(withActivity);
+    void (^wait)(id, BOOL, BOOL, BOOL) = ^(id me, BOOL animationsIdle, BOOL usingActivity, BOOL preEvent) {
+        if (!MCIdleWaitsEnabled) return;
+        // Asked before the event loop wait, so the two run at once, as in XCTest.
+        dispatch_semaphore_t idle = animationsIdle ? MCAnimationsIdle(me) : nil;
+        original(me, selector, NO, usingActivity, preEvent);
+        if (idle) MCWaitForAnimations(me, idle);
+    };
+    id withActivityBlock = ^(id me, BOOL animationsIdle, BOOL usingActivity, BOOL preEvent) {
+        wait(me, animationsIdle, usingActivity, preEvent);
+    };
+    // XCTest's version forwards to the one above with an activity.
+    id plainBlock = ^(id me, BOOL animationsIdle, BOOL preEvent) {
+        wait(me, animationsIdle, YES, preEvent);
+    };
+    method_setImplementation(withActivity, imp_implementationWithBlock(withActivityBlock));
+    method_setImplementation(plain, imp_implementationWithBlock(plainBlock));
     return YES;
+}
+
++ (void)setIdleWaitsEnabled:(BOOL)enabled {
+    MCIdleWaitsEnabled = enabled;
 }
 
 @end

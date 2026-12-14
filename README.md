@@ -545,6 +545,9 @@ failed one with its error.
   after each action, once the app has started. Use it while the app animates
   or renders, where each action would otherwise wait seconds. Each run sets
   idle waits as its `waitsForIdle` says, so a run without it waits again.
+  With idle waits on, the wait for the app's animations to end stops after
+  3 s, where XCTest's waits up to 60 s. An app, or SpringBoard, whose
+  animations never end then costs 3 s an action.
 - `reportsChanges: true` makes each step that acts on the app report its
   `changes`. A step's own `reportsChanges` overrides it.
 - `failureContext` (`none`) says what a failed step adds as its `context`:
@@ -1021,9 +1024,13 @@ step with an error naming what is missing.
   `dataSource` and the app as the `application`. An Xcode without them takes
   XCTest's snapshot instead, 30 to 80 % slower, in which SpringBoard's frames
   stay in the portrait layout in landscape.
-- `idleWaits` and `waitsForIdle`: `XCUIApplicationProcess`'s two
-  `waitForQuiescenceIncludingAnimationsIdle:` methods, replaced with ones
-  that return at once.
+- Idle waits: `XCUIApplicationProcess`'s two
+  `waitForQuiescenceIncludingAnimationsIdle:` methods, replaced when the
+  session starts. The replacements wait for the event loop through XCTest's
+  own wait, then for animations through `_supportsAnimationsIdleNotifications`
+  and `_notifyWhenAnimationsAreIdle:`, for at most 3 s while the process is
+  `foreground`. `idleWaits` and `waitsForIdle` false make them return at
+  once. An Xcode without them fails the session start.
 - `XCUIApplication`'s `interfaceOrientation`, for the gesture's event and
   the touch mapping.
 - `XCUIApplication`'s `processID`, to tell that the app exited.

@@ -216,7 +216,7 @@ final class CommandExecutor {
             try current().terminate()
             return nil
         case .idleWaits(let enabled):
-            try MCEventSynthesis.setIdleWaitsEnabled(enabled)
+            MCEventSynthesis.setIdleWaitsEnabled(enabled)
             return nil
         case .wait(let query):
             let element = try ElementFinder(app: current()).existing(located(query))
