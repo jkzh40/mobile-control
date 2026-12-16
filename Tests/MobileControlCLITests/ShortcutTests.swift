@@ -29,6 +29,20 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(Set(shortcuts.values).subtracting(names), [])
     }
 
+    /// Fails when two of a command's options share a name, which
+    /// ArgumentParser rejects on every run of that command.
+    func testEveryCommandsOptionsParse() {
+        var commands = MobileControl.configuration.subcommands
+        while let command = commands.popLast() {
+            commands += command.configuration.subcommands
+            do {
+                _ = try command.parseAsRoot(["--help"])
+            } catch {
+                XCTAssertEqual(command.exitCode(for: error), .success, "\(command): \(error)")
+            }
+        }
+    }
+
     /// Fails if the screen options bypass the rule a plan's selector keeps:
     /// text or an image excludes the tree's fields.
     func testAScreenSelectorOptionExcludesTheElementOptions() throws {
