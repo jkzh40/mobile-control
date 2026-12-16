@@ -97,8 +97,9 @@ on a ref counts from the snapshot it acted on. Any other step counts from the
 last full snapshot. The runner waits up to 2 s: first until no activity
 indicator shows, then until the tree holds still for 0.2 s. `settled` says
 whether it did. When XCTest does not find the app's accessibility server
-(`kAXErrorServerNotFound`), the runner waits 1 s and reads the tree once
-more before the step fails.
+(`kAXErrorServerNotFound`), the runner waits 1 s and settles once more,
+again for up to 2 s, before the step fails. A step can then take up to 5 s
+to settle.
 
 - `added`: the tree line of each new element.
 - `changed`: each changed element with its changes, such as
