@@ -140,22 +140,26 @@ final class CommandExecutor {
     // MARK: - App state
 
     /// The current app's state and pid. An app XCTest still reports as
-    /// running whose process is gone is not running.
+    /// running whose process is gone is not running. XCTest's state lags
+    /// the system's in both directions: it stays runningForeground after
+    /// another app or an alert comes forward, and stays runningBackground
+    /// for a moment after activate. The system's apps in front decide.
     private func process() throws -> (state: AppState, pid: Int32)? {
         guard let app else { return nil }
         let pid = try MCEventSynthesis.processIdentifier(of: app.app).int32Value
         let state = AppState(app.app.state)
-        return (state.isRunning && !Self.isAlive(pid) ? .notRunning : state, pid)
+        guard Self.isAlive(pid) else { return (state.isRunning ? .notRunning : state, pid) }
+        if try MCEventSynthesis.activeProcessIdentifiers().contains(NSNumber(value: pid)) {
+            return (.runningForeground, pid)
+        }
+        return (state.isForeground ? .runningBackground : state, pid)
     }
 
     /// Fails when the current app is not in front. XCTest's queries and
     /// snapshots of such an app do not answer: on an iPad, iPadOS 27.2.1, a
     /// tree of one in the background or suspended took more than 60 s.
-    /// XCTest's state of an app it activated earlier stays runningForeground
-    /// after another app comes forward, so the system's apps in front decide.
     private func requireForeground() throws {
-        let active = try MCEventSynthesis.activeProcessIdentifiers().map(\.int32Value)
-        guard let app, let process = try process(), process.pid > 0, !active.contains(process.pid) else { return }
+        guard let app, let process = try process(), process.pid > 0, !process.state.isForeground else { return }
         let front: String
         if let alert = system.springBoardAlert() {
             front =

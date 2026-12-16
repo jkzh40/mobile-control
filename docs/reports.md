@@ -77,13 +77,18 @@ buttons that the snapshot types as buttons.
 - `launch` and `activate` wait until the system reports the app in front, up
   to 5 s. XCTest returns before then, and a step that read the app right
   after it failed. The wait ends early when SpringBoard shows an alert, at
-  its first look after 1 s, and it never fails the step.
+  its first look after 1 s, and it never fails the step. The system reports
+  the app in front before it shows on screen: a `screenshot` right after
+  `activate` can still show the screen before it. Wait for the screen with
+  `waitStable` or `waitScreen` first.
 
 ## Step results
 
 Each step's result has its `status` (`ok`, `failed`, or `skipped` for an
 optional step that failed), `seconds`, `error` when it failed, its `output`,
-and the app's `appState` after it. The fields below appear when they apply.
+and the app's `appState` after it. `runningForeground` means the system
+reports the app in front. An app XCTest reports in front behind another app
+or an alert is `runningBackground`. The fields below appear when they apply.
 
 ### `changes`
 
