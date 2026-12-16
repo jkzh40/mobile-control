@@ -43,7 +43,10 @@
 
 ## Notes
 
-- Commit one issue per commit with Closes #N. Name the device and Xcode in
-  the message when you checked on the device. Merge straight into main.
-- Prefix gh and git push with GH_TOKEN=$(gh auth token --user jkzh40).
+- One issue per pull request against jeppesen-foreflight/mobile-control
+  `main`, with Closes #N in its body. Name the device and Xcode in the commit
+  message and the pull request when you checked on the device. Never push to
+  `main`.
+- Push branches to the `jepp` remote and open pull requests there as
+  `jack-zhao_jepp`. `jkzh40` cannot see that repository.
 - Stop sessions when done with implementation `mobile-control session stop`
