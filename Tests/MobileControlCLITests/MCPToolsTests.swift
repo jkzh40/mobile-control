@@ -49,6 +49,16 @@ final class MCPToolsTests: XCTestCase {
         XCTAssertEqual(Command.actions.subtracting(words), [])
     }
 
+    /// Claude Code cuts server instructions and a tool description it loads up
+    /// front after 4,096 characters, and its tool search matches only those.
+    func testTheInstructionsAndEachDescriptionFitClaudeCodesCut() throws {
+        XCTAssertLessThanOrEqual(MCPToolCatalog.instructions.count, 4096)
+        for definition in MCPToolCatalog.definitions {
+            let name = try XCTUnwrap(definition["name"]?.string)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(definition["description"]?.string).count, 4096, name)
+        }
+    }
+
     /// Fails if a tool's arguments go back to being read one by one, which
     /// drops a misspelt key and uses the default.
     func testAToolRejectsAKeyItDoesNotDecode() {

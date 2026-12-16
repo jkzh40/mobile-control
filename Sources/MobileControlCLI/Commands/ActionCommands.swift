@@ -179,8 +179,8 @@ struct TapAtCommand: ParsableCommand {
     @Option(help: "points, pixels or normalized.")
     var space: CoordinateSpace = .points
 
-    @Option(help: ArgumentHelp(Self.screenshotHelp, valueName: "path"))
-    var screenshot: String?
+    @Option(name: .customLong("from-screenshot"), help: ArgumentHelp(Self.screenshotHelp, valueName: "path"))
+    var fromScreenshot: String?
 
     @OptionGroup var execution: ExecutionOptions
 
@@ -188,7 +188,7 @@ struct TapAtCommand: ParsableCommand {
         "The screenshot the coordinates came from. Fails without touching when the screen now differs there."
 
     func run() throws {
-        let tap = Step(.tapAt(Point(x: x, y: y), space: space), screenshot: screenshot.map { absolute($0).path })
+        let tap = Step(.tapAt(Point(x: x, y: y), space: space), screenshot: fromScreenshot.map { absolute($0).path })
         try execution.run(target.plan([tap]).steps)
     }
 }
@@ -307,8 +307,9 @@ struct DragCommand: ParsableCommand {
     @Option(help: "Seconds to hold at the end before lifting.")
     var holdSeconds = 0.0
 
-    @Option(help: ArgumentHelp(TapAtCommand.screenshotHelp, valueName: "path"))
-    var screenshot: String?
+    @Option(
+        name: .customLong("from-screenshot"), help: ArgumentHelp(TapAtCommand.screenshotHelp, valueName: "path"))
+    var fromScreenshot: String?
 
     @OptionGroup var execution: ExecutionOptions
 
@@ -316,7 +317,7 @@ struct DragCommand: ParsableCommand {
         let drag = Drag(
             from: Point(x: startX, y: startY), to: Point(x: endX, y: endY), space: space, pressSeconds: pressSeconds,
             velocity: velocity, holdSeconds: holdSeconds)
-        let step = Step(.drag(drag), screenshot: screenshot.map { absolute($0).path })
+        let step = Step(.drag(drag), screenshot: fromScreenshot.map { absolute($0).path })
         try execution.run(target.plan([step]).steps)
     }
 }

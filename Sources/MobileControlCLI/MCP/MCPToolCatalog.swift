@@ -51,58 +51,50 @@ enum MCPToolCatalog {
         tool(
             "run_steps",
             """
-            Run steps on an app in order, stopping at the first that fails. A step is {"action": ..., fields}. \
-            An optional "id" names its result. "optional": true reports a failure as skipped and goes on. \
-            "retry": {"times", "delay" 0.5} plays a failed step again \
-            while its action did not run: for wait, waitGone, exists, assert, tap, doubleTap, press, waitStable, \
-            find, compare and waitScreen.
+            Run steps on an app in order, stopping at the first failure. A step is {"action": ..., fields}. An unknown \
+            field fails the call and lists the action's fields.
+            Each result has status, appState and output. An action also has changes: added lines, changed attributes \
+            by ref, moved groups, removed refs. appExited, crash and logErrors report a crash and new log errors. A \
+            failed step has context: the interactive tree and the elements closest to its selector.
+            Any step: "id" names its result. "optional": true reports a failure as skipped and goes on. "retry": \
+            {"times", "delay" 0.5} replays a failed step whose action did not run, for wait, waitGone, exists, assert, \
+            tap, doubleTap, press, waitStable, find, compare and waitScreen.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
-            whole-text regular expression), and within, a selector for an ancestor. On a screen the tree \
-            does not describe: {"text": ...} or {"image": path}, with minimumScore 0.8, region, space and index, \
-            for tap, doubleTap, press, wait, waitGone and exists. They act on the match found on a screenshot.
-            Element: tap, doubleTap, wait, waitGone, exists (selector, timeout 5). press (selector, timeout, \
-            seconds 1). type (text, optional selector: without one it types into the focused element).
-            assert (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, \
-            hittable or count) fails \
-            with the actual values unless the element meets each expectation.
-            Touch: key (return, delete, tab or space). swipe (direction up, down, left or right, optional selector). \
-            scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the app, until \
-            the element shows, and returns it with its ref. \
-            tapAt (x, y, space). drag (x, y, endX, endY, space, velocity slow, default, fast or points per second, \
-            pressSeconds, holdSeconds). gesture (touches: each finger a list of {x, y, t}, space). On these three, \
-            "screenshot": the path of the screenshot the coordinates came from, which fails the step without \
-            touching when the screen now differs where a finger presses.
-            space: points (default), normalized from 0 to 1, or pixels of a full screenshot. A gesture takes points \
-            or normalized.
+            whole-text regex), and within (an ancestor's selector). On a screen the tree does not describe, tap, \
+            doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
+            region, space and index, matched on a screenshot.
+            Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
+            type (text, and selector with timeout 5, or neither for the focused element). assert (selector, timeout 0, \
+            and exists, value, label, valueContains, labelContains, enabled, selected, hittable or count) fails with \
+            the actual values.
+            Touch: key (key: return, delete, tab or space). swipe (direction up, down, left or right, optional \
+            selector). scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the \
+            app, until the element shows, and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, velocity \
+            slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture (touches: each \
+            finger a list of {x, y, t}). On these three, "screenshot" is the path of the screenshot the coordinates \
+            came from: the step fails without touching where the screen changed since. space: points (default), \
+            normalized from 0 to 1, or pixels of a full screenshot, which gesture does not take.
             Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
-            Device: orientation (portrait, portraitUpsideDown, landscapeLeft, landscapeRight). location (latitude, \
-            longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, interval in s or distance \
-            in m). clearLocation.
-            System, over whichever app is in front: button (button home, volumeUp, volumeDown, action or camera). \
-            openURL (url). siri (text). appearance (light or dark). show (surface appSwitcher, notificationCenter, \
-            controlCenter or spotlight); then read and tap it in com.apple.springboard with initialState none. \
-            alert (button, timeout 5) taps the button with that exact label on the front alert, SpringBoard's, such \
-            as a permission prompt, or the app's.
-            Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier) through simctl \
-            privacy. push (bundleIdentifier, payload object with aps, or path). statusBar (time, batteryLevel, \
-            batteryState, wifiBars, cellularBars, operatorName, or clear true). clipboard (text sets it; without \
-            text it returns the clipboard's text). biometric (event enroll, unenroll, match or fail); match and \
-            fail answer the Face ID or Touch ID prompt in front.
-            App: launch (bundleIdentifier, arguments, environment). activate, target (bundleIdentifier). \
-            terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). uninstall \
-            (bundleIdentifier). resetApp (bundleIdentifier, path) uninstalls and installs again, which clears the \
-            app's data: a device needs path, a simulator reinstalls its installed bundle without one.
-            Read: screenshot, which returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit.
-            Screen, read with Apple Vision on the Mac: see, find, compare and waitScreen take the fields of the \
-            see, find, compare and wait_for_screen tools.
-            Plan: runPlan (path, variables) plays another plan file's start step and commands in place, their ids \
-            prefixed with the step's. ${NAME} in a step's strings takes its value from variables or the server's \
-            environment. Results show the value of a variable named in secrets as ${NAME}.
-            Each result has status, appState and output. An action also has changes: added lines, changed \
-            attributes by ref, moved groups and removed refs. appExited, crash and logErrors report a crash and \
-            new log errors. A failed step has context: the interactive tree and the elements closest to its \
-            selector, or a screenshot.
+            Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
+            faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
+            interval in s or distance in m). clearLocation.
+            System, over whichever app is in front: button (button: home, volumeUp, volumeDown, action or camera). \
+            openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
+            notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
+            initialState none. alert (button, timeout 5) taps that exact label on the front alert, SpringBoard's or \
+            the app's.
+            Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
+            (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
+            cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
+            enroll, unenroll, match or fail): match and fail answer the prompt in front.
+            App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
+            terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). resetApp (bundleIdentifier, \
+            and path on a device) reinstalls the app to clear its data.
+            Read: screenshot returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit. see, find, \
+            compare and waitScreen take the fields of their tools.
+            Plan: runPlan (path, variables) plays another plan file's start step and commands in place. ${NAME} in a \
+            step's strings takes its value from variables or the server's environment.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
@@ -141,7 +133,11 @@ enum MCPToolCatalog {
                     "items": .object([
                         "type": .string("object"), "required": .array([.string("action")]),
                         "description": .string("A step: its action and that action's fields."),
-                        "properties": .object(["action": string("The command."), "id": string("Names the result.")]),
+                        "properties": .object([
+                            "action": .object([
+                                "type": .string("string"), "enum": .array(Command.actions.sorted().map { .string($0) }),
+                            ]), "id": string("Names the result."),
+                        ]),
                     ]),
                 ]),
             ], required: ["bundleIdentifier", "steps"]),
