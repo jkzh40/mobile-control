@@ -1,5 +1,7 @@
+import CoreGraphics
 import Foundation
 import MobileControlKit
+import MobileVision
 
 /// Plays steps in a session in order: location and screen steps on the Mac,
 /// the others on the runner. It writes the files steps return into one directory, named
@@ -56,7 +58,18 @@ public struct StepRunner: Sendable {
             if step.command.runsOnHost {
                 return screen(step, session: session, name: names[index], planned: planned)
             }
-            return try runner(step, redactsText: planned.typesSecret(step))
+            guard let screenshot = step.screenshot else {
+                return try runner(step, redactsText: planned.typesSecret(step))
+            }
+            let checking = Date()
+            var result =
+                try staleScreen(step, seenIn: screenshot, name: names[index], planned: planned)
+                ?? runner(step, redactsText: planned.typesSecret(step))
+            // The step's own time in the runner and on the way is not the check's.
+            var timing = result.timing ?? StepTiming()
+            timing.check = Date().timeIntervalSince(checking) - result.seconds - (timing.transport ?? 0)
+            result.timing = timing
+            return result
         }
         func finish(_ index: Int, _ written: Step, _ result: StepResult) throws -> StepResult {
             var result = result
@@ -116,6 +129,59 @@ public struct StepRunner: Sendable {
         result.timing = result.timing ?? StepTiming()
         result.timing?.transport = max(0, Date().timeIntervalSince(sent) - result.seconds)
         return result
+    }
+
+    /// The failed result of a step whose screenshot, at path, differs from the
+    /// screen now where the step's fingers press, so that the step does not
+    /// act on what moved. Nil when the screen still shows the same there.
+    /// The screen now is written as the step's file with a `-now` suffix.
+    private func staleScreen(_ step: Step, seenIn path: String, name: String, planned: PlanRun) throws
+        -> StepResult?
+    {
+        func failed(_ error: String, appState: AppState? = nil) -> StepResult {
+            StepResult(
+                id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+                error: error, output: nil, appState: appState)
+        }
+        let before: CGImage
+        do {
+            before = try ScreenImage.upright(at: URL(fileURLWithPath: path))
+        } catch {
+            return failed("cannot read the screenshot \(path): \(error.localizedDescription)")
+        }
+        let capture = try runner(Step(.screenshot))
+        guard capture.status == .ok, case .artifact(let captured)? = capture.output, captured.data != nil else {
+            return failed(
+                "cannot capture the screen to compare with \(path): \(capture.error ?? "no image")",
+                appState: capture.appState)
+        }
+        let artifact: Artifact
+        let now: CGImage
+        do {
+            artifact = try hidingSecrets(captured, of: planned)
+            now = try ScreenImage.upright(artifact.data ?? Data())
+        } catch {
+            return failed(
+                "cannot compare the screen with \(path): \(error.localizedDescription)", appState: capture.appState)
+        }
+        let reason: String
+        if !PatchComparator.sameShape(before, now) {
+            reason = "the screen's shape differs from \(path): the device turned, or the screenshot is cropped"
+        } else if let change = ScreenFreshness.change(
+            of: step.command, before: before, now: now, scale: artifact.scale ?? 1)
+        {
+            let point = change.touch.point
+            reason = String(
+                format: "the screen changed at %g,%g in %@ since %@ (a grey difference of %.0f)", point.x, point.y,
+                change.touch.space.rawValue, path, change.difference)
+        } else {
+            return nil
+        }
+        let file = artifacts.appending(path: "\(name)-now.\(artifact.fileExtension)")
+        try artifact.data?.write(to: file)
+        return failed(
+            "\(reason), so the step did not act: read the coordinates again from the screen now, \(file.path)",
+            appState: capture.appState)
     }
 
     /// The screen after step failed: the interactive tree, or a screenshot

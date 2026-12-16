@@ -182,8 +182,8 @@ public struct ScreenWait: Sendable, Equatable {
 
 extension Plan {
     /// The plan with each relative reference image path, the path of each
-    /// plan it runs, of each app it installs and of each push payload,
-    /// resolved against directory, the plan file's.
+    /// plan it runs, of each app it installs, of each push payload and of
+    /// each step's screenshot, resolved against directory, the plan file's.
     public func resolvingReferences(relativeTo directory: URL) -> Plan {
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path
@@ -211,8 +211,12 @@ extension Plan {
             }
         }
         var plan = self
-        for index in plan.commands.indices { plan.commands[index].command = resolving(plan.commands[index].command) }
-        for index in plan.finally.indices { plan.finally[index].command = resolving(plan.finally[index].command) }
+        func resolving(_ step: inout Step) {
+            step.command = resolving(step.command)
+            step.screenshot = step.screenshot.map(resolved)
+        }
+        for index in plan.commands.indices { resolving(&plan.commands[index]) }
+        for index in plan.finally.indices { resolving(&plan.finally[index]) }
         return plan
     }
 }

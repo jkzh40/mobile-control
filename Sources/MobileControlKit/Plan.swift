@@ -5,6 +5,9 @@ import Foundation
 /// failure does to the run. Nil reportsChanges and failureContext take the
 /// plan's.
 public struct Step: Codable, Sendable, Equatable {
+    /// The actions that take a screenshot to check their coordinates against.
+    public static let screenshotActions: Set<String> = ["tapAt", "drag", "gesture"]
+
     public var id: String?
     public var command: Command
     public var reportsChanges: Bool?
@@ -12,13 +15,16 @@ public struct Step: Codable, Sendable, Equatable {
     /// Whether a failure is reported as skipped, and the run goes on.
     public var optional: Bool
     public var retry: Retry?
+    /// The screenshot the step's coordinates were read from. The step fails
+    /// without touching the screen when the screen now differs there.
+    public var screenshot: String?
     /// Whether a plan added the step before its commands to set the app up.
     /// It is not coded: a plan's own steps are never prologue.
     public var isPrologue: Bool
 
     public init(
         id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, failureContext: FailureContext? = nil,
-        optional: Bool = false, retry: Retry? = nil, isPrologue: Bool = false
+        optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil, isPrologue: Bool = false
     ) {
         self.id = id
         self.command = command
@@ -26,10 +32,11 @@ public struct Step: Codable, Sendable, Equatable {
         self.failureContext = failureContext
         self.optional = optional
         self.retry = retry
+        self.screenshot = screenshot
         self.isPrologue = isPrologue
     }
 
-    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext, optional, retry }
+    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext, optional, retry, screenshot }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
@@ -38,6 +45,7 @@ public struct Step: Codable, Sendable, Equatable {
         failureContext = try container.decodeIfPresent(FailureContext.self, forKey: .failureContext)
         optional = try container.decodeIfPresent(Bool.self, forKey: .optional) ?? false
         retry = try container.decodeIfPresent(Retry.self, forKey: .retry)
+        screenshot = try container.decodeIfPresent(String.self, forKey: .screenshot)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
         isPrologue = false
         if optional, case .runPlan = command {
@@ -51,6 +59,12 @@ public struct Step: Codable, Sendable, Equatable {
                     "\(command.action) takes no retry: a repeat after a partial attempt could act twice. Retry "
                     + Retry.actions.sorted().joined(separator: ", "))
         }
+        if screenshot != nil, !Self.screenshotActions.contains(command.action) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .screenshot, in: container,
+                debugDescription:
+                    "\(command.action) takes no screenshot: only tapAt, drag and gesture act at coordinates")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -61,6 +75,7 @@ public struct Step: Codable, Sendable, Equatable {
         try container.encodeIfPresent(failureContext, forKey: .failureContext)
         if optional { try container.encode(optional, forKey: .optional) }
         try container.encodeIfPresent(retry, forKey: .retry)
+        try container.encodeIfPresent(screenshot, forKey: .screenshot)
     }
 }
 
@@ -277,7 +292,8 @@ public struct Plan: Codable, Sendable, Equatable {
             Step(
                 id: step.id ?? "\(prefix)\(index + 1)-\(step.command.action)", step.command,
                 reportsChanges: step.reportsChanges ?? reportsChanges,
-                failureContext: step.failureContext ?? failureContext, optional: step.optional, retry: step.retry)
+                failureContext: step.failureContext ?? failureContext, optional: step.optional, retry: step.retry,
+                screenshot: step.screenshot)
         }
     }
 }

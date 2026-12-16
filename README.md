@@ -98,7 +98,7 @@ mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50]
 mobile-control tap <bundle-id> --ref e12            # an element of the last tree
 mobile-control tap <bundle-id> --type button --id login.submit
 mobile-control tap <bundle-id> --text General       # text or --image icon.png on the screen
-mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized
+mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--screenshot shot.png]   # fails if the screen moved there
 mobile-control element-at <bundle-id> 64 108 --space pixels   # what is at a point
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
 mobile-control type <bundle-id> "more text"          # into the focused element
@@ -284,7 +284,8 @@ and the app's `appState` after it. These come when they apply:
   in or the changes count from, and XCUITest's query), `action` and
   `settle` (the wait for the tree to hold still, and the changes). The Mac
   adds `transport` (the request's round trip outside the runner: the
-  connection, coding, and a wait behind another request), `context` and
+  connection, coding, and a wait behind another request), `check` (a
+  [screenshot check](#coordinates-from-a-screenshot)), `context` and
   `diagnostics` (the app's log and crash reports). A stage the step did not
   go through is left out. MCP tools leave `timing` out. The journal keeps it.
 - `attempts`: the errors of the attempts before the last, of a step that
@@ -586,6 +587,9 @@ failed one with its error.
   `waitScreen` take a retry. Other actions do not: a partial `type`,
   `gesture` or `drag` changes the screen, and a repeat would type or move
   twice.
+- `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
+  screenshot its coordinates came from. See
+  [Coordinates from a screenshot](#coordinates-from-a-screenshot).
 - A plan has no conditions or loops. A flow that needs them is a script
   that calls `steps` or `run`.
 - A step's `id` names its result and files. A step without one gets its
@@ -701,6 +705,39 @@ below the fold or a lazy list that creates rows as they near the screen:
   change, the end of the content, with the swipe count.
 - Its output is the element, with its ref. It takes no screen selector and
   no `retry`: a repeat would swipe again.
+
+### Coordinates from a screenshot
+
+A coordinate read from a screenshot goes stale when the screen moves: a
+scroll, a sheet or a turn puts something else under the finger, and the tap
+succeeds on it. A `tapAt`, `drag` or `gesture` step with a `screenshot`
+checks first:
+
+```json
+{"action": "tapAt", "x": 1180, "y": 840, "space": "pixels", "screenshot": "/path/to/03-find.png"}
+```
+
+- The step captures the screen, and compares a square around each point
+  where a finger presses with the same square of the screenshot: a tap's
+  point, a drag's start and each finger's first sample. The square's side
+  is 8% of the screen's short edge.
+- It fails without touching when a square's mean grey difference is 10 or
+  more, of 255, or when the screen's shape differs from the screenshot's:
+  the device turned, or the screenshot is cropped. The error names the
+  point and the screen now, written as `NN-<step id>-now.png`.
+- The screenshot is a full one or scaled, such as the JPEG of MCP
+  `screenshot`. Pixels are those of a full screenshot. Points and
+  normalized coordinates count from the screen's top-left, as they do in an
+  app that fills the screen.
+- On an iPad Pro, iPadOS 27.2.1, the check took about 0.25 s. A JPEG of a
+  still screen differed from its PNG by 5 or less, and text in a list
+  scrolled by 28 points by 14.5 or more. A blank area that moved, such as
+  the empty part of a scrolled row, can look the same and pass.
+- With a secret, the screen now is covered as a screenshot is before the
+  comparison. An exported plan leaves the screenshot out: a replay has no
+  screenshot of its own. A relative path resolves against the plan file's
+  directory, and `--screenshot` on `tap-at` and `drag` against the current
+  one.
 
 ### Screen selectors
 

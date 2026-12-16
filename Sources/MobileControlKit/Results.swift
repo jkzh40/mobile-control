@@ -429,6 +429,8 @@ public struct StepTiming: Codable, Sendable, Equatable {
     /// The request's round trip outside the runner's step: the connection,
     /// coding, and waiting behind another request.
     public var transport: Double?
+    /// The Mac capturing the screen and comparing it with the step's screenshot.
+    public var check: Double?
     /// The Mac reading the screen after a failed step, for its context.
     public var context: Double?
     /// The Mac reading the app's log and crash reports.
@@ -436,12 +438,13 @@ public struct StepTiming: Codable, Sendable, Equatable {
 
     public init(
         lookup: Double? = nil, action: Double? = nil, settle: Double? = nil, transport: Double? = nil,
-        context: Double? = nil, diagnostics: Double? = nil
+        check: Double? = nil, context: Double? = nil, diagnostics: Double? = nil
     ) {
         self.lookup = lookup
         self.action = action
         self.settle = settle
         self.transport = transport
+        self.check = check
         self.context = context
         self.diagnostics = diagnostics
     }

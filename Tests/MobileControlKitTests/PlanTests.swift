@@ -228,6 +228,21 @@ final class PlanTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(type.utf8)))
     }
 
+    /// The screenshot of a plan's step resolves against the plan's directory,
+    /// and a step that acts at no coordinate takes none.
+    func testAScreenshotGoesWithCoordinatesAndResolvesFromThePlansDirectory() throws {
+        let json = """
+            {"version": 10, "bundleIdentifier": "a", "commands": [
+              {"action": "tapAt", "x": 1, "y": 2, "screenshot": "shots/home.png"}
+            ]}
+            """
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
+            .resolvingReferences(relativeTo: URL(fileURLWithPath: "/plans"))
+        XCTAssertEqual(plan.commandSteps.first?.screenshot, "/plans/shots/home.png")
+        let tap = #"{"action": "tap", "selector": {"label": "x"}, "screenshot": "a.png"}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(tap.utf8)))
+    }
+
     func testANegativeTimeoutFailsToDecode() {
         let json = #"{"action": "wait", "selector": {"label": "x"}, "timeout": -5}"#
         XCTAssertThrowsError(try JSONDecoder().decode(Step.self, from: Data(json.utf8)))

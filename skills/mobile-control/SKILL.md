@@ -46,7 +46,10 @@ sections before writing a plan.
 4. Read the screen with `tree`: one line per element, with a ref such as
    `e12`. Narrow it with `--interactive`, `--root e12` or `--max-elements`.
    Take a screenshot only for what the tree does not show: rendered content,
-   colour, images. Crop it to a ref with the MCP `screenshot` tool.
+   colour, images. Crop it to a ref with the MCP `screenshot` tool. A
+   `tapAt`, `drag` or `gesture` whose coordinates came from a screenshot
+   takes its path as `"screenshot"`, and fails instead of acting where the
+   screen moved since.
 5. Act on a ref from the latest tree: `mobile-control tap <bundle-id> --ref e12`,
    or `{"selector": {"ref": "e12"}}` in `run_steps`. A ref names exactly the
    element the tree showed. Fall back to `--id`, then `--label`, with a type.

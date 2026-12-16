@@ -179,9 +179,18 @@ struct TapAtCommand: ParsableCommand {
     @Option(help: "points, pixels or normalized.")
     var space: CoordinateSpace = .points
 
+    @Option(help: ArgumentHelp(Self.screenshotHelp, valueName: "path"))
+    var screenshot: String?
+
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(.tapAt(Point(x: x, y: y), space: space))) }
+    static let screenshotHelp =
+        "The screenshot the coordinates came from. Fails without touching when the screen now differs there."
+
+    func run() throws {
+        let tap = Step(.tapAt(Point(x: x, y: y), space: space), screenshot: screenshot.map { absolute($0).path })
+        try execution.run(target.plan([tap]).steps)
+    }
 }
 
 struct ElementAtCommand: ParsableCommand {
@@ -298,13 +307,17 @@ struct DragCommand: ParsableCommand {
     @Option(help: "Seconds to hold at the end before lifting.")
     var holdSeconds = 0.0
 
+    @Option(help: ArgumentHelp(TapAtCommand.screenshotHelp, valueName: "path"))
+    var screenshot: String?
+
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws {
         let drag = Drag(
             from: Point(x: startX, y: startY), to: Point(x: endX, y: endY), space: space, pressSeconds: pressSeconds,
             velocity: velocity, holdSeconds: holdSeconds)
-        try execution.run(target.steps(.drag(drag)))
+        let step = Step(.drag(drag), screenshot: screenshot.map { absolute($0).path })
+        try execution.run(target.plan([step]).steps)
     }
 }
 

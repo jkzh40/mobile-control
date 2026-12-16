@@ -281,6 +281,44 @@ extension SessionTests {
         XCTAssertEqual(try session.journal.entries().last?.step?.command, .type(nil, text: "${PASSWORD}"))
     }
 
+    /// A tap read from a screenshot does not land where the screen has since
+    /// changed: it fails before the runner taps, and names the screen now.
+    func testATapAtAPointThatChangedSinceItsScreenshotDoesNotTap() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let seen = root.appending(path: "seen.png")
+        try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 150, y: 100)).write(to: seen)
+        let moved = try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 150, y: 200))
+        let runner = try FakeRunner { step in
+            var result = StepResult(
+                id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0,
+                output: step.command == .screenshot
+                    ? .artifact(Artifact(fileExtension: "png", data: moved, scale: 2)) : nil)
+            result.appState = .runningForeground
+            return result
+        }
+        let stepRunner = StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root),
+            artifacts: root.appending(path: "run"))
+        func tap(_ x: Double, _ y: Double) -> Step {
+            Step(
+                id: "tap", .tapAt(Point(x: x, y: y), space: .points), failureContext: FailureContext.none,
+                screenshot: seen.path)
+        }
+
+        // In points at 2 pixels a point: the glyph at 174,124 moved away, and
+        // the empty corner at 270,270 shows as it did.
+        let stale = try stepRunner.run(PlanRun(steps: [tap(87, 62)])).results
+        let fresh = try stepRunner.run(PlanRun(steps: [tap(10, 10)])).results
+
+        XCTAssertEqual(stale.map(\.status), [.failed])
+        XCTAssertNil(stale[0].performed)
+        XCTAssertEqual(stale[0].error?.contains(root.appending(path: "run/01-tap-now.png").path), true)
+        XCTAssertEqual(fresh.map(\.status), [.ok])
+        XCTAssertEqual(runner.received.map(\.command.action), ["screenshot", "screenshot", "tapAt"])
+    }
+
     /// A grey PNG with an asymmetric dark glyph, 48 pixels square, at origin
     /// from the top left.
     private static func png(width: Int, height: Int, glyphAt origin: CGPoint) throws -> Data {

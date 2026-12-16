@@ -13,7 +13,9 @@ enum MCPToolCatalog {
         3. Read each action's changes instead of calling tree again. Call tree when changes.settled is false or \
         lines were omitted.
         4. Check status, appExited, crash and logErrors in every result.
-        5. Take a screenshot only for what the tree does not show, and crop it with ref or region.
+        5. Take a screenshot only for what the tree does not show, and crop it with ref or region. A tapAt, drag \
+        or gesture whose coordinates came from a screenshot takes its path as "screenshot", so that it does not \
+        act where the screen has moved since.
         6. Wait with waitStable or wait, not pause.
         7. On a screen the tree does not describe, such as a game or a map, read it with see, and act and wait \
         with a selector of text or an image: {"text": "Play"}, which finds it on a screenshot.
@@ -68,7 +70,9 @@ enum MCPToolCatalog {
             scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the app, until \
             the element shows, and returns it with its ref. \
             tapAt (x, y, space). drag (x, y, endX, endY, space, velocity slow, default, fast or points per second, \
-            pressSeconds, holdSeconds). gesture (touches: each finger a list of {x, y, t}, space).
+            pressSeconds, holdSeconds). gesture (touches: each finger a list of {x, y, t}, space). On these three, \
+            "screenshot": the path of the screenshot the coordinates came from, which fails the step without \
+            touching when the screen now differs where a finger presses.
             space: points (default), normalized from 0 to 1, or pixels of a full screenshot. A gesture takes points \
             or normalized.
             Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
