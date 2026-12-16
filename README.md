@@ -243,7 +243,10 @@ attribute.
   matches, in tree order, when the tree it came from holds more than one. A
   step on a ref reports that selector as `resolvedSelector`.
 - A tap at the centre of a frame does not check that the element takes hits:
-  an overlay above it takes the tap.
+  an overlay above it takes the tap. The keyboard is the exception: a step
+  whose element's centre lies under the keyboard, and is not one of the
+  keyboard's keys, fails without tapping. Such a tap presses a key, or on
+  an iPad, iPadOS 27.2.1, lands between keys, does nothing, and succeeds.
 - A step that reads the app's elements or frame fails at once when the app
   is not in front, and says to `activate` it: every element action, `tree`,
   `describe` and `audit`. On an iPad, iPadOS 27.2.1, XCTest did not answer

@@ -35,6 +35,22 @@ final class HitTestTests: XCTestCase {
         XCTAssertEqual(window.path(to: Point(x: 55, y: 55)).map(\.label), ["window", "badge above"])
     }
 
+    /// A tap at the centre of a field under the keyboard would press a key,
+    /// and a tap on a key is meant for the keyboard.
+    func testTheKeyboardCoversWhatLiesUnderItButNotItsOwnKeys() {
+        let key = ElementNode(
+            type: "key", identifier: "", label: "q", title: "", value: nil, placeholder: nil, enabled: true,
+            selected: false, frame: Frame(x: 0, y: 70, width: 10, height: 10), children: [])
+        var keyboard = node("keyboard", Frame(x: 0, y: 60, width: 100, height: 40), [key])
+        keyboard.type = "keyboard"
+        let field = node("field", Frame(x: 0, y: 65, width: 100, height: 20))
+        let app = node("app", Frame(x: 0, y: 0, width: 100, height: 100), [field, keyboard])
+
+        XCTAssertEqual(app.keyboard(covering: field.frame.center, apartFrom: field), keyboard)
+        XCTAssertNil(app.keyboard(covering: key.frame.center, apartFrom: key))
+        XCTAssertNil(app.keyboard(covering: Point(x: 50, y: 30), apartFrom: field))
+    }
+
     func testAPointOutsideFindsNothingAndTheResultHasNoChildren() {
         XCTAssertEqual(window.path(to: Point(x: 150, y: 15)), [])
         XCTAssertTrue(window.path(to: Point(x: 5, y: 15)).allSatisfy { $0.children == nil })

@@ -465,7 +465,8 @@ final class CommandExecutor {
     /// snapshot, shows it inside the app, and otherwise on the element
     /// XCUITest finds, which waits for it and scrolls to it. XCUITest's query
     /// can miss an element the snapshot shows: on iOS 27 it types some
-    /// SwiftUI buttons as other.
+    /// SwiftUI buttons as other. Fails without acting when the keyboard
+    /// covers the centre, where the tap would press a key.
     private func acting(
         on query: ElementQuery, in tree: ElementNode?, at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void,
         on element: (XCUIElement) throws -> Void
@@ -475,6 +476,13 @@ final class CommandExecutor {
             let centre = touches.centre(of: node.frame, in: tree.frame)
         {
             if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+            if let keyboard = tree.keyboard(covering: node.frame.center, apartFrom: node) {
+                let name = [node.ref, node.type].compactMap { $0 }.joined(separator: " ")
+                let keyboardName = keyboard.ref.map { "the keyboard \($0)" } ?? "the keyboard"
+                throw RunnerError(
+                    "the centre of \(name) is under \(keyboardName), so a tap would press a key: dismiss the "
+                        + "keyboard or scroll the element above it first")
+            }
             try point(touches, centre, tree.frame.cgRect)
             return .element(ElementSnapshot(node))
         }

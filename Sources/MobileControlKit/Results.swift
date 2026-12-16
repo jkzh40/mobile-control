@@ -92,6 +92,21 @@ extension ElementNode {
     }
 }
 
+extension ElementNode {
+    /// The keyboard whose frame holds point, when target is not one of its
+    /// own elements. A tap there lands on a key instead of target.
+    public func keyboard(covering point: Point, apartFrom target: ElementNode) -> ElementNode? {
+        if type == ElementTypeName.keyboard.rawValue {
+            return frame.contains(point) && !holds(target) ? self : nil
+        }
+        return children?.lazy.compactMap { $0.keyboard(covering: point, apartFrom: target) }.first
+    }
+
+    private func holds(_ node: ElementNode) -> Bool {
+        self == node || (children ?? []).contains { $0.holds(node) }
+    }
+}
+
 extension Frame {
     public var center: Point { Point(x: x + width / 2, y: y + height / 2) }
 
