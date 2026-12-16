@@ -23,6 +23,11 @@ final class CommandExecutor {
     /// look queries SpringBoard. On an iPad Pro the wait took up to 0.4 s
     /// without an alert, so the first look comes after that.
     static let frontAlertLook: TimeInterval = 1
+    /// The wait before the read of the screen after an action tries once
+    /// more, when XCTest did not find the app's accessibility server. The
+    /// error came once after a tap or drag that ran, while the app kept
+    /// running, and the step failed. A later read found the screen.
+    static let serverNotFoundWait: TimeInterval = 1
 
     private let issues: IssueLog
     private let screen: ScreenCapture
@@ -259,8 +264,21 @@ final class CommandExecutor {
     }
 
     private func changes(since baseline: [CompactTree.Entry]?) throws -> ScreenChanges {
-        let (_, settled) = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout)
+        let settled: Bool
+        do {
+            settled = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout).settled
+        } catch let error where Self.isServerNotFound(error) {
+            Thread.sleep(forTimeInterval: Self.serverNotFoundWait)
+            settled = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout).settled
+        }
         return CompactTree.changes(from: baseline, to: lastEntries ?? [], settled: settled, limit: Self.changesLimit)
+    }
+
+    /// Whether XCTest's snapshot failed because it did not find the app's
+    /// accessibility server. XCTest names the AXError only in its message:
+    /// "Error kAXErrorServerNotFound getting snapshot for element …".
+    private static func isServerNotFound(_ error: Error) -> Bool {
+        error.localizedDescription.contains("kAXErrorServerNotFound")
     }
 
     // MARK: - Commands

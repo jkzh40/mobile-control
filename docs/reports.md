@@ -96,7 +96,9 @@ What a step that acts on the app changed in the tree, keyed by ref. An action
 on a ref counts from the snapshot it acted on. Any other step counts from the
 last full snapshot. The runner waits up to 2 s: first until no activity
 indicator shows, then until the tree holds still for 0.2 s. `settled` says
-whether it did.
+whether it did. When XCTest does not find the app's accessibility server
+(`kAXErrorServerNotFound`), the runner waits 1 s and reads the tree once
+more before the step fails.
 
 - `added`: the tree line of each new element.
 - `changed`: each changed element with its changes, such as
