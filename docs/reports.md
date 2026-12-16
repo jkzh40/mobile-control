@@ -1,0 +1,179 @@
+# Trees and reports
+
+## Trees
+
+`tree` prints one line per element worth reading, indented one space per
+shown ancestor:
+
+```
+e1 application "FliteDeckPro" @0,0,1032x1376
+  e25 button "Route Info" #flightNotesButton ={"selected":"false"} @78,80,93x28
+```
+
+A line holds the ref, the type, the label, `#` and the identifier, `=` and
+the value, the frame in points, and `disabled` or `selected`. A JSON object
+value shows with sorted keys. `--json` prints the whole tree with every
+attribute.
+
+An element shows when its frame is not empty and it has an identifier, a
+label, a value or a placeholder, or takes input. These are left out or
+folded:
+
+- text or an image without an identifier that repeats its parent's label
+- a keyboard, which shows as one line
+
+## Refs
+
+A ref names an element for the session: `--ref e25`, or `{"ref": "e25"}` as a
+plan's selector. A ref never names another element later in the session.
+
+- Some elements have an identifier that no other element of their type has
+  shared in the session. Such an element keeps its ref while it keeps its
+  type and identifier, wherever the app moves it.
+- Any other element keeps its ref while it keeps all of these:
+  1. its type
+  2. its label or shared identifier
+  3. its nearest uniquely identified ancestor
+  4. the last uniquely identified element before it in that ancestor
+- So in a list, a row's text and icons keep their refs while rows above
+  scroll away.
+
+When the tree holds more than one match, a selector built from a ref carries
+the element's `index` among its matches, in tree order. A step on a ref
+reports that selector as `resolvedSelector`.
+
+## How actions find elements
+
+`tap`, `doubleTap`, `press` and `type` take a snapshot, find the element in it
+by ref or selector, and act at the centre of its frame. A snapshot takes about
+0.05 s on a simulator and 0.1 to 0.2 s on a device. This skips XCUITest's
+element query, which takes about a second and, on iOS 27, misses some SwiftUI
+buttons that the snapshot types as buttons.
+
+- When the snapshot does not show the element inside the app, they fall back
+  to the query, which waits for it. A ref is queried by type and identifier,
+  or else by type and label.
+- `exists` on a ref reads the snapshot. `wait`, `waitGone` and `swipe` use
+  the query.
+- A tap at a frame's centre, `tapAt`, and the touches of `doubleTap` and
+  `press` play as one synthesized event between XCTest's idle waits. This
+  skips XCTest's interruption check and app lookups, about 0.5 s per tap on
+  a device. A system alert in front takes such a tap: answer it with
+  [`alert`](system.md#alerts-and-permissions).
+- A tap at a frame's centre does not check that the element takes hits. An
+  overlay above it takes the tap.
+- The keyboard is the exception. A step whose element's centre lies under the
+  keyboard, and is not a keyboard key, fails without tapping. Such a tap
+  would press a key, or on iPadOS 27.2.1 land between keys and succeed
+  without effect.
+- A step that reads the app's elements or frame fails at once when the app is
+  not in front, and says to `activate` it. This covers every element action,
+  `tree`, `describe` and `audit`. On iPadOS 27.2.1, XCTest did not answer such
+  a step within 60 s. `screenshot`, `pause`, `button`, `alert` and the other
+  system steps still run.
+
+## Step results
+
+Each step's result has its `status` (`ok`, `failed`, or `skipped` for an
+optional step that failed), `seconds`, `error` when it failed, its `output`,
+and the app's `appState` after it. The fields below appear when they apply.
+
+### `changes`
+
+What a step that acts on the app changed in the tree, keyed by ref. An action
+on a ref counts from the snapshot it acted on. Any other step counts from the
+last full snapshot. The runner waits up to 2 s: first until no activity
+indicator shows, then until the tree holds still for 0.2 s. `settled` says
+whether it did.
+
+- `added`: the tree line of each new element.
+- `changed`: each changed element with its changes, such as
+  `e24 button "Flight" #flightButton: value.selected "false"→"true"` or
+  `@5,80,63x28→5,90,63x28`. A JSON value shows only its changed keys. Three
+  or more elements that moved by the same offset, within a point, share a
+  line, as a scroll moves them: `moved 0,-556: e205 e207 e208`.
+- `removed`: the ref, type, label and identifier of each element that is
+  gone.
+
+A report lists at most 120 lines and counts the rest in `omitted`.
+
+Interactive calls report changes: shortcuts unless `--no-changes` is given,
+and MCP tools unless `reportsChanges` is false. A plan file reports them only
+when the plan or the step sets `reportsChanges`. A replay checks its steps'
+results, and the changes cost a snapshot after each action.
+
+### `timing`
+
+Where the step's seconds went. A stage the step skipped is left out. MCP tools
+leave `timing` out, and the journal keeps it.
+
+| Stage | Measured by | Covers |
+| --- | --- | --- |
+| `lookup` | runner | The check that the app is in front, the snapshot, and XCUITest's query |
+| `action` | runner | The action itself |
+| `settle` | runner | The wait for the tree to hold still, and the changes |
+| `transport` | Mac | The round trip outside the runner: connection, coding, and waits behind other requests |
+| `check` | Mac | A [screenshot check](plans.md#coordinates-from-a-screenshot) |
+| `context` | Mac | The failure context |
+| `diagnostics` | Mac | The app's log and crash reports |
+
+### `attempts`
+
+The errors of earlier attempts, for a step that retried. See
+[Plans](plans.md#step-options).
+
+### `performed`
+
+True on a failed step whose action ran, such as a tap whose changes cannot be
+read.
+
+### `context`
+
+What the screen showed after a failed step that looks for an element or acts
+on the screen, while the app is in front. The caller then needs no second
+call to read it. `failureContext` chooses what:
+
+- `tree`: `tree`, the interactive tree as compact text, at most 60 lines. Also
+  `nearby`, at most 5 elements the selector may have meant. First come those
+  whose identifier or label equals the selector's, of any type. Then come the
+  closest, ignoring case. An element is close when its text is at most 15% of
+  its characters apart from the selector's. It is also close when one text
+  holds the other, at up to twice the selector's length. A tree without
+  interactive elements gives a screenshot instead.
+- `screenshot`: `screenshot`, the path of `NN-<step id>-context.png`.
+- `none`: nothing.
+
+Interactive calls default to `tree`: shortcuts, `steps` and MCP `run_steps`. A
+plan file defaults to `none`.
+
+### `appExited`
+
+The app stopped since the previous step, or during this one, without a step
+that stops it. The step fails.
+
+When the exit came before the step, the step did not run. The exceptions are
+steps that do not need the app as it was: `launch`, `activate`, `terminate`,
+`target`, `button`, `openURL`, `siri`, `appearance` and `show`. They run and
+keep `appExited`. So the prologue's `activate` brings forward an app
+relaunched outside mobile-control.
+
+The runner tracks the app's process, since XCTest reports a crashed app as
+running until a query touches it.
+
+### `crash`
+
+The crash report of an app that exited: process, exception, signal,
+termination reason, and the crashed thread's top frames. The full `.ips` goes
+into the run's directory.
+
+- A simulator's reports come from `~/Library/Logs/DiagnosticReports`,
+  filtered by the simulator's UDID and the app.
+- A device's reports come through devicectl.
+- An app that exits without crashing leaves no report. The search gives up
+  after 10 s.
+
+### `logErrors`
+
+On a simulator, the app's errors and faults logged since the previous step.
+Repeats fold into one line with a `count`. At most 20 are listed and the rest
+are counted in `logErrorsOmitted`. See [App logs](sessions.md#app-logs).

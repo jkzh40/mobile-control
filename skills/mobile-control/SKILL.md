@@ -13,9 +13,11 @@ description: >-
 # mobile-control
 
 The `mobile-control` CLI (on PATH, a link into `~/Developer/tools/mobile-control`)
-drives an installed app through a signed XCUITest runner. The full reference
-is `~/Developer/tools/mobile-control/README.md`: read its Plans and Timed gestures
-sections before writing a plan.
+drives an installed app through a signed XCUITest runner.
+`~/Developer/tools/mobile-control/README.md` lists the commands and their
+shared options. The rest of the reference is in `docs/` beside it. Read
+`docs/plans.md` and the Timed gestures section of `docs/system.md` before
+writing a plan.
 
 ## Choose the interface
 

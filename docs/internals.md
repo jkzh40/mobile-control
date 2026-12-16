@@ -1,0 +1,43 @@
+# Private XCTest APIs
+
+The runner uses undocumented parts of XCTest's frameworks in ten places. It
+finds them by name at run time in `EventSynthesis.m`. An Xcode that changes
+one fails the step with an error naming what is missing.
+
+| Feature | Private API |
+| --- | --- |
+| `gesture`, and a tap at a point | `XCPointerEventPath` and `XCSynthesizedEventRecord` |
+| A tap at a point waits for the app to idle, as XCTest's own tap does | `XCUIApplication`'s `currentProcess` and its `waitForQuiescenceIncludingAnimationsIdle:isPreEvent:` |
+| `type` with a secret | `XCPointerEventPath`'s `initForTextInput` and `typeText:atOffset:typingSpeed:shouldRedact:`, in an `XCSynthesizedEventRecord` |
+| `type` with a secret turns off XCTest's debug log, which the result bundle keeps, for the rest of the session | `XCSetDebugLogger` and `XCTASSetDebugLogger` |
+| The gesture's event and the touch mapping | `XCUIApplication`'s `interfaceOrientation` |
+| Telling that the app exited | `XCUIApplication`'s `processID` |
+| Telling that the app is in front before a step reads its elements | `XCUIDevice`'s `accessibilityInterface` and its `activeApplications` |
+| Screen capture | `XCTRunnerDaemonSession`'s `requestScreenshotWithRequest:withReply:` with an `XCTScreenshotRequest` and an `XCTImageEncoding`, its `getInterfaceOrientationWithReply:`, and `XCUIScreen`'s `displayID` |
+
+## Snapshots
+
+Snapshots of the app's elements use `XCUIDevice`'s `accessibilityInterface`
+and its `requestSnapshotForElement:attributes:parameters:error:`. They ask
+only for the attributes the tree reads, through `XCElementSnapshot`'s
+`axAttributesForElementSnapshotKeyPaths:isMacOS:`.
+
+The frames go into the app's interface orientation through
+`XCElementSnapshot`'s `hostingAndOrientationTransformedRect:error:` and
+`userOrientationTransformedEventSynthesisRect:error:`. These are probed once
+per `windowContextID` and `displayID`, with the app's `currentProcess` as the
+`dataSource` and the app as the `application`.
+
+An Xcode without these APIs takes XCTest's own snapshot instead. It is 30 to
+80% slower, and SpringBoard's frames stay in the portrait layout in
+landscape.
+
+## Idle waits
+
+The runner replaces `XCUIApplicationProcess`'s two
+`waitForQuiescenceIncludingAnimationsIdle:` methods when the session starts.
+The replacements wait for the event loop through XCTest's own wait. Then they
+wait for animations through `_supportsAnimationsIdleNotifications` and
+`_notifyWhenAnimationsAreIdle:`, for at most 3 s while the process is
+`foreground`. With `idleWaits` or `waitsForIdle` false, they return at once.
+An Xcode without these methods fails the session start.

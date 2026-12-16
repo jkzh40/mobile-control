@@ -1,0 +1,360 @@
+# Plans
+
+A plan is a JSON file of steps run in one session. It stops at the first step
+that fails, then plays its `finally` steps. The report lists every step
+played, and the failed one has its error. [Examples/](../Examples/) holds
+plans that the tests decode.
+
+```json
+{
+  "version": 10,
+  "bundleIdentifier": "com.example.app",
+  "initialState": "launch",
+  "launchArguments": ["-flag"],
+  "launchEnvironment": {},
+  "waitsForIdle": true,
+  "reportsChanges": false,
+  "failureContext": "tree",
+  "commands": [
+    {"id": "email", "action": "type", "selector": {"type": "textField", "identifier": "login.email"}, "text": "a@b.c"},
+    {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 10, "reportsChanges": true}
+  ],
+  "finally": [
+    {"action": "clearLocation"}
+  ]
+}
+```
+
+A plan has no conditions or loops. A flow that needs them is a script that
+calls `steps` or `run`. A key that the plan, the action or the selector does
+not take fails the plan before it runs, so a misspelled key cannot fall back
+to a default.
+
+## Plan fields
+
+- `initialState`: `activate` keeps the running app. `launch` starts it fresh
+  with the launch arguments and environment. `none` leaves it as it is.
+- `waitsForIdle: false` stops XCTest waiting for the app to idle before and
+  after each action, once the app has started. Use it while the app animates
+  or renders, where each action would otherwise wait seconds. Each run sets
+  idle waits from its own `waitsForIdle`, so a run without it waits again.
+  With idle waits on, the wait for animations stops after 3 s, where
+  XCTest's waits up to 60 s. An app, or SpringBoard, whose animations never
+  end costs 3 s per action.
+- `reportsChanges: true` makes each step that acts on the app report its
+  [`changes`](reports.md#changes). A step's own `reportsChanges` overrides it.
+- `failureContext` (default `none`) sets what a failed step adds as its
+  [`context`](reports.md#context): `tree`, `screenshot` or `none`. A step's
+  own `failureContext` overrides it.
+- `finally` lists steps played after the commands, whether they succeed or
+  fail. Use it to undo a change the device keeps, such as `clearLocation`,
+  `appearance` or `orientation`. Every finally step plays, even after one
+  fails. They also play when a step cannot run at all, such as when the
+  connection to the runner breaks. The report lists them
+  in `finally`, and the run succeeds only when they do.
+
+## Step options
+
+- `id` names the step's result and files. Without one, a step gets its
+  position and action, such as `3-tap`, and a finally step
+  `finally-1-clearLocation`. The plan fails before it runs when two steps
+  share an id, or a step takes an id of the prologue: `launch`, `activate`,
+  `target` or `idle-waits`.
+- `"optional": true` reports a failure as `skipped`, with its error, and the
+  plan goes on. Use it for a sheet or prompt that shows only sometimes. A
+  step whose app exited still fails.
+- `"retry": {"times": 2, "delay": 0.5}` plays a failed step up to `times`
+  more, `delay` seconds (default 0.5) after each failure. It retries only when
+  the action did not run and the app did not exit. The result lists the
+  earlier errors in `attempts`.
+  These actions take a retry: `wait`, `waitGone`, `exists`, `assert`, `tap`,
+  `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
+  Others do not, since a partial `type`, `gesture` or `drag` changes the
+  screen and a repeat would type or move twice.
+- `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
+  screenshot its coordinates came from. See
+  [Coordinates from a screenshot](#coordinates-from-a-screenshot).
+
+## Running plans
+
+```sh
+mobile-control run login.json checkout.json --junit report.xml
+```
+
+- `run` plays its plans one after another in one session and exits 1 when
+  any fails. It prints the report, or an array of reports for several plans.
+  With several, `--output DIR` gets a directory per plan, named by position
+  and file name, such as `1-login`.
+- `--junit report.xml` writes a JUnit report: a `testsuite` per plan and a
+  `testcase` per step played, finally steps included.
+  1. A failed step has a `failure` with its error, earlier attempts and
+     context tree.
+  2. A skipped step has `skipped`.
+  3. Each testcase's `system-out` lists the step's files, context screenshot,
+     crash report and log errors.
+  4. The suite's `system-out` lists the run's directory and videos.
+- Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
+  next step. The current step finishes, the finally steps play, a session the
+  run started stops, and the process ends with the signal. A second signal
+  ends the process at once. A process killed another way plays no finally
+  steps.
+
+## Actions
+
+| Action | Fields | Does |
+| --- | --- | --- |
+| `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
+| `exists` | `selector` | Report the element now |
+| `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
+| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, or text or an image on the screen |
+| `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
+| `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
+| `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
+| `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
+| `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
+| `tapAt` | `x`, `y`, `space` | Tap a coordinate |
+| `elementAt` | `x`, `y`, `space` | The elements at a coordinate, outermost first |
+| `drag` | `x`, `y`, `endX`, `endY`, `space`, `pressSeconds` (0.05), `velocity` (fast), `holdSeconds` (0) | One-finger drag. `velocity` is slow, default, fast or points per second |
+| `gesture` | `touches`, `space` | Timed finger paths. See [Timed gestures](system.md#timed-gestures) |
+| `pause` | `seconds` | Sleep in the runner |
+| `waitStable` | `quiet` (0.3), `timeout` (5) | Wait until the tree holds still for `quiet` seconds with no activity indicator. Fail at `timeout` |
+| `orientation` | `orientation` | Rotate to portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or faceDown |
+| `location` | `latitude`, `longitude` | Simulate the location, from the Mac |
+| `locationRoute` | `waypoints` (`[{latitude, longitude}]`), `speed` (m/s), `interval` (s, 1) or `distance` (m) | Simulate movement along a route, from the Mac |
+| `clearLocation` | — | Return to the real location |
+| `install` | `path` | Install a .app or .ipa from the Mac |
+| `uninstall` | `bundleIdentifier` | Remove an app and its data |
+| `resetApp` | `bundleIdentifier`, optional `path` | Uninstall the app and install it again |
+| `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
+| `tree` | `maxDepth` | The accessibility tree |
+| `audit` | — | Apple's accessibility audit. Each issue fails the step |
+| `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment` for launch) | Switch or restart the app later steps act on |
+| `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
+| `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
+| `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](system.md#system-navigation) |
+| `openURL` | `url` | Open a URL as the system does: a web page in Safari, a deep link in its app |
+| `siri` | `text` | Ask Siri, as if the text were spoken |
+| `appearance` | `appearance` | Switch the system to light or dark |
+| `alert` | `button`, `timeout` (5) | Tap the button with this exact label on the front alert. See [Alerts and permissions](system.md#alerts-and-permissions) |
+| `permission` | `service`, `access`, `bundleIdentifier` | Grant, revoke or reset an app's access to a service, on a simulator |
+| `push` | `bundleIdentifier`, `payload` or `path` | Deliver a push notification, on a simulator. See [Simulator controls](system.md#simulator-controls) |
+| `statusBar` | `time`, `batteryLevel`, `batteryState`, `wifiBars`, `cellularBars`, `operatorName`, or `clear` | Override a simulator's status bar, or clear the overrides |
+| `clipboard` | optional `text` | Set a simulator's clipboard, or without `text` read it |
+| `biometric` | `event` | Enroll a simulator in Face ID or Touch ID, or answer its prompt |
+| `see` | `overlay`, and the reading fields | Read the screen with Apple Vision. See [Vision](vision.md) |
+| `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
+| `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
+| `waitScreen` | `text`, `gone`, `minimumScore` (0.8), `quiet` (0.3), `longest` (2), `timeout` (10), and the reading fields | Wait on the screen's pixels. Fails at `timeout` |
+| `runPlan` | `path`, `variables` | Play another plan's steps in place. See [Plans that run plans](#plans-that-run-plans) |
+
+- The reading fields set how Apple Vision reads the screen: `fast` (false),
+  `languages`, `minimumTextHeight` (0.006 of the height), `controls` (true),
+  `icons`, `objects` and `barcodes` (false).
+- A relative `reference` path, and the `path` of `install`, `resetApp` and
+  `push`, resolve against the plan file's directory.
+- `space` is `points` (the default), `normalized` (0 to 1 across the app) or
+  `pixels` (of a full upright screenshot). Points and normalized coordinates
+  follow the app's interface orientation.
+- `key` has no escape or arrow keys. XCTest types them only from a hardware
+  keyboard, and without one they report success and do nothing.
+
+## Selectors
+
+A selector is `{"ref": "e12"}`, a [screen selector](vision.md#screen-selectors),
+or the fields below. Every field is optional, but a selector needs a `type`
+other than `any` or one of the text fields. Prefer a ref from a fresh tree,
+then an identifier, then a label.
+
+| Field | Matches |
+| --- | --- |
+| `type` | The XCUIElement type name, such as `button`, `staticText` or `textField` |
+| `identifier`, `label`, `value` | The exact identifier, label or value. `identifier` matches only the identifier, unlike XCUITest's `matching(identifier:)` |
+| `identifierPrefix` | The start of the identifier |
+| `labelContains`, `valueContains` | Text the label or value holds, ignoring case |
+| `labelMatches`, `valueMatches` | A regular expression the whole label or value matches |
+| `within` | A selector for an ancestor of the element |
+| `index` | The match at this index, from 0, in tree order |
+
+```json
+{"type": "button", "label": "Delete", "within": {"type": "cell", "labelContains": "Draft"}}
+{"type": "staticText", "labelMatches": "[0-9]+ items"}
+```
+
+- Every given field must match. XCUITest's query and the snapshot that
+  `tap`, `doubleTap`, `press`, `type` and `assert` read evaluate the same
+  `NSPredicate`, so both find the same elements.
+- `within` takes no `ref`, `text` or `image`, and may nest its own `within`.
+  Its first match, or the one at its `index`, is the ancestor.
+- A regular expression that does not compile fails the plan before it runs.
+- The shortcuts take `--id`, `--id-prefix`, `--label`, `--label-contains`,
+  `--label-matches`, `--value`, `--value-contains` and `--value-matches`.
+  `--within-type`, `--within-id` and `--within-label` build `within`.
+
+## Scrolling to an element
+
+`scrollTo` swipes until a snapshot shows the element. It finds a row below the
+fold, or in a lazy list that creates rows as they near the screen.
+
+```json
+{"action": "scrollTo", "selector": {"type": "button", "label": "Privacy & Security", "within": {"type": "collectionView"}}, "direction": "up"}
+```
+
+- It swipes the selector's `within` element, or else the app, in
+  `direction`. `up` shows what is below.
+- An element shows when its frame's centre lies inside the app and the
+  `within` element.
+- It fails after `maxSwipes`, or after a swipe that left the tree unchanged
+  at the end of the content. The error gives the swipe count.
+- Its output is the element with its ref. It takes no screen selector and no
+  `retry`, since a repeat would swipe again.
+
+## Coordinates from a screenshot
+
+A coordinate read from a screenshot goes stale when the screen moves. A
+scroll, a sheet or a turn puts something else under the finger, and the tap
+succeeds on it. A `tapAt`, `drag` or `gesture` step with a `screenshot` checks
+first:
+
+```json
+{"action": "tapAt", "x": 1180, "y": 840, "space": "pixels", "screenshot": "/path/to/03-find.png"}
+```
+
+- The step captures the screen. It compares a square around each press point
+  with the same square of the screenshot: a tap's point, a drag's start, and
+  each finger's first sample. The square's side is 8% of the screen's short
+  edge.
+- It fails without touching when a square's mean grey difference is 10 or
+  more out of 255. It also fails when the screen's shape differs from the
+  screenshot's, because the device turned or the screenshot is cropped. The
+  error names the point and writes the current screen as
+  `NN-<step id>-now.png`.
+- The screenshot may be full size or scaled, such as the JPEG of MCP
+  `screenshot`. Pixels are those of a full screenshot. Points and normalized
+  coordinates count from the screen's top-left, as they do in an app that
+  fills the screen.
+- On an iPad Pro with iPadOS 27.2.1, the check took about 0.25 s. A JPEG of a
+  still screen differed from its PNG by 5 or less. Text in a list scrolled by
+  28 points differed by 14.5 or more. A blank area that moved, such as the
+  empty part of a scrolled row, can look the same and pass.
+- With a secret, the current screen is masked as a screenshot is before the
+  comparison.
+- A relative path resolves against the plan file's directory. `--screenshot`
+  on `tap-at` and `drag` resolves against the current directory.
+
+## Variables and secrets
+
+`${NAME}` in a plan's strings is a variable. `run --var NAME=value` gives its
+value, or else the environment does. `steps` takes `--var` too. MCP
+`run_plan` and `run_steps` take `variables`, over the server's environment.
+Shortcuts take their strings as given.
+
+```json
+{"action": "type", "selector": {"type": "secureTextField", "identifier": "login.password"}, "text": "${PASSWORD}"}
+```
+
+```sh
+PASSWORD=hunter2 mobile-control run Examples/login-workflow.json --var EMAIL=person@example.com
+```
+
+- A name is letters, digits and `_`, and does not start with a digit.
+- A variable goes in any string: `text`, selector fields, `url`, bundle
+  identifiers, launch arguments and environment. Numbers, booleans and
+  options such as `orientation` take none.
+- A plan that uses a variable without a value fails before it runs.
+- The journal records each step as the plan wrote it, with `${NAME}`, so an
+  exported plan keeps the variables. It keeps the literal values that
+  shortcuts and literal steps typed.
+
+### Secrets
+
+A result can show a variable's value. The changes and the tree after a `type`
+show the typed text unless the field is secure. An error names the filled selector. `see`
+and `find` return the text they read. `--secret NAME`, on `run` and `steps`,
+or MCP `secrets`, replaces the value with `${NAME}` in every string of each
+result, in the report and the journal.
+
+With a secret, each image a step writes is masked: step screenshots, failure
+context screenshots, the screenshots of `see`, `find` and `compare`, and each
+scene of `waitScreen`.
+
+- The step reads the tree after the capture, 0.1 to 0.2 s on a device. It
+  fills black the frames of elements whose identifier, label, title, value or
+  placeholder holds the value.
+- Vision reads the masked image, so `find` and `waitScreen` do not find the
+  value.
+- When the tree cannot be read, such as for an app not in front, the step
+  fails and writes no image.
+- A `describe` file shows the value as `${NAME}`.
+- Text no element holds, such as text drawn in a game, still shows.
+- `watch`, `record` and `frames` take no secrets.
+
+A run with a secret takes no `--video`. It fails before any step plays, with
+an error that names the secret. A recording keeps up to 60 frames a second,
+and a tree read per frame cannot keep up, so no mask covers each frame. This
+holds even when the value goes
+only into a secure field.
+
+A `type` step whose text holds a secret types it as one event that XCTest
+does not log. From that step to the end of the session, the runner turns off
+XCTest's debug log, which shows the value of each element XCTest reads. So
+the session's `xcodebuild.log` and `Session.xcresult` do not record the
+value. The step needs the keyboard focus within 2 s and fails without it.
+
+## Plans that run plans
+
+A `runPlan` step plays another plan file's steps in its place, in the same
+session. A flow such as a login can live in one file:
+
+```json
+{"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${EMAIL}"}}
+```
+
+- `path` resolves against the calling plan's directory, or the current
+  directory for `steps` and standard input.
+- The called plan's `initialState` plays as its first step, then its
+  commands. The caller's idle waits hold, and the called plan's
+  `waitsForIdle` does not apply. Its `reportsChanges` and `failureContext`
+  apply to its steps.
+- A call that leaves another app current, such as a sign-in in Safari, ends
+  with a `target` of the caller's app, with the id `<call id>/return`. Later
+  steps act on the caller's app, but the other app stays in front. Add an
+  `activate` before a step that reads the caller's elements. Such a step on
+  an app in the background fails at once:
+  see [How actions find elements](reports.md#how-actions-find-elements).
+- Each called step's id gets the call's id and a slash in front, such as
+  `login/submit`. Its files use a dash instead: `NN-login-submit.png`.
+- The call's `variables` set the called plan's variables, and may name the
+  caller's. A variable the call does not set takes the run's value.
+- These fail before any step runs: a plan that runs itself, directly or
+  through others, and a called plan with `finally` steps. Give such steps to
+  the caller.
+- A `runPlan` step takes no `optional` or `retry`. A finally step cannot run
+  a plan.
+- The journal records the called steps, not the `runPlan` step, so an export
+  is flat.
+
+[Examples/login-workflow.json](../Examples/login-workflow.json) runs
+[Examples/flows/login.json](../Examples/flows/login.json).
+
+## Assertions
+
+`assert` checks what the steps before it produced, so that a batch's `ok`
+means something. It reads snapshots until one meets every expectation. At
+`timeout` it fails with each unmet expectation and its actual value.
+
+```json
+{"action": "assert", "selector": {"type": "switch", "identifier": "wifi"}, "value": "1", "enabled": true}
+{"action": "assert", "selector": {"type": "cell"}, "count": 3}
+{"action": "assert", "selector": {"identifier": "error"}, "exists": false, "timeout": 2}
+```
+
+- An attribute expectation needs the element to exist. `exists: false` takes
+  no other expectation.
+- `count` counts the selector's matches in the whole tree. It takes no other
+  expectation, ref or index.
+- `value`, `label`, `enabled` and `selected` are read from the snapshot.
+  `valueContains` and `labelContains` match as the selector fields of the
+  same names do.
+- `hittable` finds the element again through XCUITest's query, by type and
+  identifier or label.
+- The `exists` action only reports and never fails.
