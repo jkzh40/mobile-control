@@ -29,14 +29,22 @@ for `run_steps`, or a request for the other tools. A key the tool does not
 take fails the call. An omitted argument takes the default of the command,
 the plan or the CLI.
 
+`run_steps` lists the actions as an enum in its schema. Its description
+gives each action's fields. An unknown key's error names the fields the
+action takes, and an unknown action's error names the actions.
+
+Claude Code cuts server instructions and a tool description it loads up
+front after 4,096 characters. A test holds the instructions and each
+description under that limit.
+
 ## Output
 
 The output is shaped for a model.
 
 - Results are compact JSON. Each step's `seconds` is rounded to the
   millisecond. The journal keeps the full results.
-- A report leaves out the prologue steps that succeeded: the `activate` or
-  `launch` and the `idle-waits` before the steps. A prologue step with
+- A report leaves out the prologue steps that succeeded: the `activate`,
+  `launch` or `target` and the `idle-waits` before the steps. A prologue step with
   `appExited` stays.
 - Screenshots come back as JPEG, scaled to 1024 px on the long edge
   (`maxSize`). `screenshot` crops to a `ref` or a `region` in points. The full
@@ -97,6 +105,6 @@ Follows the screen as CLI `watch` does, for `seconds` (up to 60) or until
 
 ### `journal`
 
-Takes the CLI's options as `since`, `exportPlan`, `run`, `lastRun`, `marked`
-and `keepReads`. `mark: {"start": name}` or `{"stop": name}` starts or stops a
+Takes the CLI's options as `since`, `lastSteps`, `exportPlan`, `run`,
+`lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or `{"stop": name}` starts or stops a
 mark.

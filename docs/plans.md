@@ -28,7 +28,8 @@ plans that the tests decode.
 A plan has no conditions or loops. A flow that needs them is a script that
 calls `steps` or `run`. A key that the plan, the action or the selector does
 not take fails the plan before it runs, so a misspelled key cannot fall back
-to a default.
+to a default. The error names the keys the action takes, and an unknown
+action's error names the actions.
 
 ## Plan fields
 
@@ -136,7 +137,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `siri` | `text` | Ask Siri, as if the text were spoken |
 | `appearance` | `appearance` | Switch the system to light or dark |
 | `alert` | `button`, `timeout` (5) | Tap the button with this exact label on the front alert. See [Alerts and permissions](system.md#alerts-and-permissions) |
-| `permission` | `service`, `access`, `bundleIdentifier` | Grant, revoke or reset an app's access to a service, on a simulator |
+| `permission` | `service`, `access`, `bundleIdentifier` | Grant, revoke or reset an app's access to a service, on a simulator. `reset` without `bundleIdentifier` resets every app |
 | `push` | `bundleIdentifier`, `payload` or `path` | Deliver a push notification, on a simulator. See [Simulator controls](system.md#simulator-controls) |
 | `statusBar` | `time`, `batteryLevel`, `batteryState`, `wifiBars`, `cellularBars`, `operatorName`, or `clear` | Override a simulator's status bar, or clear the overrides |
 | `clipboard` | optional `text` | Set a simulator's clipboard, or without `text` read it |
@@ -238,7 +239,7 @@ first:
   empty part of a scrolled row, can look the same and pass.
 - With a secret, the current screen is masked as a screenshot is before the
   comparison.
-- A relative path resolves against the plan file's directory. `--screenshot`
+- A relative path resolves against the plan file's directory. `--from-screenshot`
   on `tap-at` and `drag` resolves against the current directory.
 
 ## Variables and secrets

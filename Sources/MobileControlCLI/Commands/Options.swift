@@ -66,7 +66,10 @@ struct ExecutionOptions: ParsableArguments {
     @OptionGroup var destination: DestinationOptions
     @OptionGroup var session: SessionFlags
 
-    @Option(help: "Artifacts directory. Defaults to a new one under $XDG_STATE_HOME/mobile-control/artifacts.")
+    @Option(
+        help: ArgumentHelp(
+            "Artifacts directory. Defaults to a new one in the session's, or under "
+                + "$XDG_STATE_HOME/mobile-control/artifacts without a session."))
     var output: String?
 
     @Flag(help: "Take a screenshot after the last step.")

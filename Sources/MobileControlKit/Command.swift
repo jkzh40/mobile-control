@@ -400,7 +400,10 @@ extension Command: Codable {
         let c = try decoder.container(keyedBy: Key.self)
         let action = try c.decode(String.self, forKey: .action)
         guard let fields = Self.fields[action] else {
-            throw DecodingError.dataCorruptedError(forKey: .action, in: c, debugDescription: "unknown action \(action)")
+            throw DecodingError.dataCorruptedError(
+                forKey: .action, in: c,
+                debugDescription:
+                    "unknown action \(action): the actions are \(Self.actions.sorted().joined(separator: ", "))")
         }
         try decoder.rejectUnknownKeys(Set(fields.map(\.rawValue) + [Key.action.rawValue]).union(alongside), in: action)
         func query(timeout: Double = 5) throws -> ElementQuery {
