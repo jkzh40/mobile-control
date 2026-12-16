@@ -292,7 +292,7 @@ final class PlanTests: XCTestCase {
 }
 
 final class ExampleTests: XCTestCase {
-    /// The README points at these files. A change to the plan format that
+    /// The docs point at these files. A change to the plan format that
     /// they do not follow fails here.
     func testEveryExamplePlanDecodes() throws {
         let examples = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

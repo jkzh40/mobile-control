@@ -1,0 +1,214 @@
+# Sessions
+
+A session is one XCUITest run on the device. The runner listens on a TCP port
+and serves commands until the session stops. A device is reached as
+`<UDID>.coredevice.local`, through the tunnel Xcode keeps open while it
+tests. A simulator is reached on localhost.
+
+```sh
+mobile-control session start     # about 4 s when the runner build is reused
+mobile-control session status
+mobile-control session stop      # prints the session directory and device logs
+```
+
+## Lifetime
+
+- `session start` and MCP `start_session` start a session that runs until
+  `session stop`. It also ends after 30 minutes without a request or a frames
+  stream (`--idle-timeout`). So a session whose CLI died does not hold the
+  device.
+- A command on a device without a session starts a lingering session. The
+  commands after it reuse it. It ends after 60 s without a request
+  (`--idle-timeout`). So a script that runs one command per line pays the
+  start once. A lingering session that ends when idle writes no
+  `sessionStopped` journal entry.
+- `session start` and MCP `start_session` stop a lingering session and start
+  one that lasts until `session stop`.
+- `record start` on a device without a session starts one. The session goes
+  on after the recording stops.
+- The MCP server stops the sessions it started when its input closes. See
+  [MCP server](mcp.md#sessions).
+
+The runner serves requests one at a time, in arrival order. It skips a
+request whose client closed the connection before the request started, as a
+client does when it times out.
+
+`session stop` waits 10 s for the runner to answer. The runner answers after
+its current step. When the runner does not answer, or xcodebuild does not end
+within 120 s after that, `session stop` sends xcodebuild SIGTERM, and SIGKILL
+5 s later.
+
+## Choosing the device
+
+A command without `--device` chooses its device in this order and names it on
+standard error:
+
+1. One session runs: its device.
+2. Several sessions run: the configured device when it has one of them.
+   Otherwise the command fails and lists them.
+3. No session runs: the configured device.
+
+`session start` always uses `--device` or the configured device. A command
+that names the device by UDID, or uses the configured device, finds its
+session without listing the devices.
+
+## Session directory
+
+Each session has a directory under `$XDG_STATE_HOME/mobile-control/sessions`
+(`~/.local/state` by default). It holds the journal, the app logs, and one
+directory of files per command run in the session. The directory stays after
+the session ends.
+
+## Journal
+
+Each session writes `journal.jsonl` in its directory. It has a timestamped
+line for each of these:
+
+- a step, with its result, its run, the app, and how far the app's log ran
+- a session start or stop
+- a recording start or stop
+- a mark start or stop
+
+The journal is the session's record for review. An entry's sequence number is its line, counted from 1. A session start
+records the journal's `schema`, currently 2. `journal` reads only journals of
+its own schema.
+
+A run is one call that plays steps: a shortcut, `steps`, `run` or an MCP tool.
+Its id is the time it started, such as `20261201-130108-460`.
+
+- `journal` summarizes the running session, or the one `--file` names. The
+  summary lists failures, crashes, recordings, marks, the last runs, the most
+  frequent log errors, and the last steps with their sequence numbers. The
+  last line is `next: N`.
+- `--since N` summarizes only the entries after N, so an agent reads each
+  entry once.
+- `--follow` prints each new entry as a JSON line with its `seq` until the
+  session stops. With `--since N` it starts after entry N.
+- `journal mark start <name>` and `journal mark stop <name>` name the entries
+  between them. Marks nest but do not partly overlap. A stop fails when the
+  mark is not open or has a mark open inside it.
+
+### Exporting a plan
+
+```sh
+mobile-control journal mark start login
+mobile-control tap com.example.app --ref e12
+mobile-control journal mark stop login
+mobile-control journal --export-plan login.json --mark login
+```
+
+`journal --export-plan plan.json` writes the steps whose action ran as a plan
+for the first app a step acted on.
+[Examples/exported-general-about.json](../Examples/exported-general-about.json)
+was exported from ref steps on an iPad's Settings.
+
+- `--mark <name>` exports the steps inside the last mark of that name.
+  `--run <id>` exports one run, and `--last-run` the last run.
+- A first step that launches or activates the app becomes the plan's
+  `initialState`, with the launch's arguments and environment. Otherwise
+  `initialState` is `none`.
+- A prologue step stays when it changes what the replay has: an `activate`
+  of an app not in front, a `target` of another app, `idleWaits` set the
+  other way, and every `launch`.
+- A step that failed after its action ran has `performed: true` and stays. A
+  step that failed before it acted is left out and listed.
+- Read-only steps are left out: `tree`, `screenshot`, `describe`, `exists`,
+  `elementAt` and `see`. `--keep-reads` keeps them.
+- A step keeps `optional` and `retry`. A skipped optional step stays, since
+  the replay may meet what it handles.
+- A ref becomes the step's `resolvedSelector`. A tap on an element with
+  neither identifier nor label becomes a tap at its centre. Other steps on
+  such an element are left out and listed. A step whose selector needs an
+  index stays and is listed, since added elements shift the index.
+- A `screenshot` on a coordinate step is left out, since the replay has no
+  screenshot of its own.
+
+The export adds a `waitStable` before a step that acts at once (`tap`,
+`doubleTap`, `press`, `type`, `key`, `swipe`, `tapAt`, `drag` or `gesture`).
+It does so when the step before changed the screen and its `changes` settled.
+The pauses between an agent's calls let the screen settle, and a replay has
+none. A step whose changes did not settle, or were not reported, gets no
+wait, since the screen may never hold still.
+
+## App logs
+
+On a simulator, the first step on an app starts `log stream` for the app's
+process, at the default level and above, without Apple's subsystems. It
+writes `logs/<bundle-id>.ndjson` in the session directory and ends with the
+session. Steps report the new errors as
+[`logErrors`](reports.md#step-results).
+
+A device's log needs root through `log collect`. `session start --device-log`
+records it through `xctrace` instead, which needs no root. xctrace has these
+limits:
+
+1. It records every process and keeps the last two minutes.
+2. It starts a few seconds after the session.
+3. The trace is readable only once saved.
+
+When the session stops, it saves the trace, which takes up to a minute. It
+writes each app's lines to `logs/<bundle-id>.ndjson` in the simulator's
+format, and their errors to the journal. Steps on a device report no
+`logErrors`.
+
+## Screen capture
+
+The runner has one way to capture the screen, for screenshots, frames and
+recordings. It asks XCTest's test daemon for the screen in an encoding and
+the interface orientation, at once.
+
+- A capture holds the panel's pixels as the panel is laid out: portrait on
+  every iPhone and iPad.
+- A screenshot's PNG carries an EXIF orientation tag, added without
+  re-encoding, so viewers show it upright. `pixels` coordinates, vision
+  steps and MCP crops use the upright image.
+- A `screenshot` step writes a lossless PNG in about 0.1 s on a device, half
+  the time `XCUIScreen` takes.
+- `screenshot --ref` or `--region` in points crops it. `--max-size` fits its
+  long edge, and `--jpeg` encodes JPEG, as MCP `screenshot` does. The result
+  goes next to the PNG as `<name>-cropped`, and the report's last result
+  names it.
+
+### Frames
+
+A frames stream runs beside the session's steps, on the session's port.
+
+- The runner captures JPEGs at most `--fps` times a second at `--quality`.
+  The defaults are 60 and 0.6.
+- Each capture overlaps the send of the previous frame, and one frame is in
+  flight. A slow network slows the stream instead of queueing frames.
+- A capture identical to the previous frame, in the same orientation, is not
+  sent. A still screen sends nothing.
+- At the defaults, an 11-inch iPad Pro streams 53 to 60 fps of 220 KB frames
+  over USB or Wi-Fi. An iPhone 17 Pro reaches 100 fps with `--fps 120`.
+- JPEG 0.6 leaves OCR and template matching as they are on the lossless
+  capture.
+- A session does not reach its idle timeout while a stream runs.
+
+`frames` reports the stream's rate, gaps and frame sizes. `--output` writes
+each frame as a JPEG.
+
+## Recordings
+
+A recording is an H.264 .mp4 built from the session's frames, each at the
+time the device captured it. It works on every device and simulator.
+
+- The Mac decodes each JPEG in hardware. It rotates the frame upright only
+  when the interface is not portrait.
+- The first frame sets the video's size. A frame of the other aspect is
+  letterboxed into it.
+- The average rate is about 10 Mbit/s on an 11-inch iPad Pro.
+- A still screen sends no frames, so the video holds each frame until the
+  next one, and the last one until the recording stops.
+
+`record start` runs a worker process that records until `record stop`. It
+returns once the first frame is written and fails after 15 s without one. The
+error counts the frames that arrived and were dropped, and gives the runner's
+capture error.
+
+`--video` on a shortcut, `steps` or `run` records the run into `recording.mp4` in its directory.
+A run with a secret takes no `--video`: see
+[Variables and secrets](plans.md#variables-and-secrets).
+
+`clip` cuts seconds of a recording into a new file without re-encoding. The
+journal notes when each recording started.

@@ -1,0 +1,102 @@
+# MCP server
+
+`mobile-control mcp` serves these tools over the Model Context Protocol on
+standard input and output:
+
+| Group | Tools |
+| --- | --- |
+| Devices and sessions | `list_devices`, `list_apps`, `start_session`, `stop_session` |
+| Steps | `run_steps`, `run_plan` |
+| Reading | `screenshot`, `tree`, `element_at` |
+| Vision | `see`, `find`, `compare`, `wait_for_screen`, `watch` |
+| Device | `location` |
+| Recordings | `start_recording`, `stop_recording`, `clip_video` |
+| Journal | `journal` |
+
+The [README](../README.md#mcp-server) shows the server configuration.
+
+## Sessions
+
+A tool that drives a device uses the device's session, and starts one when the
+device has none. The server stops the sessions it started when its input
+closes, and leaves running the ones it found. `stop_session` stops the
+device's session, whoever started it.
+
+## Arguments
+
+Each tool's arguments decode into one type: a step's command, an inline plan
+for `run_steps`, or a request for the other tools. A key the tool does not
+take fails the call. An omitted argument takes the default of the command,
+the plan or the CLI.
+
+## Output
+
+The output is shaped for a model.
+
+- Results are compact JSON. Each step's `seconds` is rounded to the
+  millisecond. The journal keeps the full results.
+- A report leaves out the prologue steps that succeeded: the `activate` or
+  `launch` and the `idle-waits` before the steps. A prologue step with
+  `appExited` stays.
+- Screenshots come back as JPEG, scaled to 1024 px on the long edge
+  (`maxSize`). `screenshot` crops to a `ref` or a `region` in points. The full
+  PNG stays in the session directory.
+
+### `tree`
+
+Returns the compact text with refs, filtered by `interactive`, `root` and
+`maxElements`. `format: "json"` returns every attribute.
+
+### `run_steps`
+
+- Reports each action's `changes` unless `reportsChanges` is false.
+- Returns trees as compact text unless `treeFormat` is `json`.
+- A failed step's `context` is the tree unless `failureContext` says
+  otherwise. A context screenshot comes back as a JPEG.
+- `variables` fill the steps' `${NAME}`, and `secrets` names the variables to
+  hide. See [Variables and secrets](plans.md#variables-and-secrets).
+
+### `run_plan`
+
+Runs a plan file as CLI `run` does, with `variables` and `secrets`. It
+returns:
+
+- `succeeded`
+- the count of steps played, finally steps included
+- the first `failed` step with its error and context
+- the last command's `changes`
+- `report`, the path of the full report in `report.json` in the run's
+  directory
+
+`verbose` returns every result, as `run_steps` does.
+
+### Vision tools
+
+`see`, `find`, `compare` and `wait_for_screen` run the [Vision](vision.md)
+steps with the same fields and defaults. With `overlay`, the first three add
+the screenshot with their boxes as a JPEG.
+
+What `see`, `find` and `wait_for_screen` read comes back as
+`{"kind": "compactReading", "text": ...}`. So do the screen steps and screen
+selectors of `run_steps`. The text has the screenshot's path and size, then
+one line per element: `id kind "label" @x,y,widthxheight` in pixels, with
+the confidence when below 1. A `find` line starts with the match's rank,
+score and centre, where `tapAt` in pixels taps it. The journal keeps the full
+output.
+
+### `watch`
+
+Follows the screen as CLI `watch` does, for `seconds` (up to 60) or until
+`scenes` (up to 20). Both arguments are required.
+
+- Each scene comes back as its `time`, its `text` and `controls` as
+  `label @x,y,widthxheight` in pixels, and its frame's file, then the totals.
+- `images` adds up to 4 frames spread over the scenes, as JPEGs.
+- It takes the reading fields of `see`. `fast` reads each scene sooner.
+  `controls: false` leaves the `controls` list out.
+
+### `journal`
+
+Takes the CLI's options as `since`, `exportPlan`, `run`, `lastRun`, `marked`
+and `keepReads`. `mark: {"start": name}` or `{"stop": name}` starts or stops a
+mark.

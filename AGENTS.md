@@ -6,8 +6,8 @@
   from the Mac. Exposure is local: it signs with the user's team and controls
   their devices.
 - Greenfield. The plan format, the CLI and the MCP tools have no outside
-  consumers to keep compatible. Change the plan format with its `version`, the
-  README and `Examples/` together.
+  consumers to keep compatible. Change the plan format with its `version`,
+  `docs/plans.md` and `Examples/` together.
 
 ## Layout and ownership
 
@@ -16,7 +16,8 @@
   Behaviour on the Mac lives in `MobileControlCore`. `MobileControlCLI` parses
   arguments and MCP messages and calls Core.
 - The runner (`iOS/MobileControlRunner`) owns everything that calls XCTest.
-  Private XCTest calls stay in `EventSynthesis.m`, and the README lists them.
+  Private XCTest calls stay in `EventSynthesis.m`, and `docs/internals.md`
+  lists them.
 - `ScreenCapture` in the runner is the one way to capture the screen, for
   screenshots, frames and recordings. Captures hold the panel's pixels and
   their orientation. On the Mac, screen pixels are read through
