@@ -175,6 +175,44 @@ static Method MCQuiescenceWait(Class process, NSString *name, NSError **error) {
     return identifiers;
 }
 
++ (nullable NSDictionary<NSNumber *, NSString *> *)activeApplicationLabelsWithError:(NSError **)error {
+    SEL interfaceSelector = NSSelectorFromString(@"accessibilityInterface");
+    SEL applicationsSelector = NSSelectorFromString(@"activeApplications");
+    SEL attributesSelector = NSSelectorFromString(@"attributesForElement:attributes:error:");
+    SEL keyPathsSelector = NSSelectorFromString(@"axAttributesForElementSnapshotKeyPaths:isMacOS:");
+    SEL pidSelector = NSSelectorFromString(@"processIdentifier");
+    Class snapshotClass = NSClassFromString(@"XCElementSnapshot");
+    id interface = [XCUIDevice.sharedDevice respondsToSelector:interfaceSelector]
+                       ? ((id(*)(id, SEL))objc_msgSend)(XCUIDevice.sharedDevice, interfaceSelector)
+                       : nil;
+    if (![interface respondsToSelector:applicationsSelector] || ![interface respondsToSelector:attributesSelector] ||
+        ![snapshotClass respondsToSelector:keyPathsSelector]) {
+        MCFail(error, @"this Xcode lacks the accessibility interface's activeApplications or "
+                      @"attributesForElement:attributes:error:, or XCElementSnapshot's "
+                      @"axAttributesForElementSnapshotKeyPaths:isMacOS:");
+        return nil;
+    }
+    id label = ((id(*)(id, SEL, id, BOOL))objc_msgSend)(snapshotClass, keyPathsSelector, @[ @"label" ], NO);
+    if (![label isKindOfClass:NSSet.class] || [label count] != 1) {
+        MCFail(error, @"this Xcode's XCElementSnapshot has no accessibility attribute for label");
+        return nil;
+    }
+    NSMutableDictionary<NSNumber *, NSString *> *labels = [NSMutableDictionary dictionary];
+    for (id application in ((id(*)(id, SEL))objc_msgSend)(interface, applicationsSelector)) {
+        if (![application respondsToSelector:pidSelector]) {
+            MCFail(error, @"an active application lacks processIdentifier");
+            return nil;
+        }
+        NSDictionary *values = ((id(*)(id, SEL, id, id, NSError **))objc_msgSend)(
+            interface, attributesSelector, application, [label allObjects], error);
+        if (!values) return nil;
+        id value = values[[label anyObject]];
+        labels[@(((int (*)(id, SEL))objc_msgSend)(application, pidSelector))] =
+            [value isKindOfClass:NSString.class] ? value : @"";
+    }
+    return labels;
+}
+
 // Two rects that differ only in x. Their transforms give a quarter-turn
 // rotation, its scale and its offset.
 static const CGRect MCProbes[2] = {{{100, 100}, {10, 20}}, {{200, 100}, {10, 20}}};

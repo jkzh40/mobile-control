@@ -67,10 +67,17 @@ buttons that the snapshot types as buttons.
   would press a key, or on iPadOS 27.2.1 land between keys and succeed
   without effect.
 - A step that reads the app's elements or frame fails at once when the app is
-  not in front, and says to `activate` it. This covers every element action,
-  `tree`, `describe` and `audit`. On iPadOS 27.2.1, XCTest did not answer such
-  a step within 60 s. `screenshot`, `pause`, `button`, `alert` and the other
-  system steps still run.
+  not in front. This covers every element action, `tree`, `describe` and
+  `audit`. On iPadOS 27.2.1, XCTest did not answer such a step within 60 s.
+  `screenshot`, `pause`, `button`, `alert` and the other system steps still
+  run. The error names what is in front:
+  1. SpringBoard's alert, such as a permission prompt, with its buttons:
+     answer it with [`alert`](system.md#alerts-and-permissions).
+  2. Otherwise the apps the system reports in front: `activate` the app.
+- `launch` and `activate` wait until the system reports the app in front, up
+  to 5 s. XCTest returns before then, and a step that read the app right
+  after it failed. The wait ends early when SpringBoard shows an alert, at
+  its first look after 1 s, and it never fails the step.
 
 ## Step results
 

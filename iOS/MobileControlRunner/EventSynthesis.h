@@ -65,6 +65,9 @@ NS_ASSUME_NONNULL_BEGIN
 // state of an app it activated earlier keeps reporting it in front after
 // another app comes forward, until a query touches it.
 + (nullable NSArray<NSNumber *> *)activeProcessIdentifiersWithError:(NSError **)error;
+// The accessibility label of each app the accessibility system reports in
+// front, by pid: the app's name, such as Settings. SpringBoard's is a space.
++ (nullable NSDictionary<NSNumber *, NSString *> *)activeApplicationLabelsWithError:(NSError **)error;
 // Waits as XCTest does before or after an action, until the app is idle,
 // animations included. Returns at once while idle waits are off.
 + (BOOL)waitForIdleOfApplication:(XCUIApplication *)application preEvent:(BOOL)preEvent error:(NSError **)error;
