@@ -13,6 +13,17 @@ final class PlanTests: XCTestCase {
         }
     }
 
+    /// The model learns the actions from this error when it guesses a name.
+    func testAnUnknownActionListsTheActions() {
+        let json = #"{"version": 10, "bundleIdentifier": "a", "commands": [{"action": "click"}]}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8))) { error in
+            let explanation = (error as? DecodingError)?.explanation ?? ""
+            XCTAssertTrue(
+                explanation.hasPrefix("commands.0.action: unknown action click: the actions are "), explanation)
+            XCTAssertTrue(explanation.contains("doubleTap"), explanation)
+        }
+    }
+
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
