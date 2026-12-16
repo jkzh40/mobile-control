@@ -1,0 +1,132 @@
+# System and devices
+
+## System navigation
+
+`button`, `show`, `openURL`, `siri` and `appearance` act on the system,
+whichever app is in front. They run after the app exited and report no
+changes.
+
+- `show` plays the surface's gesture on the upright screen, so it reaches the
+  same edge in every orientation:
+
+  | Surface | Gesture |
+  | --- | --- |
+  | Notification Center | Down from the top-left corner |
+  | Control Center | Down from the top-right corner |
+  | App Switcher | Up from the bottom edge, with a rest before the lift. Only on devices without a Home button |
+  | Spotlight | Down from the middle of the home screen, after Home |
+
+- SpringBoard holds the App Switcher, Notification Center and Control Center.
+  Read and tap them with `tree com.apple.springboard --current-state`.
+  Spotlight is `com.apple.Spotlight`.
+- XCTest decides which buttons a device has. The Simulator has no volume or
+  camera buttons. XCTest reports an action button on an iPad Pro 11-inch
+  (4th generation), whose press takes about 6 s.
+
+## Alerts and permissions
+
+```json
+{"action": "alert", "button": "Allow While Using App", "timeout": 10}
+{"action": "permission", "service": "location", "access": "grant", "bundleIdentifier": "com.example.app"}
+```
+
+`alert` looks every 0.2 s until `timeout` for an alert in SpringBoard, which
+shows permission prompts, and in the step's app while it is in front.
+
+- It taps the button whose label equals `button` and returns the alert as it
+  was.
+- An alert without that button fails the step and lists the buttons it has.
+- No alert fails the step too. Make the step `optional` for a prompt that
+  shows only sometimes.
+- An alert is an element of type `alert`. Safari's page dialogs are not
+  alerts: tap their buttons with a selector.
+
+`permission` runs `simctl privacy` on the Mac, with or without a session.
+
+- `access` is `grant`, `revoke` or `reset`. `reset` makes the app prompt
+  again at the next use.
+- `service` is `all`, `calendar`, `contacts-limited`, `contacts`, `location`,
+  `location-always`, `photos-add`, `photos`, `media-library`, `microphone`,
+  `motion`, `reminders` or `siri`.
+- `grant` and `revoke` need a `bundleIdentifier`.
+- simctl terminates a running app for some changes.
+- On a device the step fails. Answer the app's prompt with `alert`.
+
+## Simulator controls
+
+`push`, `statusBar`, `clipboard` and `biometric` run simctl on the Mac, with
+or without a session, and fail on a device.
+
+```json
+{"action": "push", "bundleIdentifier": "com.example.app", "payload": {"aps": {"alert": {"title": "Hi", "body": "There"}}}}
+{"action": "statusBar", "time": "9:41", "batteryLevel": 100, "batteryState": "charged", "wifiBars": 3, "cellularBars": 4}
+{"action": "clipboard", "text": "${CODE}"}
+{"action": "biometric", "event": "match"}
+```
+
+- `push` delivers `payload`, an object with an `aps` key, or the JSON file at
+  `path`, through `simctl push`. It fails for an app the simulator has not
+  authorized for notifications.
+- `statusBar` overrides the given fields through `simctl status_bar
+  override`, for screenshots:
+  - `time`: such as 9:41, or an ISO date that sets the date too
+  - `batteryLevel`: 0 to 100
+  - `batteryState`: `charging`, `charged` or `discharging`
+  - `wifiBars`: 0 to 3
+  - `cellularBars`: 0 to 4
+  - `operatorName`
+
+  `clear: true` removes the overrides. Put it in `finally`.
+- `clipboard` with `text` sets the clipboard through `simctl pbcopy`. Without
+  `text`, the output is the clipboard's text: `{"kind": "text", "text": ...}`.
+- `biometric` posts the notifications of the Simulator's Face ID or Touch ID
+  menu.
+  - `enroll` and `unenroll` set whether a face or finger is enrolled, as an
+    app's `canEvaluatePolicy` reads it.
+  - `match` and `fail` answer the prompt in front. Put the step after the one
+    that makes the app ask. A failed match leaves the prompt up for another
+    try.
+  - While the prompt shows, a step that reads the app's elements fails. Read
+    the prompt with `waitScreen` or `find`.
+
+## Location, installs and orientation
+
+- `location` runs on the Mac through devicectl, for devices and simulators,
+  with or without a session. A route keeps moving while later commands run.
+- `install`, `uninstall` and `reset-app` run on the Mac, with or without a
+  session. They use simctl on a simulator and devicectl on a device.
+- `reset-app` uninstalls the app and installs it again, which clears its data
+  and permissions. It installs from `--path`, or on a simulator from a copy
+  of the installed bundle. A device needs `--path`, since devicectl cannot
+  copy an installed app off the device. A path that holds another app fails
+  the reset before the uninstall.
+- In a session, a launch or activate of an app that is not installed fails at
+  once, including after an `uninstall`.
+- `orientation` runs in the runner through XCTest, for devices and
+  simulators. On a device, an app that supports one orientation stays in it.
+
+## Timed gestures
+
+A `gesture` step plays every finger as one synthesized event, with exact times
+inside it. [Examples/pinch.json](../Examples/pinch.json) pinches Maps.
+
+- A finger is a list of samples `{"x", "y", "t"}`. `t` is seconds from the
+  gesture's start and does not decrease.
+- The first sample presses the finger down, and the last lifts it. XCTest
+  moves the finger along the samples between.
+- Fingers whose times overlap touch together. Two fingers that move apart
+  pinch.
+
+A gesture does not play its timeline exactly as written:
+
+1. It drops time when no finger touches, so the next finger presses at once.
+   Put a `pause` step between gestures that must wait.
+2. It drops time a finger rests without moving, so the finger would lift at
+   its last speed and fling. The runner keeps a rest by moving the finger a
+   quarter point back and forth at 60 Hz.
+3. UIKit starts a pinch or pan after the fingers move a few points, and
+   counts its scale or translation from there. A pinch that must reach an
+   exact zoom starts its fingers a little closer together.
+4. A `gesture` step returns 0.1 to 0.45 s after its last sample on an iPad
+   Pro (M2). The first gesture in each interface orientation takes longer,
+   since it maps the app's coordinates to the screen's.
