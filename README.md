@@ -89,64 +89,113 @@ ends after 60 s without a request. See [Sessions](docs/sessions.md).
 Each command prints a JSON report and exits 1 when a step fails. The JSON is
 indented on a terminal and compact otherwise.
 
+### Devices, sessions and apps
+
 ```sh
 mobile-control devices [query] [--available-only] [--json]
 mobile-control activate-device [--device <name or UDID>]  # boot a simulator, or check a device is unlocked
 mobile-control apps [query] [--device <name or UDID>] [--json]
 mobile-control session start [--device-log] [--idle-timeout 1800] | stop | status
-mobile-control build [--device <name or UDID>]           # build and sign the runner now
+mobile-control build [--device <name or UDID>]            # build and sign the runner now
+mobile-control install build/Example.app                  # or an .ipa
+mobile-control uninstall <bundle-id>
+mobile-control reset-app <bundle-id> [--path build/Example.app]
+```
+
+### Read the app
+
+```sh
 mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
-mobile-control tap <bundle-id> --ref e12            # an element of the last tree
-mobile-control tap <bundle-id> --type button --id login.submit
-mobile-control tap <bundle-id> --text General       # text or --image icon.png on the screen
-mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--from-screenshot shot.png]   # fails if the screen moved there
-mobile-control element-at <bundle-id> 64 108 --space pixels   # what is at a point
-mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
-mobile-control type <bundle-id> "more text"          # into the focused element
-mobile-control key <bundle-id> return               # return, delete, tab or space
-mobile-control wait <bundle-id> --type button --label Done [--gone]
-mobile-control wait-stable <bundle-id> [--quiet 0.3] [--timeout 5]
-mobile-control wait-screen [--text Continue [--gone]] [--quiet 0.3] [--timeout 10]   # by pixels
-mobile-control watch [--seconds 30] [--scenes N] [--no-analysis]                     # a JSON line per scene
+mobile-control element-at <bundle-id> 64 108 --space pixels  # what is at a point
 mobile-control exists <bundle-id> --type searchField
+mobile-control describe <bundle-id>
+mobile-control audit <bundle-id>
+mobile-control screenshot <bundle-id> [--ref e12 | --region x y w h] [--max-size 1024] [--jpeg]
+```
+
+### Act on the app
+
+```sh
+mobile-control tap <bundle-id> --ref e12                                                   # an element of the last tree
+mobile-control tap <bundle-id> --type button --id login.submit
+mobile-control tap <bundle-id> --text General                                              # text or --image icon.png on the screen
+mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--from-screenshot shot.png]  # fails if the screen moved there
+mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
+mobile-control type <bundle-id> "more text"                                                # into the focused element
+mobile-control key <bundle-id> return                                                      # return, delete, tab or space
 mobile-control press <bundle-id> --label Photo --seconds 2
-mobile-control swipe <bundle-id> up [--ref e12]     # the app, or an element
+mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element
 mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control orientation <bundle-id> landscapeLeft
-mobile-control home                                  # System, over whichever app is in front
-mobile-control button volumeUp                       # home, volumeUp, volumeDown, action or camera
-mobile-control show controlCenter                    # appSwitcher, notificationCenter, controlCenter, spotlight
-mobile-control open-url https://example.com          # or an app's deep link
+```
+
+### Wait
+
+```sh
+mobile-control wait <bundle-id> --type button --label Done [--gone]
+mobile-control wait-stable <bundle-id> [--quiet 0.3] [--timeout 5]
+mobile-control wait-screen [--text Continue [--gone]] [--quiet 0.3] [--timeout 10]  # by pixels
+```
+
+### Screen and vision
+
+```sh
+mobile-control see <bundle-id> [--icons] [--objects] [--barcodes] [--overlay see.png]
+mobile-control find <bundle-id> --text Continue                   # or --reference icon.png [--region x y w h] [--overlay find.png]
+mobile-control compare <bundle-id> --reference slot.png --region 20 30 64 64 [--minimum-score 0.8]
+mobile-control watch [--seconds 30] [--scenes N] [--no-analysis]  # a JSON line per scene
+mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--output DIR]
+```
+
+### System
+
+```sh
+mobile-control home                                   # over whichever app is in front
+mobile-control button volumeUp                        # home, volumeUp, volumeDown, action or camera
+mobile-control show controlCenter                     # appSwitcher, notificationCenter, controlCenter, spotlight
+mobile-control open-url https://example.com           # or an app's deep link
 mobile-control siri "What time is it"
 mobile-control appearance dark
-mobile-control alert <bundle-id> Allow [--timeout 5]   # a button on the front alert
-mobile-control permission grant location <bundle-id>   # grant, revoke or reset; a simulator only
-mobile-control push <bundle-id> --payload '{"aps": {"alert": "Hi"}}'   # or --file push.json; a simulator only
-mobile-control status-bar --time 9:41 --battery-level 100 | --clear   # a simulator only
-mobile-control clipboard "text" | clipboard          # set or read; a simulator only
-mobile-control biometric match                       # enroll, unenroll, match or fail; a simulator only
+mobile-control alert <bundle-id> Allow [--timeout 5]  # a button on the front alert
 mobile-control location set --latitude 30.19 --longitude -97.67
 mobile-control location route --waypoint 30.19,-97.66 --waypoint 30.30,-97.70 --speed 20 [--interval 1]
 mobile-control location clear
-mobile-control install build/Example.app            # or an .ipa
-mobile-control uninstall <bundle-id>
-mobile-control reset-app <bundle-id> [--path build/Example.app]
-mobile-control screenshot <bundle-id> [--ref e12 | --region x y w h] [--max-size 1024] [--jpeg]
-mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--output DIR]
-mobile-control describe <bundle-id>
-mobile-control audit <bundle-id>
-mobile-control see <bundle-id> [--icons] [--objects] [--barcodes] [--overlay see.png]
-mobile-control find <bundle-id> --text Continue     # or --reference icon.png [--region x y w h] [--overlay find.png]
-mobile-control compare <bundle-id> --reference slot.png --region 20 30 64 64 [--minimum-score 0.8]
-mobile-control record start [--quality 0.6] [--fps 60] | stop   # the screen, on demand
-mobile-control clip recording.mp4 12.5 20           # seconds 12.5 to 20 of a recording
-mobile-control journal [--since N] [--follow]       # the session in short, or new entries
+```
+
+### Simulator only
+
+```sh
+mobile-control permission grant location <bundle-id>                  # grant, revoke or reset
+mobile-control push <bundle-id> --payload '{"aps": {"alert": "Hi"}}'  # or --file push.json
+mobile-control status-bar --time 9:41 --battery-level 100 | --clear
+mobile-control clipboard "text" | clipboard                           # set or read
+mobile-control biometric match                                        # enroll, unenroll, match or fail
+```
+
+### Recordings and the journal
+
+```sh
+mobile-control record start [--quality 0.6] [--fps 60] | stop  # the screen, on demand
+mobile-control clip recording.mp4 12.5 20                      # seconds 12.5 to 20 of a recording
+mobile-control journal [--since N] [--follow]                  # the session in short, or new entries
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
-mobile-control journal mark start login | mark stop login   # name a range of the journal
-mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]   # - reads standard input
+mobile-control journal mark start login | mark stop login      # name a range of the journal
+```
+
+### Plans
+
+```sh
+mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]  # - reads standard input
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
+
+`steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
+options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
+without a shortcut: `assert`, `doubleTap`, `gesture`, `pause`,
+`launch`, `activate`, `target`, `terminate`, `idleWaits` and `runPlan`.
+
+### Shortcut options
 
 The commands that act on an app, such as `tap`, `tree` and `screenshot`, are
 shortcuts: each plays one or a few plan steps. Options shared by the
@@ -163,11 +212,6 @@ shortcuts:
   directory in the session's. Each step's file is `NN-<step id>.<extension>`.
   NN is the step's position after the steps that start the app, as in a
   default step id.
-
-`steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
-options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
-without a shortcut: `assert`, `doubleTap`, `gesture`, `pause`,
-`launch`, `activate`, `target`, `terminate`, `idleWaits` and `runPlan`.
 
 ## MCP server
 
