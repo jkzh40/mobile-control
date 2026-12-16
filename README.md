@@ -9,6 +9,38 @@ It taps, types, swipes and plays timed multi-finger gestures. It rotates the
 device and simulates location. It reads the accessibility tree, screenshots,
 screen OCR, crash reports and app logs, and it streams and records the screen.
 
+## Compared with other tools
+
+- **Devices and simulators alike.** Maestro, XcodeBuildMCP, ios-simulator-mcp
+  and AXe drive only simulators. mobile-control runs the same commands on both.
+- **Vision on the Mac.** OCR, image search, region comparison and scene
+  watching are built in. mobile-mcp has none, and Appium needs a plugin.
+- **Timed multi-finger gestures**, such as a pinch. mobile-mcp's tools have
+  none.
+- **Replayable plans.** The session journal exports a plan that `run` plays
+  back, with variables, secrets and JUnit reports.
+- **Taps that check the screen.** A tap at coordinates from a stale
+  screenshot fails, and so does a tap on an element under the keyboard.
+- **One Swift binary** with no Node, Appium, go-ios or telemetry.
+
+Median of 10 runs in Settings on an 11-inch iPad Pro (M2), iPadOS 27.2.1,
+Xcode 27.2. A step returns once the app is idle.
+
+| Operation | mobile-control | Published figure elsewhere |
+| --- | --- | --- |
+| Accessibility tree | 0.19 s | mobilecli `dump ui`: 0.96–1.16 s [^dump] |
+| Tap an element | 0.46 s | WebDriverAgent `/wda/tap`: 0.92 s [^tap] |
+| Lossless screenshot | 0.13 s | `XCUIScreen`: twice as long |
+| Screen stream | 53–60 fps at JPEG quality 0.6 | WebDriverAgent MJPEG: 10 fps at quality 0.25 by default [^mjpeg] |
+| Press that leaves an icon menu open | 5.0 s | `XCUIElement.press`: 62 s |
+
+An iPhone 17 Pro streams 100 fps with `--fps 120`. The other tools' figures
+come from other devices, so the comparison is indicative, not head to head.
+
+[^dump]: iPhone, iOS 26.5. [mobilecli#432](https://github.com/mobile-next/mobilecli/pull/432)
+[^tap]: iPhone 15 Plus, iOS 27.2, default settings. [appium-ios#87](https://github.com/appium/appium-ios/pull/87)
+[^mjpeg]: [Appium XCUITest driver: MJPEG stream](https://appium.github.io/appium-xcuitest-driver/latest/guides/mjpeg/)
+
 ## Requirements
 
 - macOS 14 or later with Xcode 26 or 27 (checked with 27.2).
