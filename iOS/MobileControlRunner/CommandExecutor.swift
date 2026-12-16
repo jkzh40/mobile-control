@@ -23,6 +23,9 @@ final class CommandExecutor {
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
+    /// Seconds of the running step's XCUITest queries for an element the
+    /// snapshot did not show, which count as lookup, not action.
+    private var queriedSeconds = 0.0
 
     init(issues: IssueLog, screen: ScreenCapture) {
         self.issues = issues
@@ -48,6 +51,8 @@ final class CommandExecutor {
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
         var baseline = lastEntries
         resolvedSelector = nil
+        queriedSeconds = 0
+        var timing = StepTiming()
         issues.begin()
         var result: StepResult
         var ran = false
@@ -61,6 +66,12 @@ final class CommandExecutor {
             } else if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
                 _ = try snapshot()
                 baseline = lastEntries
+            }
+            let performing = Date()
+            let read = performing.timeIntervalSince(started)
+            defer {
+                timing.lookup = read + queriedSeconds
+                timing.action = Date().timeIntervalSince(performing) - queriedSeconds
             }
             let output = try perform(step.command, elementTree: elementTree, redactsText: redactsText)
             ran = true
@@ -94,6 +105,8 @@ final class CommandExecutor {
                     separator: "\n")
             }
         } else if reportsChanges, result.status == .ok, after?.state.isForeground == true {
+            let settling = Date()
+            defer { timing.settle = Date().timeIntervalSince(settling) }
             do {
                 result.changes = try changes(since: baseline)
             } catch {
@@ -107,6 +120,7 @@ final class CommandExecutor {
             self.watched = nil
         }
         if ran, result.status == .failed { result.performed = true }
+        result.timing = timing
         result.seconds = Date().timeIntervalSince(started)
         return result
     }
@@ -486,7 +500,12 @@ final class CommandExecutor {
             try point(touches, centre, tree.frame.cgRect)
             return .element(ElementSnapshot(node))
         }
-        let found = try ElementFinder(app: current()).existing(located(query))
+        let querying = Date()
+        let found: XCUIElement
+        do {
+            defer { queriedSeconds += Date().timeIntervalSince(querying) }
+            found = try ElementFinder(app: current()).existing(located(query))
+        }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
     }

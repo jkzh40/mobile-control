@@ -67,8 +67,11 @@ public struct StepRunner: Sendable {
             {
                 // The tree does not describe what a screen selector looks for.
                 let screenSelector = step.command.selector?.screen != nil
+                let reading = Date()
                 result.context = context(
                     screenSelector ? .screenshot : mode, after: step, name: name, planned: planned)
+                result.timing = result.timing ?? StepTiming()
+                result.timing?.context = Date().timeIntervalSince(reading)
             }
             if case .artifact(var artifact) = result.output, artifact.data != nil {
                 do {
@@ -84,7 +87,12 @@ public struct StepRunner: Sendable {
                     result.error = error.localizedDescription
                 }
             }
-            if let app { diagnose(&result, app: app, session: &session) }
+            if let app {
+                let diagnosing = Date()
+                diagnose(&result, app: app, session: &session)
+                result.timing = result.timing ?? StepTiming()
+                result.timing?.diagnostics = Date().timeIntervalSince(diagnosing)
+            }
             result = try planned.redacting(result)
             try session.journal.append(
                 .step(
@@ -99,11 +107,14 @@ public struct StepRunner: Sendable {
     }
 
     private func runner(_ step: Step, redactsText: Bool = false) throws -> StepResult {
+        let sent = Date()
         let response = try session.client.send(
             .step(step, redactsText: redactsText), timeout: Self.timeout(for: step.command))
-        guard case .result(let result) = response else {
+        guard case .result(var result) = response else {
             throw MobileControlError.message("the runner answered \(response) to a step")
         }
+        result.timing = result.timing ?? StepTiming()
+        result.timing?.transport = max(0, Date().timeIntervalSince(sent) - result.seconds)
         return result
     }
 
@@ -309,13 +320,14 @@ public struct Report: Codable, Sendable {
 
     /// The report for an agent: without the prologue steps that succeeded
     /// and found the app as the previous step left it, each step's seconds
-    /// to the millisecond, and each tree and each reading of the screen as
-    /// compact text.
+    /// to the millisecond without its timing, and each tree and each reading
+    /// of the screen as compact text.
     public func compacted(_ filter: TreeFilter = TreeFilter()) -> Report {
         func compact(_ results: inout [StepResult]) {
             results.removeAll { $0.prologue == true && $0.status == .ok && $0.appExited != true }
             for index in results.indices {
                 results[index].seconds = (results[index].seconds * 1000).rounded() / 1000
+                results[index].timing = nil
                 switch results[index].output {
                 case .tree(let tree)?: results[index].output = .compactTree(CompactTree.text(tree, filter: filter))
                 case .seen(let seen, let overlay)?:

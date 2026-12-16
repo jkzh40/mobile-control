@@ -279,6 +279,14 @@ and the app's `appState` after it. These come when they apply:
   given, and MCP tools unless `reportsChanges` is false. A plan file reports
   them only when it or the step sets `reportsChanges`, since a replay checks
   its steps' results and the changes cost snapshots after each action.
+- `timing`: where the step's seconds went. The runner reports `lookup`
+  (the check that the app is in front, the snapshot the element is found
+  in or the changes count from, and XCUITest's query), `action` and
+  `settle` (the wait for the tree to hold still, and the changes). The Mac
+  adds `transport` (the request's round trip outside the runner: the
+  connection, coding, and a wait behind another request), `context` and
+  `diagnostics` (the app's log and crash reports). A stage the step did not
+  go through is left out. MCP tools leave `timing` out. The journal keeps it.
 - `attempts`: the errors of the attempts before the last, of a step that
   retried. See [Plans](#plans).
 - `performed`: true on a failed step whose action ran, such as a tap whose

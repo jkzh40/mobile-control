@@ -397,6 +397,7 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var context: FailureDetails?
     /// True on a step of the prologue that sets up the app for a run.
     public var prologue: Bool?
+    public var timing: StepTiming?
 
     public init(
         id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,
@@ -411,6 +412,38 @@ public struct StepResult: Codable, Sendable, Equatable {
         self.appState = appState
         self.appExited = appExited
         self.changes = changes
+    }
+}
+
+/// Where a step's time went, in seconds. A stage the step did not go
+/// through is nil.
+public struct StepTiming: Codable, Sendable, Equatable {
+    /// The runner reading the app before the action: the check that it is in
+    /// front, the snapshot an element is found in or changes count from, and
+    /// XCUITest's query when the snapshot does not show the element.
+    public var lookup: Double?
+    /// The runner performing the command.
+    public var action: Double?
+    /// The runner waiting for the tree to hold still, and reading the changes.
+    public var settle: Double?
+    /// The request's round trip outside the runner's step: the connection,
+    /// coding, and waiting behind another request.
+    public var transport: Double?
+    /// The Mac reading the screen after a failed step, for its context.
+    public var context: Double?
+    /// The Mac reading the app's log and crash reports.
+    public var diagnostics: Double?
+
+    public init(
+        lookup: Double? = nil, action: Double? = nil, settle: Double? = nil, transport: Double? = nil,
+        context: Double? = nil, diagnostics: Double? = nil
+    ) {
+        self.lookup = lookup
+        self.action = action
+        self.settle = settle
+        self.transport = transport
+        self.context = context
+        self.diagnostics = diagnostics
     }
 }
 
