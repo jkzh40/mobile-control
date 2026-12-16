@@ -21,7 +21,7 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
 
 ```sh
 git clone https://github.com/jkzh40/mobile-control.git ~/Developer/tools/mobile-control
-~/Developer/tools/mobile-control/bin/install    # links ~/.local/bin/mobile-control
+~/Developer/tools/mobile-control/bin/install    # links the CLI into ~/.local/bin and the skill into ~/.agents/skills
 mobile-control configure --device "Jack's iPad" --team ABCDE12345
 ```
 
@@ -58,14 +58,16 @@ Each command prints a JSON report and exits 1 when a step fails. The JSON is
 indented on a terminal and compact otherwise.
 
 ```sh
-mobile-control devices [--available-only] [--json]
+mobile-control devices [query] [--available-only] [--json]
 mobile-control activate-device [--device <name or UDID>]  # boot a simulator, or check a device is unlocked
 mobile-control apps [query] [--device <name or UDID>] [--json]
+mobile-control session start [--device-log] [--idle-timeout 1800] | stop | status
+mobile-control build [--device <name or UDID>]           # build and sign the runner now
 mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
 mobile-control tap <bundle-id> --ref e12            # an element of the last tree
 mobile-control tap <bundle-id> --type button --id login.submit
 mobile-control tap <bundle-id> --text General       # text or --image icon.png on the screen
-mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--screenshot shot.png]   # fails if the screen moved there
+mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--from-screenshot shot.png]   # fails if the screen moved there
 mobile-control element-at <bundle-id> 64 108 --space pixels   # what is at a point
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
 mobile-control type <bundle-id> "more text"          # into the focused element

@@ -76,9 +76,9 @@ enum MCPToolCatalog {
             came from: the step fails without touching where the screen changed since. space: points (default), \
             normalized from 0 to 1, or pixels of a full screenshot, which gesture does not take.
             Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
-            Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft or landscapeRight). location \
-            (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, interval in s or \
-            distance in m). clearLocation.
+            Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
+            faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
+            interval in s or distance in m). clearLocation.
             System, over whichever app is in front: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
             notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \

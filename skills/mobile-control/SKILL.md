@@ -57,8 +57,8 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
 - Relaunch an app with a plan whose `"initialState"` is `"launch"`, not with
   `xcrun simctl launch` or `devicectl`. The run after an outside relaunch
   reports `appExited` on its first step.
-- Wait with `wait-stable` or `wait`, not fixed pauses. Both wait while an
-  activity indicator shows.
+- Wait with `wait-stable` or `wait`, not fixed pauses. `wait-stable` also
+  waits while an activity indicator shows.
 - A `tapAt`, `drag` or `gesture` whose coordinates came from a screenshot
   takes its path as `"screenshot"`. It then fails instead of acting where
   the screen moved.
