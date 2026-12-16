@@ -26,7 +26,8 @@ mobile-control configure --device "Jack's iPad" --team ABCDE12345
 ```
 
 The link points at `bin/mobile-control`, which rebuilds the CLI when its
-sources change. The configuration lives in
+sources change. When `~/.agents/skills` exists, `bin/install` also links the
+agent skill there. The configuration lives in
 `$XDG_CONFIG_HOME/mobile-control/config.json` (`~/.config` by default).
 `--device` and `--team` override it per command.
 

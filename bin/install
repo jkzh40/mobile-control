@@ -1,16 +1,20 @@
 #!/bin/sh
 # Builds the CLI and links it into a directory on PATH, by default
 # ~/.local/bin. The link points at bin/mobile-control in this checkout, so a
-# later pull rebuilds on the next run.
+# later pull rebuilds on the next run. Links the agent skill into
+# ~/.agents/skills when that directory exists, so the skill follows the
+# checkout too.
 #
 # Usage: bin/install [directory]
 # Exits: 0 when linked, 1 when the build fails, 2 when the directory is
 # missing or a different file already has the name.
 set -eu
 
-ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
+ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 DIRECTORY=${1:-"$HOME/.local/bin"}
 LINK="$DIRECTORY/mobile-control"
+SKILLS="$HOME/.agents/skills"
+SKILL="$SKILLS/mobile-control"
 
 if [ ! -d "$DIRECTORY" ]; then
     echo "install: $DIRECTORY does not exist" >&2
@@ -20,6 +24,16 @@ if [ -e "$LINK" ] && [ "$(readlink -f -- "$LINK")" != "$ROOT/bin/mobile-control"
     echo "install: $LINK exists and is not this checkout's mobile-control" >&2
     exit 2
 fi
+if [ -e "$SKILL" ] && [ "$(readlink -f -- "$SKILL")" != "$ROOT/skills/mobile-control" ]; then
+    echo "install: $SKILL exists and is not this checkout's skill: remove it to link the skill" >&2
+    exit 2
+fi
 swift build --package-path "$ROOT" -c release >&2 || exit 1
 ln -sfn "$ROOT/bin/mobile-control" "$LINK"
 echo "$LINK -> $ROOT/bin/mobile-control"
+if [ -d "$SKILLS" ]; then
+    ln -sfn "$ROOT/skills/mobile-control" "$SKILL"
+    echo "$SKILL -> $ROOT/skills/mobile-control"
+else
+    echo "install: $SKILLS does not exist: the skill is not linked" >&2
+fi
