@@ -47,7 +47,18 @@ enum AppLog {
     static func newErrors(_ bundleIdentifier: String, session: inout SessionRecord) throws -> [LogLine] {
         let data = try WholeLines.read(
             file(bundleIdentifier, session: session), after: &session.logOffsets[bundleIdentifier])
-        return parse(data).filter { $0.level == "Error" || $0.level == "Fault" }
+        return errors(data)
+    }
+
+    /// The errors and faults in ndjson, with shortened paths. Only they
+    /// are shortened: the regex costs more than the parse on a long log.
+    static func errors(_ data: Data) -> [LogLine] {
+        parse(data).compactMap { line in
+            guard line.level == "Error" || line.level == "Fault" else { return nil }
+            var line = line
+            line.message = shortened(line.message)
+            return line
+        }
     }
 
     private struct Event: Decodable {
@@ -67,7 +78,7 @@ enum AppLog {
             return LogLine(
                 time: event.timestamp ?? "", level: event.messageType ?? "Default",
                 subsystem: event.subsystem.flatMap { $0.isEmpty ? nil : $0 },
-                category: event.category.flatMap { $0.isEmpty ? nil : $0 }, message: shortened(message))
+                category: event.category.flatMap { $0.isEmpty ? nil : $0 }, message: message)
         }
     }
 

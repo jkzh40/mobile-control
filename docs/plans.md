@@ -367,6 +367,11 @@ the session's `xcodebuild.log` and `Session.xcresult` do not record the
 value. The step needs the keyboard focus within 2 s and fails without it.
 A `type` step with `clear: true` needs it too.
 
+A secret the app itself logs is not replaced in two places. The app's log,
+`logs/<bundle-id>.ndjson`, keeps the app's lines as written. The running
+session's state keeps the messages of the log errors results listed, until
+the session stops.
+
 ## Plans that run plans
 
 A `runPlan` step plays another plan file's steps in its place, in the same

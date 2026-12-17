@@ -281,6 +281,45 @@ extension SessionTests {
         XCTAssertEqual(try session.journal.entries().last?.step?.command, .type(nil, text: "${PASSWORD}"))
     }
 
+    /// A second run in the session lists only the log error no earlier
+    /// result listed, and the journal keeps every step's errors.
+    func testLogErrorsAreListedOnceASessionAndJournaledInFull() throws {
+        let runner = try FakeRunner { step in
+            StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        // A device starts no log stream, so the steps read only the lines written here.
+        let first = runner.session(directory: root, kind: .physical)
+        let store = SessionStore(directory: root)
+        let log = AppLog.file("com.example.app", session: first)
+        try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        func write(_ messages: [String]) throws {
+            let lines = messages.map { #"{"messageType":"Error","eventMessage":"\#($0)"}"# + "\n" }
+            let handle = try FileHandle(forWritingTo: log)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(lines.joined().utf8))
+            try handle.close()
+        }
+        let run = PlanRun(steps: [Step(id: "target", .target(bundleIdentifier: "com.example.app"))])
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+
+        try write(["font missing", "font missing"])
+        let firstResult = try StepRunner(session: first, store: store, artifacts: root.appending(path: "run-1"))
+            .run(run).results[0]
+        try write(["font missing", "font missing", "token failed"])
+        let second = try XCTUnwrap(store.session(for: first.device.identifier))
+        let secondResult = try StepRunner(session: second, store: store, artifacts: root.appending(path: "run-2"))
+            .run(run).results[0]
+
+        XCTAssertEqual(firstResult.logErrors?.map(\.message), ["font missing"])
+        XCTAssertEqual(secondResult.logErrors?.map(\.message), ["token failed"])
+        XCTAssertEqual(secondResult.logErrorsRepeated, 2)
+        XCTAssertEqual(
+            try first.journal.entries().compactMap { $0.logErrors?.map(\.message) },
+            [["font missing"], ["font missing", "token failed"]])
+    }
+
     /// A tap read from a screenshot does not land where the screen has since
     /// changed: it fails before the runner taps, and names the screen now.
     func testATapAtAPointThatChangedSinceItsScreenshotDoesNotTap() throws {
@@ -353,10 +392,10 @@ private final class FakeRunner: @unchecked Sendable {
 
     /// A session on a simulator whose runner is this one, and whose
     /// xcodebuild is the test process, which runs.
-    func session(directory: URL) -> SessionRecord {
+    func session(directory: URL, kind: DeviceKind = .simulator) -> SessionRecord {
         SessionRecord(
             device: DiscoveredDevice(
-                name: "fake", identifier: "FAKE", kind: .simulator, available: true, operatingSystemVersion: "0"),
+                name: "fake", identifier: "FAKE", kind: kind, available: true, operatingSystemVersion: "0"),
             host: "127.0.0.1", port: port, token: Self.token, pid: getpid(), directory: directory, started: Date())
     }
     var received: [Step] { recorder.steps }

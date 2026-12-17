@@ -273,14 +273,18 @@ final class JournalTests: XCTestCase {
             frames: [])
         let error = LogLine(time: "t", level: "Error", subsystem: nil, category: nil, message: "token failed")
         let logged = StepResult(id: "tree", action: "tree", status: .ok, seconds: 0, output: nil)
+        var older = logged
+        older.logErrors = [LogLine(time: "t", level: "Fault", subsystem: nil, category: nil, message: "map failed")]
 
         let summary = JournalExport.summary([
             entry(Step(.tap(ElementQuery(ElementSelector(identifier: "x")))), crashed),
             entry(Step(.tree(maxDepth: nil)), logged, logErrors: [error, error]),
+            entry(Step(.tree(maxDepth: nil)), older),
         ])
 
-        XCTAssertTrue(summary.contains("2 steps, 1 failed"))
+        XCTAssertTrue(summary.contains("3 steps, 1 failed"))
         XCTAssertTrue(summary.contains("crash App EXC_BAD_ACCESS SIGSEGV /tmp/a.ips"))
         XCTAssertTrue(summary.contains("2× error token failed"))
+        XCTAssertTrue(summary.contains("1× fault map failed"), "an entry from before entries held logErrors")
     }
 }

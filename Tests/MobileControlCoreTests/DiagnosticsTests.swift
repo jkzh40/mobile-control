@@ -76,7 +76,7 @@ final class DiagnosticsTests: XCTestCase {
             let events = ([font, font] + messages).map {
                 #"{"messageType":"Error","eventMessage":"\#($0)"}"#
             }
-            return LogLine.folded(AppLog.parse(Data(events.joined(separator: "\n").utf8)))
+            return LogLine.folded(AppLog.errors(Data(events.joined(separator: "\n").utf8)))
         }
         var listed: Set<String> = []
 
