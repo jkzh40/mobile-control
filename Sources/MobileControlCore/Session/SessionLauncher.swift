@@ -124,14 +124,14 @@ public struct SessionLauncher: Sendable {
         return record
     }
 
-    /// Ends the session and its log streams, and writes the device log of
+    /// Ends the session, its log streams and consoles, and writes the device log of
     /// each app the session acted on. Returns what the session left. A
     /// runner that does not answer stop, or an xcodebuild that does not end
     /// after it, is ended with signals.
     @discardableResult
     public func stop(_ record: SessionRecord) throws -> StoppedSession {
         defer { store.remove(record.device.identifier) }
-        AppLog.stopStreams(of: record)
+        SessionStore.stopProcesses(of: record)
         var logs: [URL] = []
         if let recorder = record.deviceLogRecorder {
             do {

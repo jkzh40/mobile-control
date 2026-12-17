@@ -5,8 +5,10 @@ import MobileVision
 
 /// Plays steps in a session in order: location and screen steps on the Mac,
 /// the others on the runner. It writes the files steps return into one directory, named
-/// in step order, adds the app's crash report and new log errors to each
-/// result, and appends each step to the session's journal.
+/// in step order, adds the app's crash report, new log errors and new
+/// console lines to each result, and appends each step to the session's
+/// journal. A launch with console starts the app from the Mac, attached to
+/// its console, and the runner activates it.
 public struct StepRunner: Sendable {
     public let session: SessionRecord
     public let store: SessionStore
@@ -24,11 +26,13 @@ public struct StepRunner: Sendable {
     /// prologue, as default ids count, and 00 in the prologue. Its result
     /// carries the path. The journal names the steps' run by the time it
     /// started, and records each step as written, before its variables are
-    /// filled.
+    /// filled. Throws before any step plays when the run has a secret and
+    /// a console could write its value to a file.
     public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
         let run = Timestamp.directoryName(Date())
-        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         let written = planned.steps + planned.finally
+        let endedFirst = try Self.checkConsoles(planned, written: written, session: session)
+        try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         let filled = written.map { step in Result { try planned.playing(step) } }
         var position = 0
         let names = written.map { step in
@@ -37,6 +41,7 @@ public struct StepRunner: Sendable {
                 format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
         }
         var session = self.session
+        if let endedFirst { AppConsole.stop(endedFirst, session: &session) }
         var app: String?
         func attempt(_ index: Int, _ written: Step) throws -> StepResult {
             let step: Step
@@ -54,6 +59,14 @@ public struct StepRunner: Sendable {
             }
             if !step.command.needsSession {
                 return Self.onDevice(step, on: session.device) { session.installedApps[$0] = nil }
+            }
+            switch step.command {
+            case .launch(let launch):
+                AppConsole.stop(launch.bundleIdentifier, session: &session)
+                if launch.console, let failed = try startConsole(step, launch, session: &session) { return failed }
+            case .terminate:
+                if let app { AppConsole.stop(app, session: &session) }
+            default: break
             }
             if step.command.runsOnHost {
                 return screen(step, session: session, name: names[index], planned: planned)
@@ -117,6 +130,62 @@ public struct StepRunner: Sendable {
         let played = try planned.play(attempt: attempt, finish: finish)
         try store.save(session)
         return played
+    }
+
+    /// Ends the app's running process through the runner, then launches it
+    /// from the Mac attached to its console. The step itself then activates
+    /// the new process on the runner. The failed result of the step when the
+    /// runner cannot end the process, or the app does not start: an
+    /// activate of a running process from before would attach to it, and
+    /// one of no process would launch it without the console.
+    private func startConsole(_ step: Step, _ launch: Launch, session: inout SessionRecord) throws -> StepResult? {
+        for command in [Command.target(bundleIdentifier: launch.bundleIdentifier), .terminate] {
+            let result = try runner(Step(command))
+            guard result.status == .ok else {
+                return StepResult(
+                    id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+                    error:
+                        "cannot end \(launch.bundleIdentifier) before its console launch: \(result.error ?? "no error")",
+                    output: nil, appState: result.appState)
+            }
+        }
+        do {
+            try AppConsole.start(launch, session: &session)
+        } catch let error as ConsoleLaunchFailed {
+            return StepResult(
+                id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+                error: error.localizedDescription, output: nil)
+        }
+        return nil
+    }
+
+    /// Throws when the run has a secret and one of its steps launches an
+    /// app with its console, or a console of an earlier launch still runs.
+    /// A console file is written as the app prints, so it cannot hide a value.
+    /// The run's first step on the session may launch an app without console,
+    /// which ends that app's console: the app is returned, and the run ends
+    /// its console before any step plays, so that no step fails before then.
+    static func checkConsoles(_ planned: PlanRun, written: [Step], session: SessionRecord) throws -> String? {
+        guard let secret = planned.secretValues.first?.name else { return nil }
+        if let step = written.first(where: {
+            if case .launch(let launch) = $0.command { launch.console } else { false }
+        }) {
+            throw MobileControlError.message(
+                "\(step.id ?? step.command.action) launches with console, whose file cannot hide the value of the "
+                    + "secret \(secret): launch without console, or run without the secret")
+        }
+        var endedFirst: String?
+        if let first = written.first(where: { $0.command.needsSession }),
+            case .launch(let launch) = (try? planned.playing(first))?.command
+        {
+            endedFirst = launch.bundleIdentifier
+        }
+        if let app = AppConsole.running(in: session).first(where: { $0 != endedFirst }) {
+            throw MobileControlError.message(
+                "\(app)'s console runs, and its file cannot hide the value of the secret \(secret): "
+                    + "launch the app without console as the run's first step, or end the console in an earlier run")
+        }
+        return endedFirst
     }
 
     private func runner(_ step: Step, redactsText: Bool = false) throws -> StepResult {
@@ -322,10 +391,18 @@ public struct StepRunner: Sendable {
             if !errors.isEmpty { result.logErrors = Array(errors.prefix(Self.logErrorLimit)) }
             if errors.count > Self.logErrorLimit { result.logErrorsOmitted = errors.count - Self.logErrorLimit }
         }
+        Self.bestEffort("read \(app)'s console") {
+            let lines = try AppConsole.newLines(app, session: &session)
+            if !lines.isEmpty { result.console = Array(lines.suffix(Self.consoleLimit)) }
+            if lines.count > Self.consoleLimit { result.consoleOmitted = lines.count - Self.consoleLimit }
+        }
     }
 
     /// The most distinct log errors a step reports. The log file holds all.
     static let logErrorLimit = 20
+    /// The most console lines a step reports, the latest. The console file
+    /// holds all.
+    static let consoleLimit = 50
 
     /// Diagnostics help a report but do not decide it: a failure to read a
     /// log or a crash report is noted, and the steps go on.

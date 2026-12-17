@@ -209,3 +209,11 @@ into the run's directory.
 On a simulator, the app's errors and faults logged since the previous step.
 Repeats fold into one line with a `count`. At most 20 are listed and the rest
 are counted in `logErrorsOmitted`. See [App logs](sessions.md#app-logs).
+
+### `console`
+
+After a launch with console, the lines the app wrote to its standard output
+and standard error since the previous step, each after its time. At most 50
+are listed, the latest. The earlier ones are counted in `consoleOmitted`.
+`logs/<bundle-id>.console` holds all. See
+[App consoles](sessions.md#app-consoles).

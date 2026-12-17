@@ -113,6 +113,12 @@ enum MCPToolCatalog {
                     "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
                     "description": .string("Environment variables for initialState launch."),
                 ]),
+                "launchConsole": boolean(
+                    "True relaunches the app from the Mac with its standard output and standard error going to "
+                        + "logs/<bundleIdentifier>.console in the session directory. initialState is launch or absent. "
+                        + "Each result's "
+                        + "console lists the lines written since the step before. A launch step takes console: true. A run with secrets cannot use either."
+                ),
                 "waitsForIdle": boolean(
                     "False stops XCTest waiting for the app to idle around each action. Use it while the app animates."),
                 "reportsChanges": boolean("False leaves out each action's changes. Defaults to true."),

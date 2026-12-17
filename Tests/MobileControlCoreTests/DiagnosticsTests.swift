@@ -66,6 +66,67 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(try AppLog.newErrors("app", session: &session), [])
     }
 
+    /// devicectl takes the app's arguments only after --, and simctl passes
+    /// the app only the variables it prefixes with SIMCTL_CHILD_.
+    func testAConsoleLaunchPassesTheArgumentsAndEnvironmentAsXCTestWould() throws {
+        let launch = Launch(
+            bundleIdentifier: "com.example.app", arguments: ["-flag", "value"], environment: ["B": "2", "A": "1"],
+            console: true)
+        let device = DiscoveredDevice(
+            name: "iPad", identifier: "UDID", kind: .physical, available: true, operatingSystemVersion: "27")
+        let simulator = DiscoveredDevice(
+            name: "Sim", identifier: "SIM", kind: .simulator, available: true, operatingSystemVersion: "27")
+
+        XCTAssertEqual(
+            try AppConsole.command(launch, on: device),
+            [
+                "xcrun", "devicectl", "device", "process", "launch", "--console", "--terminate-existing", "--device",
+                "UDID", "--environment-variables", #"{"A":"1","B":"2"}"#, "com.example.app", "--", "-flag", "value",
+            ])
+        XCTAssertEqual(
+            try AppConsole.command(launch, on: simulator),
+            [
+                "/usr/bin/env", "SIMCTL_CHILD_A=1", "SIMCTL_CHILD_B=2", "xcrun", "simctl", "launch", "--console-pty",
+                "--terminate-running-process", "SIM", "com.example.app", "-flag", "value",
+            ])
+    }
+
+    /// launchd keeps an ended app's job, without a pid, and other apps' jobs
+    /// share the prefix.
+    func testASimulatorAppRunsOnlyWhenItsOwnJobHasAPid() {
+        let jobs = """
+            PID\tStatus\tLabel
+            -\t0\tUIKitApplication:com.example.app[1a2b][rb-legacy]
+            812\t0\tUIKitApplication:com.example.app.widget[3c4d][rb-legacy]
+            """
+        XCTAssertFalse(AppConsole.simulatorJobRuns("com.example.app", in: jobs))
+        XCTAssertTrue(
+            AppConsole.simulatorJobRuns(
+                "com.example.app", in: jobs + "\n901\t0\tUIKitApplication:com.example.app[5e6f][rb-legacy]"))
+    }
+
+    /// A step reports the console lines since the previous step, and a line
+    /// the app has not finished waits for the next read.
+    func testEachConsoleReadReturnsTheNewLinesAndLeavesAPartialLine() throws {
+        var session = SessionRecord(
+            device: DiscoveredDevice(
+                name: "Sim", identifier: "SIM", kind: .simulator, available: true, operatingSystemVersion: "27"),
+            host: "127.0.0.1", port: 1, token: "t", pid: getpid(), directory: directory, started: Date())
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), [])
+        let console = AppConsole.file("app", session: session)
+        try FileManager.default.createDirectory(
+            at: console.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("t1 [Tag] one\nt2 [Tag] t".utf8).write(to: console)
+
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), ["t1 [Tag] one"])
+        let handle = try FileHandle(forWritingTo: console)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("wo\n".utf8))
+        try handle.close()
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), ["t2 [Tag] two"])
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), [])
+    }
+
     /// xctrace's export writes each value once with an id, then refers to it.
     func testTheDeviceLogTableResolvesRefsAndSkipsMissingCells() throws {
         let xml = """

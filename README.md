@@ -211,7 +211,9 @@ shortcuts:
 
 - Before its action, a shortcut brings the app forward and launches it when
   it is not running. `--fresh-launch` terminates and relaunches it.
-  `--current-state` leaves it as it is.
+  `--current-state` leaves it as it is. `--console` relaunches it with its
+  standard output and standard error going to `logs/<bundle-id>.console` in
+  the session directory. See [App consoles](docs/sessions.md#app-consoles).
 - `--no-changes` turns off the report of what the action changed in the tree.
 - `--screenshot` adds a screenshot after the last step. `--video` records the
   run from frames of `--video-quality`. See

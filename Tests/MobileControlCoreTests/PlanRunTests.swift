@@ -115,6 +115,29 @@ final class PlanRunTests: XCTestCase {
         XCTAssertThrowsError(try PlanRun(steps: [], variables: ["PIN": "42"], secrets: ["PIN"]).checkRecordable())
     }
 
+    /// Fails if a run with a secret can write a console file, which keeps
+    /// what the app prints, or if a run without one cannot, or if a run
+    /// whose first step relaunches the app without console cannot.
+    func testARunWithASecretCannotLaunchWithConsoleOrRunBesideAConsole() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        var session = SessionRecord(
+            device: DiscoveredDevice(
+                name: "Sim", identifier: "SIM", kind: .simulator, available: true, operatingSystemVersion: "27"),
+            host: "127.0.0.1", port: 1, token: "t", pid: getpid(), directory: directory, started: Date())
+        let console = [Step(.launch(Launch(bundleIdentifier: "a", console: true)))]
+        let secret = PlanRun(steps: [], variables: ["PIN": "42"], secrets: ["PIN"])
+
+        XCTAssertThrowsError(try StepRunner.checkConsoles(secret, written: console, session: session))
+        XCTAssertNoThrow(try StepRunner.checkConsoles(PlanRun(steps: []), written: console, session: session))
+        XCTAssertNoThrow(try StepRunner.checkConsoles(secret, written: [], session: session))
+        session.consoles["a"] = getpid()
+        XCTAssertThrowsError(try StepRunner.checkConsoles(secret, written: [], session: session))
+        let relaunch = [Step(.launch(Launch(bundleIdentifier: "a")))]
+        XCTAssertEqual(try StepRunner.checkConsoles(secret, written: relaunch, session: session), "a")
+        let other = [Step(.launch(Launch(bundleIdentifier: "b")))]
+        XCTAssertThrowsError(try StepRunner.checkConsoles(secret, written: other, session: session))
+    }
+
     /// Fails if optional is ignored, which stops the plan at a sheet that
     /// shows only sometimes.
     func testAnOptionalStepThatFailsDoesNotStopThePlan() throws {
@@ -190,7 +213,7 @@ final class PlanRunTests: XCTestCase {
                 Plan.self,
                 from: Data(
                     #"""
-                    {"version": 13, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
+                    {"version": 14, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
                       {"action": "tap", "selector": {"label": "Go"}, "retry": {"times": 1, "whenUnchanged": true}}]}
                     """#.utf8))
         }
@@ -213,14 +236,14 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
             #"""
-            {"version": 13, "bundleIdentifier": "a", "commands": [
+            {"version": 14, "bundleIdentifier": "a", "commands": [
               {"id": "email", "action": "type", "text": "${EMAIL}"},
               {"id": "password", "action": "type", "text": "${PASSWORD}"}]}
             """#, to: root.appending(path: "flows/login.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 13, "bundleIdentifier": "a", "initialState": "none", "commands": [
+            {"version": 14, "bundleIdentifier": "a", "initialState": "none", "commands": [
               {"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${USER}"}}]}
             """#, to: main)
 
@@ -240,12 +263,12 @@ final class PlanRunTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
-            #"{"version": 13, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
+            #"{"version": 14, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
             to: root.appending(path: "other.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 13, "bundleIdentifier": "a", "commands": [
+            {"version": 14, "bundleIdentifier": "a", "commands": [
               {"id": "sign-in", "action": "runPlan", "path": "other.json"},
               {"id": "done", "action": "tap", "selector": {"label": "Done"}}]}
             """#, to: main)
@@ -262,7 +285,7 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         for (name, other) in [("a", "b"), ("b", "a")] {
             try write(
-                #"{"version": 13, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
+                #"{"version": 14, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
                 to: root.appending(path: "\(name).json"))
         }
         let a = root.appending(path: "a.json")

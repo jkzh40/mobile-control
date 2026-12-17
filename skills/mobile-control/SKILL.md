@@ -40,6 +40,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
    at the end.
 5. Read each action's `changes` instead of calling `tree` again. Check
    `status`, `appExited`, `crash` and `logErrors` in every result.
+   To read an app's `print` output, start it with `--console`: each
+   result's `console` lists the new lines, and
+   `logs/<bundle-id>.console` in the session directory holds all.
 6. `mobile-control journal` summarizes the session.
    `journal --export-plan plan.json` turns it into a replayable plan.
 

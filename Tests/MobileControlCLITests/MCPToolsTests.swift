@@ -74,6 +74,22 @@ final class MCPToolsTests: XCTestCase {
         }
     }
 
+    /// Fails when run_steps drops launchConsole without initialState launch,
+    /// which plays the steps with no console.
+    func testRunStepsLaunchConsoleRelaunchesOrFails() throws {
+        func arguments(_ initialState: String?) throws -> RunStepsArguments {
+            var object: [String: JSONValue] = [
+                "bundleIdentifier": .string("a"), "launchConsole": .bool(true), "steps": .array([]),
+            ]
+            if let initialState { object["initialState"] = .string(initialState) }
+            return try JSONValue.object(object).arguments(RunStepsArguments.self)
+        }
+        let implied = try arguments(nil).plan()
+        XCTAssertEqual(implied.initialState, .launch)
+        XCTAssertTrue(implied.launchConsole)
+        XCTAssertThrowsError(try arguments("activate").plan())
+    }
+
     /// Fails when watch decodes a reading field but drops it.
     func testWatchReadsTheScreenAsItsReadingFieldsSay() throws {
         let arguments = try JSONValue.object([

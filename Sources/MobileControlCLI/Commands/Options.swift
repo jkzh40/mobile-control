@@ -174,16 +174,25 @@ struct TargetOptions: ParsableArguments {
     @Flag(help: "Leave the app as it is: do not bring it forward.")
     var currentState = false
 
+    @Flag(
+        help: """
+            Launch the app again first, from the Mac, with its standard output and standard error going to \
+            logs/<bundle-id>.console in the session directory.
+            """)
+    var console = false
+
     @Flag(help: "Leave out what an action changed on the screen, which costs a few snapshots after it.")
     var noChanges = false
 
     func validate() throws {
         if freshLaunch, currentState { throw ValidationError("--fresh-launch and --current-state exclude each other") }
+        if console, currentState { throw ValidationError("--console and --current-state exclude each other") }
     }
 
     func plan(_ steps: [Step]) -> Plan {
         Plan(
-            bundleIdentifier: bundleIdentifier, initialState: freshLaunch ? .launch : currentState ? .none : .activate,
+            bundleIdentifier: bundleIdentifier,
+            initialState: freshLaunch || console ? .launch : currentState ? .none : .activate, launchConsole: console,
             reportsChanges: noChanges ? false : Plan.interactiveReportsChanges,
             failureContext: Plan.interactiveFailureContext, commands: steps)
     }

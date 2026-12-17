@@ -10,13 +10,17 @@ public struct SessionRecord: ProcessRecord, Sendable {
     public let token: String
     public let pid: Int32
     /// Holds xcodebuild's log, the result bundle, the journal, the app logs
-    /// and the files of the steps run in the session.
+    /// and consoles, and the files of the steps run in the session.
     public let directory: URL
     public let started: Date
     /// The process group of each app's log stream, by bundle identifier.
     public var logStreams: [String: Int32] = [:]
     /// How far each app's log has been read, in bytes.
     public var logOffsets: [String: UInt64] = [:]
+    /// The process group of each app's console, by bundle identifier.
+    public var consoles: [String: Int32] = [:]
+    /// How far each app's console file has been read, in bytes.
+    public var consoleOffsets: [String: UInt64] = [:]
     /// The apps found installed, by bundle identifier. An app that was not
     /// found is looked up again at its next use.
     public var installedApps: [String: AppInfo] = [:]
@@ -44,12 +48,18 @@ public struct SessionStore: Sendable {
     public init(directory: URL = XDGDirectories.sessions) { self.directory = directory }
 
     /// The device's session, when its xcodebuild still runs. A record whose
-    /// process has ended is removed, with the log streams it left.
+    /// process has ended is removed, with the log streams and consoles it left.
     public func session(for device: String) throws -> SessionRecord? {
-        try records.load(device, onStale: AppLog.stopStreams)
+        try records.load(device, onStale: Self.stopProcesses)
     }
 
-    public func all() throws -> [SessionRecord] { try records.all(onStale: AppLog.stopStreams) }
+    public func all() throws -> [SessionRecord] { try records.all(onStale: Self.stopProcesses) }
+
+    /// Ends the processes that write the session's logs and consoles.
+    static func stopProcesses(of session: SessionRecord) {
+        AppLog.stopStreams(of: session)
+        AppConsole.stopAll(of: session)
+    }
 
     func save(_ record: SessionRecord) throws { try records.save(record, for: record.device.identifier) }
 

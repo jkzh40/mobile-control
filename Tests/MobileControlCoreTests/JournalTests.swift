@@ -172,7 +172,8 @@ final class JournalTests: XCTestCase {
     /// A replay starts the app as the session did, instead of acting on
     /// whatever screen it is on.
     func testAnExportThatBeginsWithALaunchOrAnActivateStartsTheAppThatWay() throws {
-        let launch = Launch(bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "test"])
+        let launch = Launch(
+            bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "test"], console: true)
 
         let launched = try XCTUnwrap(JournalExport.plan([ok(.launch(launch)), ok(tap("one"))]).plan)
         let activated = try XCTUnwrap(
@@ -182,6 +183,7 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(launched.initialState, .launch)
         XCTAssertEqual(launched.launchArguments, ["-demo"])
         XCTAssertEqual(launched.launchEnvironment, ["MODE": "test"])
+        XCTAssertTrue(launched.launchConsole)
         XCTAssertEqual(launched.commands.map(\.command), [tap("one")])
         XCTAssertEqual(activated.initialState, .activate)
         XCTAssertEqual(activated.commands.map(\.command), [tap("one")])
