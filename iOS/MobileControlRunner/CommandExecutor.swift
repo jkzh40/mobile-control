@@ -625,7 +625,8 @@ final class CommandExecutor {
                     throw RunnerError(
                         actions.isEmpty
                             ? "\(line) has no accessibility actions"
-                            : "\(line) has no accessibility action \"\(name)\". Its actions: "
+                            : "\(line) has no accessibility action "
+                                + CompactTree.quoted(name, shortening: false) + ". Its actions: "
                                 + CompactTree.actionList(actions.map(\.name)))
                 }
                 let app = try current()

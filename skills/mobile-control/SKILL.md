@@ -3,11 +3,11 @@ name: mobile-control
 description: >-
   Drive installed iPhone and iPad apps on physical devices and simulators from
   the Mac: tap, type, swipe, drag, pinch and other timed multi-finger gestures,
-  rotation, simulated location, screenshots, the accessibility tree, screen
-  OCR, crash reports, app logs and screen recordings. Use when a task needs to
-  operate or inspect an iOS app on a device or simulator, replay gestures for
-  a benchmark, or check what an app shows. Backed by the mobile-control CLI
-  and its MCP server.
+  rotation, simulated location, screenshots, the accessibility tree and its
+  custom actions (a row's Delete or Flag), screen OCR, crash reports, app
+  logs and screen recordings. Use when a task needs to operate or inspect an
+  iOS app on a device or simulator, replay gestures for a benchmark, or check
+  what an app shows. Backed by the mobile-control CLI and its MCP server.
 ---
 
 # mobile-control
@@ -65,6 +65,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
 - A `tapAt`, `drag` or `gesture` whose coordinates came from a screenshot
   takes its path as `"screenshot"`. It then fails instead of acting where
   the screen moved.
+- A row's Delete or Flag behind a swipe is an accessibility custom action.
+  `tree --actions` lists them, and `accessibility-action <bundle-id> Delete
+  --ref e12` performs one without the swipe.
 - XCTest drops the time between fingers. For exact timing, write a plan with
   `gesture` steps and `"waitsForIdle": false`, separated by `pause` steps.
 

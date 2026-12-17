@@ -353,7 +353,7 @@ public enum CompactTree {
 
     private static func label(_ node: ElementNode) -> String { node.label.isEmpty ? node.title : node.label }
 
-    private static func quoted(_ text: String, shortening: Bool = true) -> String {
+    public static func quoted(_ text: String, shortening: Bool = true) -> String {
         let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return "\"" + (shortening ? shortened(flat) : flat) + "\""
