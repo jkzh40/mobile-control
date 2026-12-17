@@ -109,10 +109,18 @@ struct RunStepsArguments: ToolArguments {
 
 struct ScreenshotArguments: ToolArguments {
     var device: String?
-    var bundleIdentifier: String
+    var bundleIdentifier: String?
     var maxSize: Int?
     var ref: String?
     var region: Frame?
+
+    func steps(_ crop: ScreenshotCrop) throws -> [Step] {
+        guard let bundleIdentifier else {
+            guard ref == nil else { throw MobileControlError.message("ref needs the bundleIdentifier of its tree") }
+            return crop.commands.map { Step($0) }
+        }
+        return Plan.steps(crop.commands, on: bundleIdentifier)
+    }
 
     enum CodingKeys: String, CodingKey, CaseIterable { case device, bundleIdentifier, maxSize, ref, region }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))

@@ -55,7 +55,7 @@ extension MCPTools {
         let crop = try ScreenshotCrop(
             ref: request.ref, region: request.region, longEdge: request.maxSize ?? ModelImage.defaultLongEdge,
             type: .jpeg)
-        let report = try reportOf(Plan.steps(crop.commands, on: request.bundleIdentifier), request.device)
+        let report = try reportOf(try request.steps(crop), request.device)
         guard report.succeeded else { return try .json(report, isError: true) }
         let (path, image) = try crop.image(from: report)
         var result = ToolResult.text(path)

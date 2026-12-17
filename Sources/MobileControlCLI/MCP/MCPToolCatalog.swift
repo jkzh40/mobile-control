@@ -171,14 +171,17 @@ enum MCPToolCatalog {
             in the session directory.
             """,
             [
-                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "device": deviceProperty,
+                "bundleIdentifier": string(
+                    "The app to bring forward first, and whose tree ref belongs to. Without it, the screenshot shows "
+                        + "whichever app is in front."),
                 "maxSize": integer("The long edge in pixels. 0 keeps the full size."),
-                "ref": string("Crop to this element of a tree."),
+                "ref": string("Crop to this element of a tree. Needs bundleIdentifier."),
                 "region": .object([
                     "type": .string("object"),
                     "description": .string("Crop to this region in points: {x, y, width, height}."),
                 ]),
-            ], required: ["bundleIdentifier"], readOnly: true),
+            ], readOnly: true),
         tool(
             "tree",
             """
