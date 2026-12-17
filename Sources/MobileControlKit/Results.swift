@@ -105,6 +105,37 @@ extension ElementNode {
         }
         return nodes
     }
+
+    /// The child indices from this element down to the first element equal
+    /// to target, in tree order. Nil when the tree does not hold it.
+    public func indexPath(to target: ElementNode) -> [Int]? {
+        if self == target { return [] }
+        for (index, child) in (children ?? []).enumerated() {
+            if let path = child.indexPath(to: target) { return [index] + path }
+        }
+        return nil
+    }
+
+    /// The tree with the element at path, child indices from this element,
+    /// replaced by node.
+    public func replacing(at path: [Int], with node: ElementNode) -> ElementNode {
+        guard let index = path.first else { return node }
+        var copy = self
+        copy.children?[index] = children![index].replacing(at: Array(path.dropFirst()), with: node)
+        return copy
+    }
+
+    /// This element with the attributes fresh reads now, keeping its ref and
+    /// children. Nil when fresh has another type, identifier or label: the
+    /// accessibility element now stands for something else, as a reused
+    /// table cell does.
+    public func reread(as fresh: ElementNode) -> ElementNode? {
+        guard fresh.type == type, fresh.identifier == identifier, fresh.label == label else { return nil }
+        var node = fresh
+        node.ref = ref
+        node.children = children
+        return node
+    }
 }
 
 extension ElementNode {
@@ -495,8 +526,9 @@ public struct StepResult: Codable, Sendable, Equatable {
 /// through is nil.
 public struct StepTiming: Codable, Sendable, Equatable {
     /// The runner reading the app before the action: the check that it is in
-    /// front, the snapshot an element is found in or changes count from, and
-    /// XCUITest's query when the snapshot does not show the element.
+    /// front, the read of an action's element and the hit test at its
+    /// centre, the snapshot an element is found in or changes count from,
+    /// and XCUITest's query when the snapshot does not show the element.
     public var lookup: Double?
     /// The runner performing the command.
     public var action: Double?

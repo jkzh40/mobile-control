@@ -4,8 +4,8 @@ import XCTest
 
 /// Performs steps on the app the last launch, activate or target named.
 ///
-/// It keeps the session's element refs and the compact-tree entries of the
-/// last full snapshot, which a step's changes are counted from. It watches the
+/// It keeps the session's element refs, and the last full snapshot and its
+/// compact-tree entries, which a step's changes are counted from. It watches the
 /// app's process across steps to report an app that exited on its own.
 @MainActor
 final class CommandExecutor {
@@ -39,7 +39,8 @@ final class CommandExecutor {
     private var app: (bundleIdentifier: String, app: XCUIApplication)?
     private var touches: TouchSynthesizer?
     private var refs = ElementRefs()
-    private var lastTree: ElementNode?
+    private var last: Snapshot?
+    private var lastTree: ElementNode? { last?.tree }
     private var lastEntries: [CompactTree.Entry]?
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
@@ -85,13 +86,9 @@ final class CommandExecutor {
         var ran = false
         do {
             if step.command.readsApp { try requireForeground() }
-            // An action on an element finds it in a snapshot, which is also
-            // the baseline of its changes.
-            let elementTree = step.command.actsOnElement ? try capture() : nil
-            if reportsChanges, elementTree != nil {
-                baseline = lastEntries
-            } else if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
-                _ = try snapshot()
+            let elementTree = try step.command.elementQuery.map(targetSnapshot)
+            if reportsChanges, baseline == nil {
+                if elementTree == nil, try process()?.state.isForeground == true { _ = try snapshot() }
                 baseline = lastEntries
             }
             let performing = Date()
@@ -244,6 +241,11 @@ final class CommandExecutor {
     private struct Snapshot {
         let tree: ElementNode
         let elements: any XCUIElementSnapshot
+        /// Whether this is the last full snapshot with only an action's
+        /// target read again. Its other elements may have changed since, so
+        /// an action trusts it only when the hit test at the target's centre
+        /// finds the target.
+        var checksTarget = false
     }
 
     /// A snapshot of the app with the session's refs. A full one becomes the
@@ -254,11 +256,40 @@ final class CommandExecutor {
         let app = try current()
         let elements = try MCEventSynthesis.snapshot(of: app) ?? app.snapshot()
         let tree = refs.assign(ElementFinder.node(of: elements, depth: 0, maxDepth: maxDepth))
+        let snapshot = Snapshot(tree: tree, elements: elements)
         if maxDepth == nil {
-            lastTree = tree
+            last = snapshot
             lastEntries = CompactTree.entries(tree).entries
         }
-        return Snapshot(tree: tree, elements: elements)
+        return snapshot
+    }
+
+    /// The snapshot an action on an element finds it in. When the last full
+    /// snapshot matches the query, the element is read again alone, in
+    /// about 10 ms where a full snapshot takes 0.15 to 0.2 s on a device.
+    /// A full snapshot replaces it when there is none, the match is gone,
+    /// or it now has another type, identifier or label. A selector with an
+    /// index always takes a full snapshot: the index counts the matches on
+    /// the screen now, and rows that scrolled shift it.
+    private func targetSnapshot(_ query: ElementQuery) throws -> Snapshot {
+        guard query.selector.ref != nil || query.selector.index == nil, let last,
+            let node = query.selector.match(in: last.tree), let path = last.tree.indexPath(to: node),
+            let fresh = try reread(last.elements.descendant(at: path)), let checked = node.reread(as: fresh)
+        else { return try capture() }
+        return Snapshot(
+            tree: last.tree.replacing(at: path, with: checked), elements: last.elements, checksTarget: true)
+    }
+
+    /// The element as it is now, without children. Nil when it is gone, or
+    /// this Xcode cannot read one element.
+    private func reread(_ element: any XCUIElementSnapshot) throws -> ElementNode? {
+        let fresh: (any XCUIElementSnapshot)?
+        do {
+            fresh = try MCEventSynthesis.snapshot(ofElement: element, in: current())
+        } catch let error where Self.isInvalidElement(error) {
+            return nil
+        }
+        return fresh.map { ElementFinder.node(of: $0, depth: 0, maxDepth: 0) }
     }
 
     /// Snapshots until the compact-tree entries hold for quiet seconds and
@@ -298,6 +329,13 @@ final class CommandExecutor {
     /// "Error kAXErrorServerNotFound getting snapshot for element …".
     private static func isServerNotFound(_ error: Error) -> Bool {
         error.localizedDescription.contains("kAXErrorServerNotFound")
+    }
+
+    /// Whether XCTest's request failed because the element is gone, such as
+    /// a row of a screen the app left. XCTest names the AXError only in its
+    /// message.
+    private static func isInvalidElement(_ error: Error) -> Bool {
+        error.localizedDescription.contains("kAXErrorInvalidUIElement")
     }
 
     // MARK: - Commands
@@ -467,7 +505,7 @@ final class CommandExecutor {
         touches = nil
         let created = XCUIApplication(bundleIdentifier: bundleIdentifier)
         app = (bundleIdentifier, created)
-        lastTree = nil
+        last = nil
         lastEntries = nil
         return created
     }
@@ -647,7 +685,8 @@ final class CommandExecutor {
     /// as other. Fails without acting when the keyboard covers the centre,
     /// where the tap would press a key. When another element covers the
     /// centre or the element is disabled, it takes snapshots until the query's
-    /// timeout, and then fails without acting.
+    /// timeout, and then fails without acting. A snapshot that only checks
+    /// the target gives way to a full one when the tap might not reach it.
     private func acting(
         on query: ElementQuery, in snapshot: Snapshot?,
         at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void, on element: (XCUIElement) throws -> Void
@@ -655,11 +694,27 @@ final class CommandExecutor {
         let touches = try synthesizer()
         let deadline = Date().addingTimeInterval(query.timeout)
         var snapshot = snapshot
-        while let current = snapshot, let node = query.selector.match(in: current.tree),
-            let centre = touches.centre(of: node.frame, in: current.tree.frame)
-        {
+        while let current = snapshot {
+            guard let node = query.selector.match(in: current.tree),
+                let centre = touches.centre(of: node.frame, in: current.tree.frame)
+            else {
+                guard current.checksTarget else { break }
+                snapshot = try timedCapture()
+                continue
+            }
             let tree = current.tree
             if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+            if current.checksTarget {
+                let checking = Date()
+                let reaches = try reaches(node, at: centre, in: current)
+                lookupSeconds += Date().timeIntervalSince(checking)
+                if reaches {
+                    try point(touches, centre, tree.frame.cgRect)
+                    return .element(ElementSnapshot(node))
+                }
+                snapshot = try timedCapture()
+                continue
+            }
             let name = [node.ref, node.type].compactMap { $0 }.joined(separator: " ")
             if let keyboard = tree.keyboard(covering: node.frame.center, apartFrom: node) {
                 let keyboardName = keyboard.ref.map { "the keyboard \($0)" } ?? "the keyboard"
@@ -696,6 +751,27 @@ final class CommandExecutor {
         }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
+    }
+
+    /// A full snapshot inside an action, which counts as lookup.
+    private func timedCapture() throws -> Snapshot {
+        let capturing = Date()
+        defer { lookupSeconds += Date().timeIntervalSince(capturing) }
+        return try capture()
+    }
+
+    /// Whether the hit test at centre finds node of a snapshot that checks
+    /// it, or an element that takes node's tap, among the elements the
+    /// snapshot holds. An element the snapshot lacks, such as a key of a
+    /// keyboard that came up since, or a toast, might cover node.
+    private func reaches(_ node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Bool {
+        let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
+        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements)
+        guard hit.element == nil, let path = hit.path else { return false }
+        guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
+            throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
+        }
+        return node.tapObstacle(hit: chain) == nil
     }
 
     private enum Obstacle {
@@ -742,10 +818,11 @@ extension Command {
         }
     }
 
-    var actsOnElement: Bool {
+    /// The element an action on an element acts on.
+    var elementQuery: ElementQuery? {
         switch self {
-        case .tap, .doubleTap, .press, .type(_?, _, _): true
-        default: false
+        case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _, _): query
+        default: nil
         }
     }
 
@@ -780,6 +857,13 @@ extension ElementSnapshot {
         self.init(
             exists: true, hittable: nil, type: node.type, identifier: node.identifier, label: node.label,
             value: node.value, enabled: node.enabled, selected: node.selected, frame: node.frame, ref: node.ref)
+    }
+}
+
+extension XCUIElementSnapshot {
+    /// The element down the child indices of path from this one.
+    func descendant(at path: [Int]) -> any XCUIElementSnapshot {
+        path.reduce(self as any XCUIElementSnapshot) { $0.children[$1] }
     }
 }
 

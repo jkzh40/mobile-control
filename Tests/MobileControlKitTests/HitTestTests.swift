@@ -104,6 +104,30 @@ final class HitTestTests: XCTestCase {
         XCTAssertEqual(disabled.tapObstacle(hit: [app, window, disabled]), .disabled)
     }
 
+    /// An action checks its target alone against the last tree: a row that
+    /// scrolled keeps its ref and takes the tap at its new frame, and a
+    /// reused cell that now shows another label does not.
+    func testAReadTargetMovesInTheLastTreeUnlessItNowStandsForAnotherElement() {
+        var row = window.children![0].children![0]
+        row.ref = "e3"
+        let last = window.replacing(at: [0, 0], with: row)
+        let path = last.indexPath(to: row)
+        XCTAssertEqual(path, [0, 0])
+
+        var scrolled = node("row", Frame(x: 0, y: 40, width: 100, height: 20), nil)
+        scrolled.enabled = false
+        let moved = row.reread(as: scrolled)
+        XCTAssertEqual(moved?.frame, scrolled.frame)
+        XCTAssertEqual(moved?.enabled, false)
+        XCTAssertEqual(moved?.ref, "e3")
+        XCTAssertEqual(moved?.children, row.children)
+        let checked = last.replacing(at: [0, 0], with: moved!)
+        XCTAssertEqual(checked.nodes(along: [0, 0])?.last, moved)
+        XCTAssertEqual(checked.children?[1], window.children?[1])
+
+        XCTAssertNil(row.reread(as: node("another row", scrolled.frame, nil)))
+    }
+
     func testAPointOutsideFindsNothingAndTheResultHasNoChildren() {
         XCTAssertEqual(window.path(to: Point(x: 150, y: 15)), [])
         XCTAssertTrue(window.path(to: Point(x: 5, y: 15)).allSatisfy { $0.children == nil })

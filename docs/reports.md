@@ -44,12 +44,24 @@ reports that selector as `resolvedSelector`.
 
 ## How actions find elements
 
-`tap`, `doubleTap`, `press` and `type` take a snapshot, find the element in it
-by ref or selector, and act at the centre of its frame. A snapshot takes about
-0.05 s on a simulator and 0.1 to 0.2 s on a device. This skips XCUITest's
-element query, which takes about a second and, on iOS 27, misses some SwiftUI
-buttons that the snapshot types as buttons.
+`tap`, `doubleTap`, `press` and `type` find the element by ref or selector in
+the last full snapshot, and act at the centre of its frame. This skips
+XCUITest's element query, which takes about a second and, on iOS 27, misses
+some SwiftUI buttons that the snapshot types as buttons.
 
+- The last full snapshot comes from the last `tree`, `assert`, changes or
+  other step that read the whole app, and the screen may have changed since.
+  So the step reads the element alone again, with its frame, and acts at its
+  new centre when the hit test there finds it. On an iPad Pro this took
+  about 10 ms, and the hit test about 9 ms. A full snapshot takes about
+  0.05 s on a simulator and 0.15 to 0.2 s on a device.
+- The step takes a new full snapshot instead, and the checks below apply to
+  it, when:
+  1. no full snapshot holds the element, or the selector has an `index`,
+     which counts matches on the screen now
+  2. the element is gone, or now has another type, identifier or label
+  3. the hit test at its new centre finds another element, or one the last
+     full snapshot does not hold, such as a keyboard that came up since
 - When the snapshot does not show the element inside the app, they fall back
   to the query, which waits for it. A ref is queried by type and identifier,
   or else by type and label.
@@ -107,9 +119,10 @@ or an alert is `runningBackground`. The fields below appear when they apply.
 
 ### `changes`
 
-What a step that acts on the app changed in the tree, keyed by ref. An action
-on a ref counts from the snapshot it acted on. Any other step counts from the
-last full snapshot. The runner waits up to 2 s: first until no activity
+What a step that acts on the app changed in the tree, keyed by ref, since the
+last full snapshot before the step. So they include what changed between
+calls, and after a step that did not report changes, what that step
+changed. The runner waits up to 2 s: first until no activity
 indicator shows, then until the tree holds still for 0.2 s. `settled` says
 whether it did. When XCTest does not find the app's accessibility server
 (`kAXErrorServerNotFound`), the runner waits 1 s and settles once more,
@@ -139,7 +152,7 @@ leave `timing` out, and the journal keeps it.
 
 | Stage | Measured by | Covers |
 | --- | --- | --- |
-| `lookup` | runner | The check that the app is in front, the snapshot, and XCUITest's query |
+| `lookup` | runner | The check that the app is in front, the read of the element and the hit test, the snapshot, and XCUITest's query |
 | `action` | runner | The action itself |
 | `settle` | runner | The wait for the tree to hold still, and the changes |
 | `transport` | Mac | The round trip outside the runner: connection, coding, and waits behind other requests |
