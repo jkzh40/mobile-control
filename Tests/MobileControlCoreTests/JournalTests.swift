@@ -109,6 +109,19 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(export.skipped, ["missing: tap failed before it acted"])
     }
 
+    /// A plan file reports no changes by default, and a whenUnchanged retry
+    /// fails a plan that does not report them.
+    func testAnExportedStepWithAWhenUnchangedRetryReportsItsChanges() throws {
+        let retry = Retry(times: 2, whenUnchanged: true)
+        let result = StepResult(id: "tap", action: "tap", status: .ok, seconds: 1, output: nil)
+        let entries = [entry(Step(tap("about"), retry: retry), result), entry(Step(tap("save")), result)]
+
+        let commands = try XCTUnwrap(JournalExport.plan(entries).plan?.commands)
+
+        XCTAssertEqual(commands.map(\.reportsChanges), [true, nil])
+        XCTAssertEqual(commands.first?.retry, retry)
+    }
+
     /// Each call starts with an activate. Only one that brings the app back
     /// to the front, after the home button, replays.
     func testAnExportedPlanKeepsOnlyPrologueStepsThatChangeTheAppsStateAndNoReads() throws {

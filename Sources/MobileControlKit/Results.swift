@@ -353,6 +353,8 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
         self.settled = settled
         self.omitted = omitted
     }
+
+    public var isEmpty: Bool { added.isEmpty && changed.isEmpty && removed.isEmpty }
 }
 
 /// What a crash report says, in short. file is the full report.

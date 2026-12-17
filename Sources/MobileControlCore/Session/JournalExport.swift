@@ -128,10 +128,11 @@ public enum JournalExport {
                 commands.append(
                     Step(.waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout)))
             }
+            let retry = Retry.actions.contains(command.action) ? step.retry : nil
             commands.append(
                 Step(
-                    command, optional: step.optional,
-                    retry: Retry.actions.contains(command.action) ? step.retry : nil))
+                    command, reportsChanges: retry?.whenUnchanged == true ? true : nil, optional: step.optional,
+                    retry: retry))
             settledChange = command.changesScreen && result.changes?.settled == true
             if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
                 export.skipped.append(

@@ -57,8 +57,8 @@ enum MCPToolCatalog {
             by ref, moved groups, removed refs. appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and the elements closest to its selector.
             Any step: "id" names its result. "optional": true reports a failure as skipped and goes on. "retry": \
-            {"times", "delay" 0.5} replays a failed step whose action did not run, for wait, waitGone, exists, assert, \
-            tap, doubleTap, press, waitStable, find, compare and waitScreen.
+            {"times", "delay" 0.5} replays a failed step whose action did not run, for reads, tap, doubleTap and \
+            press. "whenUnchanged": true also replays a tap, doubleTap or press that ran and changed nothing.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
             whole-text regex), and within (an ancestor's selector). On a screen the tree does not describe, tap, \
