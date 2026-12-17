@@ -420,8 +420,8 @@ extension Command {
     /// screen, so that its failure is explained by what the screen shows.
     fileprivate var looksAtApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt,
-            .elementAt, .drag, .gesture, .waitStable, .alert:
+        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .swipe,
+            .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .alert:
             true
         default: false
         }

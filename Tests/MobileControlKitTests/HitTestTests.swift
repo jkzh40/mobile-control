@@ -51,6 +51,39 @@ final class HitTestTests: XCTestCase {
         XCTAssertNil(app.keyboard(covering: Point(x: 50, y: 30), apartFrom: field))
     }
 
+    /// hideKeyboard taps the hide key, and without one names the keys that
+    /// are words, which a step could press instead.
+    func testTheKeyboardsHideKeyAndItsNamedKeys() {
+        func key(_ type: String, _ label: String) -> ElementNode {
+            var key = node(label, Frame(x: 0, y: 70, width: 10, height: 10))
+            key.type = type
+            return key
+        }
+        let hide = key("button", "Hide keyboard")
+        var padding = key("key", "Padding-Left")
+        padding.frame = Frame(x: 0, y: 60, width: 0, height: 0)
+        var keyboard = node(
+            "", Frame(x: 0, y: 60, width: 100, height: 40),
+            [
+                node(
+                    "layout", Frame(x: 0, y: 60, width: 100, height: 40),
+                    [key("key", "q"), key("key", "return"), padding, hide])
+            ])
+        keyboard.type = "keyboard"
+        let app = node(
+            "app", Frame(x: 0, y: 0, width: 100, height: 100),
+            [node("field", Frame(x: 0, y: 10, width: 100, height: 20)), keyboard])
+
+        XCTAssertEqual(app.keyboard, keyboard)
+        XCTAssertEqual(app.keyboard?.hideKey, hide)
+        XCTAssertEqual(app.keyboard?.namedKeys.map(\.label), ["return", "Hide keyboard"])
+        XCTAssertNil(
+            node(
+                "app", Frame(x: 0, y: 0, width: 100, height: 100),
+                [node("field", Frame(x: 0, y: 10, width: 100, height: 20))]
+            ).keyboard)
+    }
+
     func testATapReachesTheElementThroughItselfADescendantOrAContainerBelowTheWindow() {
         let magnifier = node("magnifier", Frame(x: 0, y: 0, width: 10, height: 10))
         let field = node("field", Frame(x: 0, y: 0, width: 50, height: 10), [magnifier])

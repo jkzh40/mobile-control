@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 11,
+  "version": 12,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -111,6 +111,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
+| `hideKeyboard` | — | Tap the iPad keyboard's hide key. See [Hiding the keyboard](#hiding-the-keyboard) |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
@@ -209,6 +210,32 @@ focused field before it types. Without `text`, it only empties the field.
   field that shows its placeholder counts as empty.
 - With a secret in `text`, the runner turns off XCTest's debug log before
   it reads the field.
+
+## Hiding the keyboard
+
+The keyboard covers the lower part of the screen after a `type`.
+`hideKeyboard` hides it without acting in the app.
+
+```json
+{"action": "hideKeyboard"}
+```
+
+- It taps the key labelled `Hide keyboard`, which the iPad keyboard has at
+  its lower right. XCTest's private `dismissKeyboard` finds the key by the
+  same label. The field keeps its text.
+- It succeeds once a snapshot shows no keyboard, within 2 s of the tap.
+  Without a keyboard it succeeds at once and does nothing.
+- An iPhone keyboard has no hide key, so the step fails there. The error
+  lists the keyboard's keys named by a word, such as `return` or `Done`,
+  with their refs. Mark the step `optional` in a plan that also runs on an
+  iPhone.
+- The other ways act in the app. On iPadOS 27.2.1 in Settings, a tap beside
+  the search field opened the row under it and left the keyboard up.
+  `key return` pressed the keyboard's `search` key, which hid the keyboard
+  there and may submit a form in another app. A swipe
+  down on the search results hid the keyboard, because Settings hides it
+  on scroll, but a swipe also scrolls, and an app that does not hide the
+  keyboard on scroll keeps it.
 
 ## Scrolling to an element
 

@@ -429,6 +429,17 @@ struct KeyCommand: ParsableCommand {
     func run() throws { try execution.run(target.steps(.key(key))) }
 }
 
+struct HideKeyboardCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "hide-keyboard", abstract: "Hide the software keyboard with its hide key.",
+        discussion: "An iPhone keyboard has no hide key, and the command fails there with the keyboard's keys.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.hideKeyboard)) }
+}
+
 struct WaitCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "wait", abstract: "Wait for an element to exist, or with --gone, to stop existing.")

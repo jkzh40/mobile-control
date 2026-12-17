@@ -28,6 +28,10 @@ final class CommandExecutor {
     /// error came once after a tap or drag that ran, while the app kept
     /// running, and the step failed. A later read found the screen.
     static let serverNotFoundWait: TimeInterval = 1
+    /// The longest hideKeyboard reads snapshots for one without the keyboard
+    /// after it taps the hide key. The keyboard slides out after the tap,
+    /// and with idle waits off the tap returns before it has gone.
+    static let keyboardHideWait: TimeInterval = 2
 
     private let issues: IssueLog
     private let screen: ScreenCapture
@@ -373,6 +377,9 @@ final class CommandExecutor {
         case .key(let key):
             try current().typeText(key.text)
             return nil
+        case .hideKeyboard:
+            try hideKeyboard()
+            return nil
         case .swipe(let direction, let selector):
             let app = try current()
             let element = try selector.map { try ElementFinder(app: app).existing(located(ElementQuery($0))) } ?? app
@@ -511,6 +518,34 @@ final class CommandExecutor {
         return value == field.placeholderValue ? "" : value
     }
 
+    /// Taps the keyboard's hide key at its centre. A tap elsewhere can
+    /// press a control, return can submit a form, and a swipe hides the
+    /// keyboard only where the app dismisses it on scroll.
+    private func hideKeyboard() throws {
+        var tree = try snapshot()
+        guard let keyboard = tree.keyboard else { return }
+        func keys() -> String { keyboard.namedKeys.map(CompactTree.line).joined(separator: "; ") }
+        guard let key = keyboard.hideKey else {
+            throw RunnerError(
+                "the keyboard has no \"\(ElementNode.hideKeyboardLabel)\" key, as on an iPhone. Its keys: \(keys())")
+        }
+        let touches = try synthesizer()
+        guard let centre = touches.centre(of: key.frame, in: tree.frame) else {
+            throw RunnerError("the keyboard's hide key lies outside the app: \(CompactTree.line(key))")
+        }
+        try touches.tap(at: centre, in: tree.frame.cgRect)
+        let deadline = Date().addingTimeInterval(Self.keyboardHideWait)
+        while tree.keyboard != nil {
+            guard Date() < deadline else {
+                throw RunnerError(
+                    "the keyboard still shows \(Self.keyboardHideWait) s after a tap on its hide key. Its keys: \(keys())"
+                )
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+            tree = try snapshot()
+        }
+    }
+
     private func synthesizer() throws -> TouchSynthesizer {
         if let touches { return touches }
         let touches = TouchSynthesizer(app: try current(), screen: screen)
@@ -622,8 +657,8 @@ final class CommandExecutor {
             if let keyboard = tree.keyboard(covering: node.frame.center, apartFrom: node) {
                 let keyboardName = keyboard.ref.map { "the keyboard \($0)" } ?? "the keyboard"
                 throw RunnerError(
-                    "the centre of \(name) is under \(keyboardName), so a tap would press a key: dismiss the "
-                        + "keyboard or scroll the element above it first")
+                    "the centre of \(name) is under \(keyboardName), so a tap would press a key: hide the "
+                        + "keyboard with hideKeyboard or scroll the element above it first")
             }
             let checking = Date()
             guard let obstacle = try obstacle(to: node, at: centre, in: current) else {
@@ -689,8 +724,8 @@ extension Command {
     /// which needs the app in front.
     var readsApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt,
-            .elementAt, .drag, .gesture, .waitStable, .describe, .tree, .audit:
+        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .swipe,
+            .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .describe, .tree, .audit:
             true
         case .launch, .activate, .target, .terminate, .idleWaits, .pause, .orientation, .location, .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,

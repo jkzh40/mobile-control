@@ -125,12 +125,18 @@ mobile-control type <bundle-id> "person@example.com" --type textField --id login
 mobile-control type <bundle-id> "more text"                                                # into the focused element
 mobile-control type <bundle-id> "new text" --clear --id login.email                        # empties the field first
 mobile-control key <bundle-id> return                                                      # return, delete, tab or space
+mobile-control hide-keyboard <bundle-id>                                                   # iPad only: see below
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element
 mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control orientation <bundle-id> landscapeLeft
 ```
+
+`hide-keyboard` taps the iPad keyboard's hide key. An iPhone keyboard has
+none, so the step fails there and lists the keyboard's keys. A tap elsewhere
+or `key return` can act in the app. See
+[Hiding the keyboard](docs/plans.md#hiding-the-keyboard).
 
 ### Wait
 

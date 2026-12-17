@@ -107,6 +107,9 @@ public enum Command: Sendable, Equatable {
     /// when there is no query. With clear, it first empties the field.
     case type(ElementQuery?, text: String, clear: Bool = false)
     case key(KeyName)
+    /// Taps the software keyboard's hide key, and fails unless a snapshot
+    /// then shows no keyboard. Without a keyboard it does nothing.
+    case hideKeyboard
     case swipe(SwipeDirection, on: ElementSelector?)
     /// Swipes the selector's within element, or the app, until the
     /// selector's element shows inside it, at most maxSwipes times.
@@ -195,6 +198,7 @@ public enum Command: Sendable, Equatable {
         case .press: "press"
         case .type: "type"
         case .key: "key"
+        case .hideKeyboard: "hideKeyboard"
         case .swipe: "swipe"
         case .scrollTo: "scrollTo"
         case .tapAt: "tapAt"
@@ -272,8 +276,8 @@ public enum Command: Sendable, Equatable {
     /// screen is worth reporting.
     public var changesScreen: Bool {
         switch self {
-        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt, .drag,
-            .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance, .show:
+        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .swipe, .scrollTo,
+            .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance, .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
@@ -365,7 +369,8 @@ extension Command: Codable {
         ],
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
-        "type": [.selector, .timeout, .text, .clear], "key": [.key], "swipe": [.direction, .selector],
+        "type": [.selector, .timeout, .text, .clear], "key": [.key], "hideKeyboard": [],
+        "swipe": [.direction, .selector],
         "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
         "drag": [.x, .y, .endX, .endY, .space, .pressSeconds, .velocity, .holdSeconds],
@@ -481,6 +486,7 @@ extension Command: Codable {
                     : try c.decode(String.self, forKey: .text),
                 clear: clear)
         case "key": self = .key(try c.decode(KeyName.self, forKey: .key))
+        case "hideKeyboard": self = .hideKeyboard
         case "swipe":
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
@@ -787,7 +793,7 @@ extension Command: Codable {
         case .runPlan(let call):
             try c.encode(call.path, forKey: .path)
             try c.encode(call.variables, forKey: .variables)
-        case .terminate, .screenshot, .describe, .audit, .clearLocation: break
+        case .terminate, .hideKeyboard, .screenshot, .describe, .audit, .clearLocation: break
         }
         func encode(_ reading: ScreenReading) throws { try reading.encode(to: encoder) }
     }
