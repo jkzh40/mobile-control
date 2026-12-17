@@ -126,13 +126,15 @@ public struct ImageMapping: Codable, Sendable, Equatable {
 
 extension ImageMapping {
     /// shown is the region of the upright screen, screen pixels in size, that
-    /// image holds.
+    /// image holds. The scale comes from the long edges: the scaler rounds each
+    /// side to whole pixels, and the short side's rounding skews its ratio.
     init(_ image: CGImage, shows shown: CGRect, of screen: CGSize, scale: Double) {
         func points(_ pixels: Double) -> Double { (pixels / scale * 100).rounded() / 100 }
         width = image.width
         height = image.height
         self.screen = Size(width: points(screen.width), height: points(screen.height))
         origin = Point(x: points(shown.minX), y: points(shown.minY))
-        pointsPerPixel = (shown.width / scale / Double(image.width) * 10_000).rounded() / 10_000
+        let longEdge = Double(max(image.width, image.height))
+        pointsPerPixel = (max(shown.width, shown.height) / scale / longEdge * 10_000).rounded() / 10_000
     }
 }
