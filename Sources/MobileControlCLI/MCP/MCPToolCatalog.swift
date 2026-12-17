@@ -114,8 +114,9 @@ enum MCPToolCatalog {
                     "description": .string("Environment variables for initialState launch."),
                 ]),
                 "launchConsole": boolean(
-                    "True with initialState launch launches the app from the Mac with its standard output and standard "
-                        + "error going to logs/<bundleIdentifier>.console in the session directory. Each result's "
+                    "True relaunches the app from the Mac with its standard output and standard error going to "
+                        + "logs/<bundleIdentifier>.console in the session directory. initialState is launch or absent. "
+                        + "Each result's "
                         + "console lists the lines written since the step before. A launch step takes console: true. A run with secrets cannot use either."
                 ),
                 "waitsForIdle": boolean(

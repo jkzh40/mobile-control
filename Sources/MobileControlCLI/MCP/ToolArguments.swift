@@ -64,6 +64,7 @@ enum TreeFormat: String, Decodable {
 
 /// A plan given inline. Without initialState, waitsForIdle or reportsChanges
 /// it takes a shortcut's: activate, idle waits on, and changes reported.
+/// launchConsole implies initialState launch, as --console does.
 struct RunStepsArguments: ToolArguments {
     var device: String?
     var bundleIdentifier: String
@@ -79,10 +80,16 @@ struct RunStepsArguments: ToolArguments {
     var secrets: [String]?
     var steps: [Step]
 
-    func plan() -> Plan {
+    func plan() throws -> Plan {
         var plan = Plan(
             bundleIdentifier: bundleIdentifier, reportsChanges: Plan.interactiveReportsChanges,
             failureContext: Plan.interactiveFailureContext, commands: steps)
+        if launchConsole == true {
+            guard initialState ?? .launch == .launch else {
+                throw MobileControlError.message("launchConsole needs initialState launch")
+            }
+            plan.initialState = .launch
+        }
         if let initialState { plan.initialState = initialState }
         if let launchArguments { plan.launchArguments = launchArguments }
         if let launchEnvironment { plan.launchEnvironment = launchEnvironment }

@@ -158,8 +158,9 @@ records. A launch with console captures it, and standard error, on a device
 and on a simulator:
 
 1. `--console` on a shortcut, `"launchConsole": true` with
-   `"initialState": "launch"` in a plan, or `"console": true` on a `launch`
-   step.
+   `"initialState": "launch"` in a plan, `launchConsole` on `run_steps`,
+   which implies `initialState` `launch`, or `"console": true` on a
+   `launch` step.
 2. The runner ends the app's running process.
 3. The Mac launches the app with
    `xcrun devicectl device process launch --console --terminate-existing`,
@@ -180,13 +181,13 @@ the next step reports it.
 
 A `terminate`, a later launch of the app, and the session's end stop its
 console. The app goes on running after its console stops, as after a session
-without one. devicectl also writes its own lines to the file, such as
-`App terminated due to signal 9.` after a `terminate`.
+without one.
 
 A run with a secret cannot launch with console. It also fails while a
 console of an earlier launch runs: the app writes the file as it prints, so
-no mask covers a value. A `terminate`, or a launch without console, stops
-the console first.
+no mask covers a value. A run whose first step launches that app without
+console ends the console before any step plays. Otherwise a `terminate` or
+a launch without console in an earlier run ends it.
 
 ## Screen capture
 

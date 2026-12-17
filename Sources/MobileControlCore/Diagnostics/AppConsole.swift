@@ -13,6 +13,8 @@ import MobileControlKit
 /// xcodebuild ends, so a session that times out does not leave it running.
 /// The group ends with SIGKILL: devicectl passes SIGTERM on to the app, and
 /// the app goes on running after its console, as after a session without one.
+/// The shell's own standard error goes nowhere once the launch starts, so
+/// its notice of the killed `sleep` stays out of the console file.
 enum AppConsole {
     static func file(_ bundleIdentifier: String, session: SessionRecord) -> URL {
         session.directory.appending(path: "logs/\(bundleIdentifier).console")
@@ -124,6 +126,7 @@ enum AppConsole {
             shift
             "$@" 2>&1 | /usr/bin/perl -MPOSIX=strftime -MTime::HiRes=time -ne 'BEGIN { $| = 1 } chomp; s/\\r$//; my $t = time; printf "%s.%03d %s\\n", strftime("%Y-%m-%d %H:%M:%S", localtime $t), ($t - int $t) * 1000, $_' &
             console=$!
+            exec 2>/dev/null
             while kill -0 "$session" 2>/dev/null && kill -0 "$console" 2>/dev/null; do sleep 2; done
             kill -KILL 0
             """

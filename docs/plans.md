@@ -354,7 +354,8 @@ scene of `waitScreen`.
 
 A run with a secret takes no `--video` and no launch with console. It fails
 before any step plays, with an error that names the secret. A console of an
-earlier launch that still runs fails it too. A recording keeps up to 60 frames a second,
+earlier launch that still runs fails it too, unless the run's first step
+launches that app without console. A recording keeps up to 60 frames a second,
 and a tree read per frame cannot keep up, so no mask covers each frame. This
 holds even when the value goes
 only into a secure field.

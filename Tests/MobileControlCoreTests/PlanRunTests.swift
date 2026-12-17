@@ -116,7 +116,8 @@ final class PlanRunTests: XCTestCase {
     }
 
     /// Fails if a run with a secret can write a console file, which keeps
-    /// what the app prints, or if a run without one cannot.
+    /// what the app prints, or if a run without one cannot, or if a run
+    /// whose first step relaunches the app without console cannot.
     func testARunWithASecretCannotLaunchWithConsoleOrRunBesideAConsole() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         var session = SessionRecord(
@@ -131,6 +132,10 @@ final class PlanRunTests: XCTestCase {
         XCTAssertNoThrow(try StepRunner.checkConsoles(secret, written: [], session: session))
         session.consoles["a"] = getpid()
         XCTAssertThrowsError(try StepRunner.checkConsoles(secret, written: [], session: session))
+        let relaunch = [Step(.launch(Launch(bundleIdentifier: "a")))]
+        XCTAssertEqual(try StepRunner.checkConsoles(secret, written: relaunch, session: session), "a")
+        let other = [Step(.launch(Launch(bundleIdentifier: "b")))]
+        XCTAssertThrowsError(try StepRunner.checkConsoles(secret, written: other, session: session))
     }
 
     /// Fails if optional is ignored, which stops the plan at a sheet that

@@ -31,7 +31,7 @@ public struct StepRunner: Sendable {
     public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
         let run = Timestamp.directoryName(Date())
         let written = planned.steps + planned.finally
-        try Self.checkConsoles(planned, written: written, session: session)
+        let endedFirst = try Self.checkConsoles(planned, written: written, session: session)
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         let filled = written.map { step in Result { try planned.playing(step) } }
         var position = 0
@@ -41,6 +41,7 @@ public struct StepRunner: Sendable {
                 format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
         }
         var session = self.session
+        if let endedFirst { AppConsole.stop(endedFirst, session: &session) }
         var app: String?
         func attempt(_ index: Int, _ written: Step) throws -> StepResult {
             let step: Step
@@ -161,8 +162,11 @@ public struct StepRunner: Sendable {
     /// Throws when the run has a secret and one of its steps launches an
     /// app with its console, or a console of an earlier launch still runs.
     /// A console file is written as the app prints, so it cannot hide a value.
-    static func checkConsoles(_ planned: PlanRun, written: [Step], session: SessionRecord) throws {
-        guard let secret = planned.secretValues.first?.name else { return }
+    /// The run's first step on the session may launch an app without console,
+    /// which ends that app's console: the app is returned, and the run ends
+    /// its console before any step plays, so that no step fails before then.
+    static func checkConsoles(_ planned: PlanRun, written: [Step], session: SessionRecord) throws -> String? {
+        guard let secret = planned.secretValues.first?.name else { return nil }
         if let step = written.first(where: {
             if case .launch(let launch) = $0.command { launch.console } else { false }
         }) {
@@ -170,11 +174,18 @@ public struct StepRunner: Sendable {
                 "\(step.id ?? step.command.action) launches with console, whose file cannot hide the value of the "
                     + "secret \(secret): launch without console, or run without the secret")
         }
-        if let app = AppConsole.running(in: session).first {
+        var endedFirst: String?
+        if let first = written.first(where: { $0.command.needsSession }),
+            case .launch(let launch) = (try? planned.playing(first))?.command
+        {
+            endedFirst = launch.bundleIdentifier
+        }
+        if let app = AppConsole.running(in: session).first(where: { $0 != endedFirst }) {
             throw MobileControlError.message(
                 "\(app)'s console runs, and its file cannot hide the value of the secret \(secret): "
-                    + "end it with a terminate or a launch without console first")
+                    + "launch the app without console as the run's first step, or end the console in an earlier run")
         }
+        return endedFirst
     }
 
     private func runner(_ step: Step, redactsText: Bool = false) throws -> StepResult {
