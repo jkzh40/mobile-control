@@ -25,7 +25,7 @@ public struct ScreenshotCrop: Sendable {
     public var commands: [Command] { (ref.map { [.exists(ElementSelector(ref: $0))] } ?? []) + [.screenshot] }
 
     /// report holds the results of commands, after any that start the app.
-    public func image(from report: Report) throws -> (screenshot: String, image: Data) {
+    public func image(from report: Report) throws -> (screenshot: String, image: ModelImage.Encoded) {
         guard report.succeeded, case .artifact(let artifact)? = report.results.last?.output,
             let path = artifact.path
         else { throw MobileControlError.message("the screenshot failed") }

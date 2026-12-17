@@ -15,21 +15,33 @@ public enum ModelImage {
     public static func jpeg(png: Data, crop: Frame? = nil, scale: Double = 1, longEdge: Int = defaultLongEdge)
         throws -> Data
     {
-        try encode(png: png, crop: crop, scale: scale, longEdge: longEdge, as: .jpeg)
+        try encode(png: png, crop: crop, scale: scale, longEdge: longEdge, as: .jpeg).data
+    }
+
+    public struct Encoded: Sendable {
+        public var data: Data
+        public var mapping: ImageMapping
     }
 
     /// crop is in points, which scale turns into the upright PNG's pixels. A long
     /// edge of 0 keeps the size.
-    public static func encode(png: Data, crop: Frame?, scale: Double, longEdge: Int, as type: UTType) throws -> Data {
+    public static func encode(png: Data, crop: Frame?, scale: Double, longEdge: Int, as type: UTType) throws
+        -> Encoded
+    {
         if crop == nil, longEdge > 0, let small = try thumbnail(png, longEdge: longEdge) {
-            return try encode(small, as: type)
+            return Encoded(
+                data: try encode(small.image, as: type),
+                mapping: ImageMapping(
+                    small.image, shows: CGRect(origin: .zero, size: small.screen), of: small.screen, scale: scale))
         }
         var image = try ScreenImage.upright(png)
+        let screen = CGSize(width: image.width, height: image.height)
+        var shown = CGRect(origin: .zero, size: screen)
         if let crop {
-            let pixels = CGRect(
+            shown = CGRect(
                 x: crop.x * scale, y: crop.y * scale, width: crop.width * scale, height: crop.height * scale
-            ).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            guard !pixels.isEmpty, let cropped = image.cropping(to: pixels) else {
+            ).integral.intersection(shown)
+            guard !shown.isEmpty, let cropped = image.cropping(to: shown) else {
                 throw MobileControlError.message("the crop region is outside the screenshot")
             }
             image = cropped
@@ -52,12 +64,14 @@ public enum ModelImage {
             }
             image = scaled
         }
-        return try encode(image, as: type)
+        return Encoded(
+            data: try encode(image, as: type), mapping: ImageMapping(image, shows: shown, of: screen, scale: scale))
     }
 
     /// The image decoded upright at longEdge pixels on its long edge, in one
-    /// pass. Nil when the image is no larger than longEdge.
-    private static func thumbnail(_ png: Data, longEdge: Int) throws -> CGImage? {
+    /// pass, with the upright screen's size in pixels. Nil when the image is no
+    /// larger than longEdge.
+    private static func thumbnail(_ png: Data, longEdge: Int) throws -> (image: CGImage, screen: CGSize)? {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
             let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -73,7 +87,9 @@ public enum ModelImage {
                     kCGImageSourceThumbnailMaxPixelSize: longEdge,
                 ] as CFDictionary)
         else { throw MobileControlError.message("cannot scale the screenshot") }
-        return image
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let turned = (5...8).contains(orientation)
+        return (image, turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height))
     }
 
     private static func encode(_ image: CGImage, as type: UTType) throws -> Data {
@@ -87,5 +103,38 @@ public enum ModelImage {
             throw MobileControlError.message("cannot encode \(type.preferredFilenameExtension ?? type.identifier)")
         }
         return output as Data
+    }
+}
+
+/// How an image's pixels map to the screen's points: the pixel (px, py) is at
+/// the point (origin.x + px × pointsPerPixel, origin.y + py × pointsPerPixel).
+public struct ImageMapping: Codable, Sendable, Equatable {
+    public struct Size: Codable, Sendable, Equatable {
+        public var width: Double
+        public var height: Double
+    }
+
+    /// The image's size in pixels.
+    public var width: Int
+    public var height: Int
+    /// The whole screen's size in points.
+    public var screen: Size
+    /// The point at the image's top-left pixel.
+    public var origin: Point
+    public var pointsPerPixel: Double
+}
+
+extension ImageMapping {
+    /// shown is the region of the upright screen, screen pixels in size, that
+    /// image holds. The scale comes from the long edges: the scaler rounds each
+    /// side to whole pixels, and the short side's rounding skews its ratio.
+    init(_ image: CGImage, shows shown: CGRect, of screen: CGSize, scale: Double) {
+        func points(_ pixels: Double) -> Double { (pixels / scale * 100).rounded() / 100 }
+        width = image.width
+        height = image.height
+        self.screen = Size(width: points(screen.width), height: points(screen.height))
+        origin = Point(x: points(shown.minX), y: points(shown.minY))
+        let longEdge = Double(max(image.width, image.height))
+        pointsPerPixel = (max(shown.width, shown.height) / scale / longEdge * 10_000).rounded() / 10_000
     }
 }

@@ -388,7 +388,7 @@ struct ScreenshotCommand: ParsableCommand {
             let file = URL(fileURLWithPath: screenshot).deletingPathExtension()
             let written = file.deletingLastPathComponent().appending(
                 path: "\(file.lastPathComponent)-cropped.\(extensionName)")
-            try image.write(to: written)
+            try image.data.write(to: written)
             report.results[report.results.count - 1].output = .artifact(
                 Artifact(fileExtension: extensionName, path: written.path))
         }

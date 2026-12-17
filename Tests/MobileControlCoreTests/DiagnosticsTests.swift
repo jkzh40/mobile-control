@@ -227,12 +227,50 @@ final class DiagnosticsTests: XCTestCase {
                     output: .artifact(Artifact(fileExtension: "png", path: file.path, scale: 2))),
             ], videos: [])
 
-        let cropped = try size(of: crop.image(from: report).image)
+        let cropped = try size(of: crop.image(from: report).image.data)
         XCTAssertEqual(cropped.width, 100)
         XCTAssertEqual(cropped.height, 50)
     }
 
-    private func image(width: Int, height: Int) throws -> Data {
+    /// Fails when the mapping a model reads off a scaled or cropped screenshot
+    /// stops leading back to the screen's points.
+    func testAnEncodedScreenshotMapsItsPixelsToPoints() throws {
+        let png = try image(width: 400, height: 200)
+        let scaled = try ModelImage.encode(png: png, crop: nil, scale: 2, longEdge: 100, as: .jpeg).mapping
+        XCTAssertEqual(
+            scaled,
+            ImageMapping(
+                width: 100, height: 50, screen: .init(width: 200, height: 100), origin: Point(x: 0, y: 0),
+                pointsPerPixel: 2))
+        let cropped = try ModelImage.encode(
+            png: png, crop: Frame(x: 10, y: 20, width: 100, height: 50), scale: 2, longEdge: 50, as: .jpeg
+        ).mapping
+        XCTAssertEqual(
+            cropped,
+            ImageMapping(
+                width: 50, height: 25, screen: .init(width: 200, height: 100), origin: Point(x: 10, y: 20),
+                pointsPerPixel: 2))
+        let narrow = try ModelImage.encode(
+            png: try image(width: 400, height: 800), crop: Frame(x: 100, y: 100, width: 5, height: 600), scale: 1,
+            longEdge: 400, as: .jpeg
+        ).mapping
+        XCTAssertEqual(narrow.height, 400)
+        XCTAssertEqual(narrow.pointsPerPixel, 1.5)
+    }
+
+    /// Fails if the thumbnail path stops turning the screen's size for a panel
+    /// tagged as rotated, as the iPad's screenshots are in landscape.
+    func testARotatedScreenshotMapsToTheUprightScreen() throws {
+        let png = try image(width: 200, height: 400, orientation: 8)
+        let mapping = try ModelImage.encode(png: png, crop: nil, scale: 2, longEdge: 100, as: .jpeg).mapping
+        XCTAssertEqual(
+            mapping,
+            ImageMapping(
+                width: 100, height: 50, screen: .init(width: 200, height: 100), origin: Point(x: 0, y: 0),
+                pointsPerPixel: 2))
+    }
+
+    private func image(width: Int, height: Int, orientation: Int = 1) throws -> Data {
         let context = try XCTUnwrap(
             CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -242,7 +280,9 @@ final class DiagnosticsTests: XCTestCase {
         let data = NSMutableData()
         let destination = try XCTUnwrap(
             CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        CGImageDestinationAddImage(
+            destination, try XCTUnwrap(context.makeImage()),
+            [kCGImagePropertyOrientation: orientation] as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return data as Data
     }
