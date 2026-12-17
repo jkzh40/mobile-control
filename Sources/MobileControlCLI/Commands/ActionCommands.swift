@@ -11,7 +11,9 @@ struct RunCommand: ParsableCommand {
             Runs the plans one after another in one session, and exits 1 when any fails. Prints the report, or \
             an array of reports for several plans. Reads a plan from standard input when the file is -. Its \
             references then resolve from here. ${NAME} in the plans' strings takes the value of --var \
-            NAME=value, or else of the environment. A result shows the value of a --secret NAME as ${NAME}.
+            NAME=value, or else of the environment. A result shows the value of a --secret NAME as ${NAME}. \
+            With --update-baselines, an assertScreen step whose screen differs from its baseline writes the \
+            screen as the baseline and passes.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -19,6 +21,9 @@ struct RunCommand: ParsableCommand {
 
     @Option(help: "Write a JUnit XML report: a testsuite per plan and a testcase per step.")
     var junit: String?
+
+    @Flag(help: "Rewrite the baseline of each assertScreen step whose screen differs from it.")
+    var updateBaselines = false
 
     @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
@@ -30,14 +35,16 @@ struct RunCommand: ParsableCommand {
     func run() throws {
         let values = try variables.values()
         let runs = try plans.map { plan in
-            if plan == "-" {
-                return try Plan.decode(
+            var run =
+                plan == "-"
+                ? try Plan.decode(
                     FileHandle.standardInput.readDataToEndOfFile(), source: "standard input",
                     referencesIn: absolute(".")
                 ).run(variables: values, secrets: Set(variables.secrets))
-            }
-            return try Plan.read(absolute(plan)).run(
-                variables: values, secrets: Set(variables.secrets), file: absolute(plan))
+                : try Plan.read(absolute(plan)).run(
+                    variables: values, secrets: Set(variables.secrets), file: absolute(plan))
+            run.updatesBaselines = updateBaselines
+            return run
         }
         let reports = try execution.execute(runs, names: plans)
         if let junit {
@@ -51,8 +58,8 @@ struct RunCommand: ParsableCommand {
 
 struct StepsCommand: ParsableCommand {
     static let actionsWithoutShortcut: Set<String> = [
-        "activate", "assert", "assertTree", "doubleTap", "gesture", "idleWaits", "launch", "pause", "runPlan", "target",
-        "terminate",
+        "activate", "assert", "assertScreen", "assertTree", "doubleTap", "gesture", "idleWaits", "launch", "pause",
+        "runPlan", "target", "terminate",
     ]
 
     static let configuration = CommandConfiguration(

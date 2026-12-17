@@ -151,6 +151,70 @@ public struct ScreenComparison: Sendable, Equatable {
     }
 }
 
+/// The whole screen compared with a baseline image, pixel by pixel, outside
+/// the masks. The step fails when a larger share of the pixels than
+/// maximumDifference differs, when the sizes differ, or when the baseline is
+/// missing, which it then writes.
+public struct ScreenAssertion: Sendable, Equatable {
+    /// The path of the baseline PNG.
+    public var path: String
+    public var mask: [ScreenMask] = []
+    /// The space of the masks' regions.
+    public var space: CoordinateSpace = .points
+    public var maximumDifference = 0.001
+    /// Screenshots are taken until one matches, or timeout passes.
+    public var timeout = 0.0
+
+    public init(path: String) { self.path = path }
+
+    public func validate() throws {
+        guard !path.isEmpty else { throw CommandError("assertScreen needs a path") }
+        guard (0...1).contains(maximumDifference) else { throw CommandError("maximumDifference runs from 0 to 1") }
+        for case .region(let region) in mask { try ScreenComparison.validate(region) }
+    }
+}
+
+/// What an assertScreen fills before it compares: the elements a selector
+/// matches in the tree, or a region.
+public enum ScreenMask: Sendable, Equatable {
+    /// Every element the selector matches, or the one its index or ref names.
+    case element(ElementSelector)
+    case region(Frame)
+}
+
+extension ScreenMask: Codable {
+    enum CodingKeys: String, CodingKey { case selector, region }
+
+    public init(from decoder: any Decoder) throws {
+        try decoder.rejectUnknownKeys([CodingKeys.selector.rawValue, CodingKeys.region.rawValue], in: "mask")
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch (
+            try c.decodeIfPresent(ElementSelector.self, forKey: .selector),
+            try c.decodeIfPresent(Frame.self, forKey: .region)
+        ) {
+        case (let selector?, nil):
+            guard selector.screen == nil else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .selector, in: c, debugDescription: "a mask's selector finds elements, not text or an image"
+                )
+            }
+            self = .element(selector)
+        case (nil, let region?): self = .region(region)
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .selector, in: c, debugDescription: "a mask needs a selector or a region, not both")
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .element(let selector): try c.encode(selector, forKey: .selector)
+        case .region(let region): try c.encode(region, forKey: .region)
+        }
+    }
+}
+
 /// A wait on the screen's pixels: for the first scene that settles, or that
 /// shows text, or no longer shows it when gone is set. The step fails at
 /// timeout.
@@ -183,7 +247,8 @@ public struct ScreenWait: Sendable, Equatable {
 extension Plan {
     /// The plan with each relative reference image path, the path of each
     /// plan it runs, of each app it installs, of each push payload, of each
-    /// tree template and of each step's screenshot, resolved against directory, the plan file's.
+    /// tree template, of each baseline and of each step's screenshot,
+    /// resolved against directory, the plan file's.
     public func resolvingReferences(relativeTo directory: URL) -> Plan {
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path
@@ -200,6 +265,9 @@ extension Plan {
                 call.path = resolved(call.path)
                 return .runPlan(call)
             case .install(let path): return .install(path: resolved(path))
+            case .assertScreen(var assertion):
+                assertion.path = resolved(assertion.path)
+                return .assertScreen(assertion)
             case .assertTree(.path(let path), let timeout): return .assertTree(.path(resolved(path)), timeout: timeout)
             case .push(let bundleIdentifier, .path(let path)):
                 return .push(bundleIdentifier: bundleIdentifier, .path(resolved(path)))

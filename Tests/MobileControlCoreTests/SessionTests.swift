@@ -358,6 +358,78 @@ extension SessionTests {
         XCTAssertEqual(runner.received.map(\.command.action), ["screenshot", "screenshot", "tapAt"])
     }
 
+    /// The baseline's lifecycle: a missing one is written and fails, the same
+    /// screen passes, a change under an element's mask passes, a change
+    /// elsewhere fails with the actual and diff images, and an update
+    /// rewrites the baseline and passes.
+    func testAnAssertScreenWritesItsBaselineThenComparesOutsideTheMasks() throws {
+        // At 2 pixels a point, the clock covers pixels 200 to 248, and the glyph in it.
+        let screen = Locked(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 200, y: 200)))
+        let tree = ElementNode(
+            type: "application", identifier: "", label: "", title: "", value: nil, placeholder: nil, enabled: true,
+            selected: false, frame: Frame(x: 0, y: 0, width: 150, height: 150),
+            children: [
+                ElementNode(
+                    type: "other", identifier: "clock", label: "", title: "", value: nil, placeholder: nil,
+                    enabled: true, selected: false, frame: Frame(x: 100, y: 100, width: 24, height: 24), children: nil)
+            ])
+        let runner = try FakeRunner { step in
+            let output: Output? =
+                switch step.command {
+                case .screenshot: .artifact(Artifact(fileExtension: "png", data: screen.get(), scale: 2))
+                case .tree: .tree(tree)
+                default: nil
+                }
+            return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: output)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let baseline = root.appending(path: "baselines/home.png")
+        var assertion = ScreenAssertion(path: baseline.path)
+        assertion.mask = [.element(ElementSelector(identifier: "clock"))]
+        let stepRunner = StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root),
+            artifacts: root.appending(path: "run"))
+        func run(updatingBaselines: Bool = false) throws -> StepResult {
+            var planned = PlanRun(steps: [Step(id: "home", .assertScreen(assertion))])
+            planned.updatesBaselines = updatingBaselines
+            return try XCTUnwrap(stepRunner.run(planned).results.last)
+        }
+        func comparison(_ result: StepResult) throws -> BaselineComparison {
+            guard case .screenCompared(let comparison)? = result.output else { throw NoComparison() }
+            return comparison
+        }
+
+        let missing = try run()
+        XCTAssertEqual(missing.status, .failed)
+        XCTAssertEqual(try comparison(missing).wroteBaseline, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: baseline.path))
+
+        let same = try run()
+        XCTAssertEqual(same.status, .ok)
+        XCTAssertEqual(try comparison(same).differingPixels, 0)
+        XCTAssertEqual(try comparison(same).comparedPixels, 300 * 300 - 48 * 48)
+
+        screen.set(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 205, y: 205)))
+        XCTAssertEqual(try run().status, .ok, "the glyph moved under the mask")
+
+        screen.set(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 20, y: 20)))
+        let changed = try run()
+        XCTAssertEqual(changed.status, .failed)
+        let files = try comparison(changed)
+        let diff = try XCTUnwrap(files.diff)
+        XCTAssertEqual(changed.error?.contains(diff), true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(files.actual)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: diff))
+
+        let updated = try run(updatingBaselines: true)
+        XCTAssertEqual(updated.status, .ok)
+        XCTAssertEqual(try comparison(updated).wroteBaseline, true)
+        XCTAssertEqual(try run().status, .ok)
+    }
+
+    private struct NoComparison: Error {}
+
     /// A grey PNG with an asymmetric dark glyph, 48 pixels square, at origin
     /// from the top left.
     private static func png(width: Int, height: Int, glyphAt origin: CGPoint) throws -> Data {

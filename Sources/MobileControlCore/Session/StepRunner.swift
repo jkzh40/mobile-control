@@ -383,7 +383,8 @@ public struct StepRunner: Sendable {
                 last = result
                 if inner.command != .screenshot { action = result }
                 return result
-            }, hidingSecrets: { try hidingSecrets($0, of: planned) }, reportsChanges: step.reportsChanges)
+            }, hidingSecrets: { try hidingSecrets($0, of: planned) }, reportsChanges: step.reportsChanges,
+            updatesBaselines: planned.updatesBaselines)
         var result = Self.timed(step) { try steps.run(step.command) }
         result.appState = last?.appState
         result.appExited = last?.appExited

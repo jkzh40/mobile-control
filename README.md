@@ -199,12 +199,13 @@ mobile-control journal mark start login | mark stop login      # name a range of
 
 ```sh
 mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]  # - reads standard input
+mobile-control run plan.json --update-baselines  # rewrite the assertScreen baselines that differ
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
 `steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
 options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
-without a shortcut: `assert`, `assertTree`, `doubleTap`, `gesture`, `pause`,
+without a shortcut: `assert`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
 `launch`, `activate`, `target`, `terminate`, `idleWaits` and `runPlan`.
 
 ### Shortcut options
@@ -244,7 +245,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | --- | --- |
 | [Sessions](docs/sessions.md) | Session lifetime, device choice, the journal, app logs, screen capture, recordings |
 | [Trees and reports](docs/reports.md) | Tree lines and refs, tree templates, step results, changes, failure context, crashes |
-| [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions and tree templates |
+| [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions, tree templates and screen baselines |
 | [Vision](docs/vision.md) | `see`, `find`, `compare`, watching the screen, screen selectors |
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
@@ -259,7 +260,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs, the compact tree and tree templates |
 | `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
-| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays, in Kit's `Frame` and `Point` |
+| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |

@@ -10,6 +10,9 @@ public struct PlanRun: Sendable {
     public var variables: [String: String]?
     /// The variables whose values a result shows as ${NAME}.
     public var secrets: Set<String>
+    /// Whether an assertScreen whose screen differs from its baseline
+    /// writes the screen as the baseline, and passes.
+    public var updatesBaselines = false
 
     public init(
         steps: [Step], finally: [Step] = [], variables: [String: String]? = nil, secrets: Set<String> = []
