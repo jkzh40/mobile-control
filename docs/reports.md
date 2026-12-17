@@ -59,9 +59,14 @@ some SwiftUI buttons that the snapshot types as buttons.
   it, when:
   1. no full snapshot holds the element, or the selector has an `index`,
      which counts matches on the screen now
-  2. the element is gone, or now has another type, identifier or label
-  3. the hit test at its new centre finds another element, or one the last
+  2. the app relaunched or rotated since the last full snapshot
+  3. the element is gone, now has another type, identifier or label, or no
+     longer is the selector's first match
+  4. the hit test at its new centre finds another element, or one the last
      full snapshot does not hold, such as a keyboard that came up since
+- A selector without an `index` resolves against the last full snapshot.
+  A match that appeared above it since, such as an inserted row, is not
+  seen. Give `"index": 0` to take the first match on the screen now.
 - When the snapshot does not show the element inside the app, they fall back
   to the query, which waits for it. A ref is queried by type and identifier,
   or else by type and label.

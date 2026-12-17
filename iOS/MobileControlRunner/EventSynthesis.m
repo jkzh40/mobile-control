@@ -443,6 +443,7 @@ static NSArray<NSNumber *> *MCPathOfElement(id<XCUIElementSnapshot> root, id ele
 
 + (nullable MCHit *)hitAtScreenPoint:(CGPoint)point
                           inSnapshot:(id<XCUIElementSnapshot>)snapshot
+                         lookOutside:(BOOL)lookOutside
                                error:(NSError **)error {
     // XCAXClient_iOS's accessibilityElementForElementAtPoint:error: asserts
     // that it runs only on macOS. hitTestElement:withPoint:error: ignores
@@ -475,6 +476,7 @@ static NSArray<NSNumber *> *MCPathOfElement(id<XCUIElementSnapshot> root, id ele
     }
     NSArray<NSNumber *> *path = MCPathOfElement(snapshot, hit);
     if (path) return [[MCHit alloc] initWithPath:path element:nil inAnotherApp:NO];
+    if (!lookOutside) return [[MCHit alloc] initWithPath:nil element:nil inAnotherApp:NO];
     id element = MCRequestSnapshot(interface, hit, -1, error);
     if (!element) return nil;
     // XCTest's own hit test finds such an element's place through its

@@ -241,6 +241,12 @@ final class CommandExecutor {
     private struct Snapshot {
         let tree: ElementNode
         let elements: any XCUIElementSnapshot
+        /// The app's process the snapshot read. A relaunched app's elements
+        /// answer with kAXErrorServerNotFound.
+        let pid: Int32
+        /// The app's interface orientation the snapshot read. After a
+        /// rotation, its app frame no longer places a read target's frame.
+        let orientation: Int
         /// Whether this is the last full snapshot with only an action's
         /// target read again. Its other elements may have changed since, so
         /// an action trusts it only when the hit test at the target's centre
@@ -256,7 +262,9 @@ final class CommandExecutor {
         let app = try current()
         let elements = try MCEventSynthesis.snapshot(of: app) ?? app.snapshot()
         let tree = refs.assign(ElementFinder.node(of: elements, depth: 0, maxDepth: maxDepth))
-        let snapshot = Snapshot(tree: tree, elements: elements)
+        let pid = try MCEventSynthesis.processIdentifier(of: app).int32Value
+        let orientation = try MCEventSynthesis.interfaceOrientation(of: app).intValue
+        let snapshot = Snapshot(tree: tree, elements: elements, pid: pid, orientation: orientation)
         if maxDepth == nil {
             last = snapshot
             lastEntries = CompactTree.entries(tree).entries
@@ -267,17 +275,23 @@ final class CommandExecutor {
     /// The snapshot an action on an element finds it in. When the last full
     /// snapshot matches the query, the element is read again alone, in
     /// about 10 ms where a full snapshot takes 0.15 to 0.2 s on a device.
-    /// A full snapshot replaces it when there is none, the match is gone,
-    /// or it now has another type, identifier or label. A selector with an
-    /// index always takes a full snapshot: the index counts the matches on
-    /// the screen now, and rows that scrolled shift it.
+    /// A full snapshot replaces it when there is none, the app's process or
+    /// interface orientation changed, the match is gone, it now has another
+    /// type, identifier or label, or the selector no longer matches it
+    /// first. A selector with an index always takes a full snapshot: the
+    /// index counts the matches on the screen now, and rows that scrolled
+    /// shift it.
     private func targetSnapshot(_ query: ElementQuery) throws -> Snapshot {
         guard query.selector.ref != nil || query.selector.index == nil, let last,
+            try MCEventSynthesis.processIdentifier(of: current()).int32Value == last.pid,
+            try MCEventSynthesis.interfaceOrientation(of: current()).intValue == last.orientation,
             let node = query.selector.match(in: last.tree), let path = last.tree.indexPath(to: node),
             let fresh = try reread(last.elements.descendant(at: path)), let checked = node.reread(as: fresh)
         else { return try capture() }
+        let tree = last.tree.replacing(at: path, with: checked)
+        guard query.selector.match(in: tree) == checked else { return try capture() }
         return Snapshot(
-            tree: last.tree.replacing(at: path, with: checked), elements: last.elements, checksTarget: true)
+            tree: tree, elements: last.elements, pid: last.pid, orientation: last.orientation, checksTarget: true)
     }
 
     /// The element as it is now, without children. Nil when it is gone, or
@@ -766,8 +780,8 @@ final class CommandExecutor {
     /// keyboard that came up since, or a toast, might cover node.
     private func reaches(_ node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Bool {
         let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
-        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements)
-        guard hit.element == nil, let path = hit.path else { return false }
+        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements, lookOutside: false)
+        guard let path = hit.path else { return false }
         guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
             throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
         }
@@ -784,7 +798,7 @@ final class CommandExecutor {
     /// reaching node, by the accessibility hit test at centre.
     private func obstacle(to node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Obstacle? {
         let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
-        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements)
+        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements, lookOutside: true)
         let outside = hit.element.map { CompactTree.line(ElementFinder.node(of: $0, depth: 0, maxDepth: 0)) }
         guard let path = hit.path else {
             let line = outside ?? "an element"
