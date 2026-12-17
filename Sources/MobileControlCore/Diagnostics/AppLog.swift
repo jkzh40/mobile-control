@@ -47,7 +47,18 @@ enum AppLog {
     static func newErrors(_ bundleIdentifier: String, session: inout SessionRecord) throws -> [LogLine] {
         let data = try WholeLines.read(
             file(bundleIdentifier, session: session), after: &session.logOffsets[bundleIdentifier])
-        return parse(data).filter { $0.level == "Error" || $0.level == "Fault" }
+        return errors(data)
+    }
+
+    /// The errors and faults in ndjson, with shortened paths. Only they
+    /// are shortened: the regex costs more than the parse on a long log.
+    static func errors(_ data: Data) -> [LogLine] {
+        parse(data).compactMap { line in
+            guard line.level == "Error" || line.level == "Fault" else { return nil }
+            var line = line
+            line.message = shortened(line.message)
+            return line
+        }
     }
 
     private struct Event: Decodable {
@@ -69,6 +80,31 @@ enum AppLog {
                 subsystem: event.subsystem.flatMap { $0.isEmpty ? nil : $0 },
                 category: event.category.flatMap { $0.isEmpty ? nil : $0 }, message: message)
         }
+    }
+
+    /// The message with each path into a simulator app's container from the
+    /// container on: `<bundle>/App.app/Font.ttf`. The containers' UUIDs
+    /// change with each install, and the paths outweigh the messages.
+    static func shortened(_ message: String) -> String {
+        message.replacing(containerPath) { match in "<\(match.output.1.lowercased())>" }
+    }
+
+    nonisolated(unsafe) private static let containerPath =
+        #/(?:file://)?/[^\s"']*?/Devices/[0-9A-F-]{36}/data/Containers/(Bundle|Data|Shared)/(?:Application|AppGroup)/[0-9A-F-]{36}/#
+
+    /// The errors to list in a step's result: those of errors, folded, that
+    /// no earlier result listed, up to limit of them. listed holds the keys
+    /// of the errors listed before, and gains those listed now. omitted
+    /// counts the distinct errors left out over the limit, and repeated the
+    /// lines of errors listed before.
+    static func unlisted(_ errors: [LogLine], listed: inout Set<String>, limit: Int) -> (
+        errors: [LogLine], omitted: Int, repeated: Int
+    ) {
+        let new = errors.filter { !listed.contains($0.key) }
+        let repeated = errors.filter { listed.contains($0.key) }.reduce(0) { $0 + ($1.count ?? 1) }
+        let shown = Array(new.prefix(limit))
+        listed.formUnion(shown.map(\.key))
+        return (shown, new.count - shown.count, repeated)
     }
 
     /// Stops the session's streams: each stream's shell leads a process group.

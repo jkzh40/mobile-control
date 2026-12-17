@@ -17,6 +17,8 @@ public struct SessionRecord: ProcessRecord, Sendable {
     public var logStreams: [String: Int32] = [:]
     /// How far each app's log has been read, in bytes.
     public var logOffsets: [String: UInt64] = [:]
+    /// The keys of the log errors a step's result listed, by bundle identifier.
+    public var listedLogErrors: [String: Set<String>] = [:]
     /// The process group of each app's console, by bundle identifier.
     public var consoles: [String: Int32] = [:]
     /// How far each app's console file has been read, in bytes.

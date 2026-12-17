@@ -206,9 +206,19 @@ into the run's directory.
 
 ### `logErrors`
 
-On a simulator, the app's errors and faults logged since the previous step.
-Repeats fold into one line with a `count`. At most 20 are listed and the rest
-are counted in `logErrorsOmitted`. See [App logs](sessions.md#app-logs).
+On a simulator, the app's errors and faults logged since the previous step
+that no earlier result in the session listed. Repeats fold into one line with
+a `count`. At most 20 are listed and the rest are counted in
+`logErrorsOmitted`. `logErrorsRepeated` counts the lines that repeat errors an
+earlier result listed, such as the errors each launch logs again.
+The session holds the listed errors across runs, so a second run in the
+session lists only the errors the first run did not list. Its report and its
+JUnit `system-out` do not show the others again.
+
+A path into the app's container starts at the container:
+`<bundle>/App.app/Font.ttf`, `<data>/Documents` or `<shared>/Library`.
+The journal keeps each step's errors, all of them. See
+[App logs](sessions.md#app-logs).
 
 ### `console`
 

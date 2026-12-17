@@ -404,12 +404,17 @@ public struct LogLine: Codable, Sendable, Equatable {
         self.count = count
     }
 
+    /// Lines with the same key repeat each other.
+    public var key: String {
+        [level, subsystem ?? "", category ?? "", message].joined(separator: "\u{1F}")
+    }
+
     /// The lines with repeats folded into the first of each, in order.
     public static func folded(_ lines: [LogLine]) -> [LogLine] {
         var order: [LogLine] = []
         var index: [String: Int] = [:]
         for line in lines {
-            let key = [line.level, line.subsystem ?? "", line.category ?? "", line.message].joined(separator: "\u{1F}")
+            let key = line.key
             if let at = index[key] {
                 order[at].count = (order[at].count ?? 1) + (line.count ?? 1)
             } else {
@@ -453,9 +458,12 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var appExited: Bool?
     public var changes: ScreenChanges?
     public var crash: CrashSummary?
+    /// The log errors no earlier result in the session listed.
     public var logErrors: [LogLine]?
     /// Distinct log errors left out over the limit.
     public var logErrorsOmitted: Int?
+    /// The log lines that repeat errors an earlier result listed.
+    public var logErrorsRepeated: Int?
     /// The lines the app wrote to its console file since the previous
     /// step, each after its time, when a launch with console started it.
     public var console: [String]?

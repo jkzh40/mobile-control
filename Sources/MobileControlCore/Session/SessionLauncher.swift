@@ -157,10 +157,7 @@ public struct SessionLauncher: Sendable {
                 throw MobileControlError.message("xcodebuild \(record.pid) did not end after SIGKILL")
             }
         }
-        let logErrors = LogLine.folded(
-            try logs.flatMap { AppLog.parse(try Data(contentsOf: $0)) }.filter {
-                $0.level == "Error" || $0.level == "Fault"
-            })
+        let logErrors = LogLine.folded(try logs.flatMap { AppLog.errors(try Data(contentsOf: $0)) })
         try record.journal.append(.sessionStopped(logs: logs.map(\.path), logErrors: logErrors))
         return StoppedSession(directory: record.directory.path, logs: logs.map(\.path))
     }

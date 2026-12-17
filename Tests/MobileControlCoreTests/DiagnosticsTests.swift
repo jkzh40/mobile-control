@@ -66,6 +66,33 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(try AppLog.newErrors("app", session: &session), [])
     }
 
+    /// A relaunch logs the launch's errors again from a new container: the
+    /// next result counts them and lists only the error no result listed.
+    func testAResultListsOnlyTheErrorsNoEarlierResultListed() {
+        func launch(_ container: String, _ messages: [String]) -> [LogLine] {
+            let font =
+                "FontParser could not open filePath /Users/me/Library/Developer/CoreSimulator/Devices/"
+                + "3E573AD1-CA2F-4B61-8FB5-8C1397A09D7B/data/Containers/Bundle/Application/\(container)/App.app/A.ttf"
+            let events = ([font, font] + messages).map {
+                #"{"messageType":"Error","eventMessage":"\#($0)"}"#
+            }
+            return LogLine.folded(AppLog.errors(Data(events.joined(separator: "\n").utf8)))
+        }
+        var listed: Set<String> = []
+
+        let first = AppLog.unlisted(
+            launch("39156BA1-55E7-46F1-B5F0-36B8C71A0D91", ["token failed"]), listed: &listed, limit: 1)
+        let second = AppLog.unlisted(
+            launch("0A2B3C4D-55E7-46F1-B5F0-36B8C71A0D91", ["token failed", "map failed"]), listed: &listed,
+            limit: 20)
+
+        XCTAssertEqual(first.errors.map(\.message), ["FontParser could not open filePath <bundle>/App.app/A.ttf"])
+        XCTAssertEqual(first.errors.map(\.count), [2])
+        XCTAssertEqual(first.omitted, 1)
+        XCTAssertEqual(second.errors.map(\.message), ["token failed", "map failed"])
+        XCTAssertEqual(second.repeated, 2)
+    }
+
     /// devicectl takes the app's arguments only after --, and simctl passes
     /// the app only the variables it prefixes with SIMCTL_CHILD_.
     func testAConsoleLaunchPassesTheArgumentsAndEnvironmentAsXCTestWould() throws {

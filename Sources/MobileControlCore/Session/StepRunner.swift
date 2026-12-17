@@ -113,18 +113,20 @@ public struct StepRunner: Sendable {
                     result.error = error.localizedDescription
                 }
             }
+            var logErrors: [LogLine] = []
             if let app {
                 let diagnosing = Date()
-                diagnose(&result, app: app, session: &session)
+                logErrors = diagnose(&result, app: app, session: &session)
                 result.timing = result.timing ?? StepTiming()
                 result.timing?.diagnostics = Date().timeIntervalSince(diagnosing)
             }
             result = try planned.redacting(result)
+            for index in logErrors.indices { logErrors[index].message = planned.redacting(logErrors[index].message) }
             try session.journal.append(
                 .step(
                     written, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
-                    logOffset: app.flatMap { session.logOffsets[$0] }))
+                    logOffset: app.flatMap { session.logOffsets[$0] }, logErrors: logErrors))
             return result
         }
         let played = try planned.play(attempt: attempt, finish: finish)
@@ -376,8 +378,11 @@ public struct StepRunner: Sendable {
         }
     }
 
-    /// Adds the crash report of an app that exited and the log's new errors.
-    private func diagnose(_ result: inout StepResult, app: String, session: inout SessionRecord) {
+    /// Adds the crash report of an app that exited, the log's new errors
+    /// that no earlier step listed, and the console's new lines. Returns
+    /// all the log's new errors, folded.
+    private func diagnose(_ result: inout StepResult, app: String, session: inout SessionRecord) -> [LogLine] {
+        var logErrors: [LogLine] = []
         if result.appExited == true {
             Self.bestEffort("find \(app)'s crash report") {
                 if let crash = try CrashReports.find(app, session: session, into: artifacts) {
@@ -387,18 +392,23 @@ public struct StepRunner: Sendable {
             }
         }
         Self.bestEffort("read \(app)'s log") {
-            let errors = LogLine.folded(try AppLog.newErrors(app, session: &session))
-            if !errors.isEmpty { result.logErrors = Array(errors.prefix(Self.logErrorLimit)) }
-            if errors.count > Self.logErrorLimit { result.logErrorsOmitted = errors.count - Self.logErrorLimit }
+            logErrors = LogLine.folded(try AppLog.newErrors(app, session: &session))
+            let (errors, omitted, repeated) = AppLog.unlisted(
+                logErrors, listed: &session.listedLogErrors[app, default: []], limit: Self.logErrorLimit)
+            if !errors.isEmpty { result.logErrors = errors }
+            if omitted > 0 { result.logErrorsOmitted = omitted }
+            if repeated > 0 { result.logErrorsRepeated = repeated }
         }
         Self.bestEffort("read \(app)'s console") {
             let lines = try AppConsole.newLines(app, session: &session)
             if !lines.isEmpty { result.console = Array(lines.suffix(Self.consoleLimit)) }
             if lines.count > Self.consoleLimit { result.consoleOmitted = lines.count - Self.consoleLimit }
         }
+        return logErrors
     }
 
-    /// The most distinct log errors a step reports. The log file holds all.
+    /// The most distinct log errors a step reports. The journal and the log
+    /// file hold all.
     static let logErrorLimit = 20
     /// The most console lines a step reports, the latest. The console file
     /// holds all.
