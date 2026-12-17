@@ -98,7 +98,9 @@ session, and fail on a device.
 - `addMedia` adds the files at `paths` to the simulator's library through
   `simctl addmedia`: images and videos to Photos, vCards to Contacts. A photo
   with a video of the same name becomes a Live Photo. A relative path
-  resolves against the plan file.
+  resolves against the plan file. simctl cannot remove what it adds, so a
+  plan that first asserts the photo is absent, such as
+  `Examples/pick-added-photo.json`, passes once per erased simulator.
 - `contentSize` sets the preferred content size category through `simctl ui
   content_size`: `extra-small`, `small`, `medium`, `large`, `extra-large`,
   `extra-extra-large`, `extra-extra-extra-large`, or the accessibility sizes

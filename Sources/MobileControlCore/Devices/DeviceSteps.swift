@@ -58,6 +58,10 @@ enum DeviceSteps {
             try ProcessRunner.run(["xcrun", "simctl", "keychain", device.identifier, "reset"], capture: true)
         case .addMedia(let paths):
             try simulatorOnly(command, on: device, instead: "copy the files to the device's library by hand")
+            // simctl reports a missing file as a stack trace that does not name it.
+            if let missing = paths.first(where: { !FileManager.default.fileExists(atPath: $0) }) {
+                throw MobileControlError.message("addMedia: no file at \(missing)")
+            }
             try ProcessRunner.run(["xcrun", "simctl", "addmedia", device.identifier] + paths, capture: true)
         case .contentSize(let size):
             try simulatorOnly(command, on: device, instead: "set Larger Text in Settings")

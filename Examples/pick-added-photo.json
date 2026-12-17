@@ -61,7 +61,7 @@
       "id": "add-media",
       "action": "addMedia",
       "paths": [
-        "media/coastline.jpg"
+        "media/sunset.jpg"
       ]
     },
     {
@@ -71,7 +71,7 @@
         "type": "image",
         "labelContains": "November 05, 2019"
       },
-      "timeout": 10
+      "timeout": 30
     },
     {
       "id": "pick-photo",

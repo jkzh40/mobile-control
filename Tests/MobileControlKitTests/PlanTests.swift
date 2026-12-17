@@ -383,6 +383,12 @@ final class ExampleTests: XCTestCase {
         for file in files {
             XCTAssertNoThrow(try JSONDecoder().decode(Plan.self, from: Data(contentsOf: file)), file.lastPathComponent)
         }
+        let plans = files.compactMap { try? JSONDecoder().decode(Plan.self, from: Data(contentsOf: $0)) }
+        for case .addMedia(let paths) in plans.flatMap({ $0.commands + $0.finally }).map(\.command) {
+            for path in paths {
+                XCTAssertTrue(FileManager.default.fileExists(atPath: examples.appending(path: path).path), path)
+            }
+        }
         for file in all where file.pathExtension == "template" {
             XCTAssertNoThrow(try TreeTemplate(String(contentsOf: file, encoding: .utf8)), file.lastPathComponent)
         }
