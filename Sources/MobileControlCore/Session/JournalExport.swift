@@ -268,8 +268,7 @@ public enum JournalExport {
             lines += ["", "runs: \(runs.count); the last:"]
             lines += runs.suffix(5).map { "\($0.run): \($0.steps) steps, \($0.failed) failed" }
         }
-        let errors = LogLine.folded(
-            steps.flatMap { $0.entry.result?.logErrors ?? [] } + numbered.flatMap { $0.entry.logErrors ?? [] })
+        let errors = LogLine.folded(numbered.flatMap { $0.entry.logErrors ?? [] })
         if !errors.isEmpty {
             let total = errors.reduce(0) { $0 + ($1.count ?? 1) }
             lines += ["", "log errors: \(total) lines, \(errors.count) distinct; the most frequent:"]

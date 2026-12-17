@@ -6,9 +6,10 @@ import XCTest
 
 final class JournalTests: XCTestCase {
     private func entry(
-        _ step: Step, _ result: StepResult, app: String = "com.example.app", run: String = "run-1"
+        _ step: Step, _ result: StepResult, app: String = "com.example.app", run: String = "run-1",
+        logErrors: [LogLine] = []
     ) -> JournalEntry {
-        .step(step, result: result, run: run, bundleIdentifier: app, log: nil, logOffset: nil)
+        .step(step, result: result, run: run, bundleIdentifier: app, log: nil, logOffset: nil, logErrors: logErrors)
     }
 
     private func ok(
@@ -271,12 +272,11 @@ final class JournalTests: XCTestCase {
             file: "/tmp/a.ips", process: "App", time: nil, exception: "EXC_BAD_ACCESS", signal: "SIGSEGV", reason: nil,
             frames: [])
         let error = LogLine(time: "t", level: "Error", subsystem: nil, category: nil, message: "token failed")
-        var logged = StepResult(id: "tree", action: "tree", status: .ok, seconds: 0, output: nil)
-        logged.logErrors = [error, error]
+        let logged = StepResult(id: "tree", action: "tree", status: .ok, seconds: 0, output: nil)
 
         let summary = JournalExport.summary([
             entry(Step(.tap(ElementQuery(ElementSelector(identifier: "x")))), crashed),
-            entry(Step(.tree(maxDepth: nil)), logged),
+            entry(Step(.tree(maxDepth: nil)), logged, logErrors: [error, error]),
         ])
 
         XCTAssertTrue(summary.contains("2 steps, 1 failed"))

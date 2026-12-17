@@ -28,8 +28,10 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     public var log: String?
     public var logOffset: UInt64?
     public var file: String?
-    /// The device logs a session wrote when it stopped, and their errors.
+    /// The device logs a session wrote when it stopped.
     public var logs: [String]?
+    /// The app's errors and faults, folded: a step's since the step before,
+    /// or the device logs' when the session stopped.
     public var logErrors: [LogLine]?
     /// The name of the mark that starts or stops.
     public var mark: String?
@@ -48,7 +50,8 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     }
 
     static func step(
-        _ step: Step, result: StepResult, run: String, bundleIdentifier: String?, log: URL?, logOffset: UInt64?
+        _ step: Step, result: StepResult, run: String, bundleIdentifier: String?, log: URL?, logOffset: UInt64?,
+        logErrors: [LogLine]
     ) -> JournalEntry {
         var entry = JournalEntry(event: .step)
         entry.step = step
@@ -58,6 +61,7 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         entry.bundleIdentifier = bundleIdentifier
         entry.log = log?.path
         entry.logOffset = logOffset
+        entry.logErrors = logErrors.isEmpty ? nil : logErrors
         return entry
     }
 
