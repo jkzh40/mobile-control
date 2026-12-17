@@ -117,6 +117,31 @@ extension ElementNode {
         return children?.lazy.compactMap { $0.keyboard(covering: point, apartFrom: target) }.first
     }
 
+    /// The label of the iPad keyboard's key that hides it. XCTest's private
+    /// dismissKeyboard finds the key by the same label.
+    public static let hideKeyboardLabel = "Hide keyboard"
+
+    /// The first keyboard in the tree.
+    public var keyboard: ElementNode? {
+        type == ElementTypeName.keyboard.rawValue ? self : children?.lazy.compactMap(\.keyboard).first
+    }
+
+    /// This keyboard's key that hides it. An iPhone keyboard has none.
+    public var hideKey: ElementNode? { keys.first { $0.label == Self.hideKeyboardLabel } }
+
+    /// This keyboard's keys named by a word, such as return or shift, which
+    /// a step could press instead of its hide key. Letters are left out, and
+    /// so are keys without a size, such as the iPhone's padding keys.
+    public var namedKeys: [ElementNode] {
+        keys.filter { $0.label.count > 1 && $0.frame.width > 0 && $0.frame.height > 0 }
+    }
+
+    private var keys: [ElementNode] {
+        let types: Set<String> = [ElementTypeName.key.rawValue, ElementTypeName.button.rawValue]
+        let own = types.contains(type) ? [self] : []
+        return own + (children ?? []).flatMap(\.keys)
+    }
+
     private func holds(_ node: ElementNode) -> Bool {
         self == node || (children ?? []).contains { $0.holds(node) }
     }

@@ -69,8 +69,8 @@ enum MCPToolCatalog {
             field first, and text may then be left out). assert (selector, timeout 0, \
             and exists, value, label, valueContains, labelContains, enabled, selected, hittable or count) fails with \
             the actual values.
-            Touch: key (key: return, delete, tab or space). swipe (direction up, down, left or right, optional \
-            selector). scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the \
+            Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, \
+            down, left or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the \
             app, until the element shows, and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, velocity \
             slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture (touches: each \
             finger a list of {x, y, t}). On these three, "screenshot" is the path of the screenshot the coordinates \
