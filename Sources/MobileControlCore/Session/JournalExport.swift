@@ -128,10 +128,11 @@ public enum JournalExport {
                 commands.append(
                     Step(.waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout)))
             }
+            let retry = Retry.actions.contains(command.action) ? step.retry : nil
             commands.append(
                 Step(
-                    command, optional: step.optional,
-                    retry: Retry.actions.contains(command.action) ? step.retry : nil))
+                    command, reportsChanges: retry?.whenUnchanged == true ? true : nil, optional: step.optional,
+                    retry: retry))
             settledChange = command.changesScreen && result.changes?.settled == true
             if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
                 export.skipped.append(
@@ -146,6 +147,7 @@ public enum JournalExport {
                 plan.initialState = .launch
                 plan.launchArguments = launch.arguments
                 plan.launchEnvironment = launch.environment
+                plan.launchConsole = launch.console
                 plan.commands.removeFirst()
             case .activate(bundleIdentifier):
                 plan.initialState = .activate
@@ -266,8 +268,8 @@ public enum JournalExport {
             lines += ["", "runs: \(runs.count); the last:"]
             lines += runs.suffix(5).map { "\($0.run): \($0.steps) steps, \($0.failed) failed" }
         }
-        let errors = LogLine.folded(
-            steps.flatMap { $0.entry.result?.logErrors ?? [] } + numbered.flatMap { $0.entry.logErrors ?? [] })
+        // A step entry written before entries held their own logErrors has them only in its result.
+        let errors = LogLine.folded(numbered.flatMap { $0.entry.logErrors ?? $0.entry.result?.logErrors ?? [] })
         if !errors.isEmpty {
             let total = errors.reduce(0) { $0 + ($1.count ?? 1) }
             lines += ["", "log errors: \(total) lines, \(errors.count) distinct; the most frequent:"]
@@ -304,7 +306,9 @@ extension Command {
     /// at a point, or on an element a snapshot shows.
     fileprivate var actsAtOnce: Bool {
         switch self {
-        case .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt, .drag, .gesture: true
+        case .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction, .swipe, .scrollTo, .tapAt,
+            .drag, .gesture:
+            true
         default: false
         }
     }

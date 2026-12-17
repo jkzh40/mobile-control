@@ -1,4 +1,5 @@
 import Foundation
+import MobileControlCore
 import MobileControlKit
 import XCTest
 
@@ -72,6 +73,32 @@ final class MCPToolsTests: XCTestCase {
             let text = result.content.first?["text"]?.string ?? ""
             XCTAssertTrue(text.contains("unknown key"), "\(tool): \(text)")
         }
+    }
+
+    /// Fails when run_steps drops launchConsole without initialState launch,
+    /// which plays the steps with no console.
+    func testRunStepsLaunchConsoleRelaunchesOrFails() throws {
+        func arguments(_ initialState: String?) throws -> RunStepsArguments {
+            var object: [String: JSONValue] = [
+                "bundleIdentifier": .string("a"), "launchConsole": .bool(true), "steps": .array([]),
+            ]
+            if let initialState { object["initialState"] = .string(initialState) }
+            return try JSONValue.object(object).arguments(RunStepsArguments.self)
+        }
+        let implied = try arguments(nil).plan()
+        XCTAssertEqual(implied.initialState, .launch)
+        XCTAssertTrue(implied.launchConsole)
+        XCTAssertThrowsError(try arguments("activate").plan())
+    }
+
+    /// Fails when a screenshot without bundleIdentifier starts an app, or reads
+    /// a ref with no app whose tree it belongs to.
+    func testAScreenshotWithoutAnAppStartsNoneAndTakesNoRef() throws {
+        let crop = try ScreenshotCrop(ref: nil, region: nil, longEdge: 0, type: .jpeg)
+        let front = try JSONValue.object([:]).arguments(ScreenshotArguments.self)
+        XCTAssertEqual(try front.steps(crop).map(\.command.action), ["screenshot"])
+        let ref = try JSONValue.object(["ref": .string("e1")]).arguments(ScreenshotArguments.self)
+        XCTAssertThrowsError(try ref.steps(crop))
     }
 
     /// Fails when watch decodes a reading field but drops it.

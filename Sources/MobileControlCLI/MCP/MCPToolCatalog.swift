@@ -51,38 +51,39 @@ enum MCPToolCatalog {
         tool(
             "run_steps",
             """
-            Run steps on an app in order, stopping at the first failure. A step is {"action": ..., fields}. An unknown \
+            Run steps on an app in order until one fails. A step is {"action": ..., fields}. An unknown \
             field fails the call and lists the action's fields.
             Each result has status, appState and output. An action also has changes: added lines, changed attributes \
             by ref, moved groups, removed refs. appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and the elements closest to its selector.
             Any step: "id" names its result. "optional": true reports a failure as skipped and goes on. "retry": \
-            {"times", "delay" 0.5} replays a failed step whose action did not run, for wait, waitGone, exists, assert, \
-            tap, doubleTap, press, waitStable, find, compare and waitScreen.
+            {"times", "delay" 0.5} replays a failed step whose action did not run, for reads, tap, doubleTap and \
+            press. "whenUnchanged": true also replays a tap, doubleTap or press that ran and changed nothing.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
             whole-text regex), and within (an ancestor's selector). On a screen the tree does not describe, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, matched on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
-            type (text, and selector with timeout 5, or neither for the focused element). assert (selector, timeout 0, \
-            and exists, value, label, valueContains, labelContains, enabled, selected, hittable or count) fails with \
-            the actual values.
-            Touch: key (key: return, delete, tab or space). swipe (direction up, down, left or right, optional \
-            selector). scrollTo (selector, direction up, maxSwipes 10) swipes the selector's within element, or the \
-            app, until the element shows, and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, velocity \
-            slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture (touches: each \
-            finger a list of {x, y, t}). On these three, "screenshot" is the path of the screenshot the coordinates \
+            accessibilityAction (also name, from tree with actions). type (text, and selector with timeout 5 or none \
+            for the focused element; clear: true empties the field first, and text may be left out). assert \
+            (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
+            or count) fails with the actual values.
+            Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
+            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element, \
+            or the app, until the element shows, and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
+            (touches: each finger a list of {x, y, t}). On these three, "screenshot" names the screenshot the coordinates \
             came from: the step fails without touching where the screen changed since. space: points (default), \
             normalized from 0 to 1, or pixels of a full screenshot, which gesture does not take.
             Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
             Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
             faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
             interval in s or distance in m). clearLocation.
-            System, over whichever app is in front: button (button: home, volumeUp, volumeDown, action or camera). \
+            System, over the app in front: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
             notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps that exact label on the front alert, SpringBoard's or \
+            initialState none. alert (button, timeout 5) taps that label on the front alert, SpringBoard's or \
             the app's.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
@@ -91,8 +92,8 @@ enum MCPToolCatalog {
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
             terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). resetApp (bundleIdentifier, \
             and path on a device) reinstalls the app to clear its data.
-            Read: screenshot returns an image. tree (maxDepth). elementAt (x, y, space). describe. audit. see, find, \
-            compare and waitScreen take the fields of their tools.
+            Read: screenshot returns an image. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
+            see, find, compare and waitScreen take the fields of their tools.
             Plan: runPlan (path, variables) plays another plan file's start step and commands in place. ${NAME} in a \
             step's strings takes its value from variables or the server's environment.
             """,
@@ -112,6 +113,12 @@ enum MCPToolCatalog {
                     "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
                     "description": .string("Environment variables for initialState launch."),
                 ]),
+                "launchConsole": boolean(
+                    "True relaunches the app from the Mac with its standard output and standard error going to "
+                        + "logs/<bundleIdentifier>.console in the session directory. initialState is launch or absent. "
+                        + "Each result's "
+                        + "console lists the lines written since the step before. A launch step takes console: true. A run with secrets cannot use either."
+                ),
                 "waitsForIdle": boolean(
                     "False stops XCTest waiting for the app to idle around each action. Use it while the app animates."),
                 "reportsChanges": boolean("False leaves out each action's changes. Defaults to true."),
@@ -161,23 +168,31 @@ enum MCPToolCatalog {
             """
             Capture the screen as a JPEG, 1024 px on the long edge unless maxSize says otherwise. Crop it to a ref \
             or a region. Use it for what tree does not show: images, colour, rendered content. The full PNG stays \
-            in the session directory.
+            in the session directory, and the reply names it as screenshot. The reply also gives the JPEG's width \
+            and height in pixels, the screen's size in points, and origin and pointsPerPixel. The JPEG's pixel (px, \
+            py) is at the point (origin.x + px × pointsPerPixel, origin.y + py × pointsPerPixel). Convert with \
+            them before tapAt in points, or find the element with element_at. Of an uncropped JPEG, px / width and \
+            py / height are normalized coordinates.
             """,
             [
-                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "device": deviceProperty,
+                "bundleIdentifier": string(
+                    "The app to bring forward first, and whose tree ref belongs to. Without it, the screenshot shows "
+                        + "whichever app is in front."),
                 "maxSize": integer("The long edge in pixels. 0 keeps the full size."),
-                "ref": string("Crop to this element of a tree."),
+                "ref": string("Crop to this element of a tree. Needs bundleIdentifier."),
                 "region": .object([
                     "type": .string("object"),
                     "description": .string("Crop to this region in points: {x, y, width, height}."),
                 ]),
-            ], required: ["bundleIdentifier"], readOnly: true),
+            ], readOnly: true),
         tool(
             "tree",
             """
             Read the app's accessibility tree as text, one line per element: ref, type, "label", #identifier, \
-            ="value", @x,y,widthxheight in points, then disabled or selected. Pass a ref to run_steps as \
-            {"ref": "e12"}. A ref names its element for the whole session.
+            ="value", @x,y,widthxheight in points, then disabled or selected, and with actions, actions= and the \
+            element's accessibility actions. Pass a ref to run_steps as {"ref": "e12"}. A ref names its element for \
+            the whole session.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
@@ -185,6 +200,9 @@ enum MCPToolCatalog {
                 "interactive": boolean("Only elements that take input: buttons, fields, switches, cells."),
                 "root": string("The ref of the element whose subtree to return."),
                 "maxElements": integer("The most elements to return."),
+                "actions": boolean(
+                    "Read each element's accessibility actions, such as a row's Delete, which the "
+                        + "accessibilityAction step performs. Costs 2 to 3 ms an element."),
                 "format": .object([
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
                     "description": .string("json returns every element with all its attributes, many times larger."),

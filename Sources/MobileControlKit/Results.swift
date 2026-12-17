@@ -46,11 +46,16 @@ public struct ElementNode: Codable, Sendable, Equatable {
     public var enabled: Bool
     public var selected: Bool
     public var frame: Frame
+    /// The names of the element's accessibility custom actions, which
+    /// accessibilityAction performs. Nil when the tree did not read them or
+    /// the element has none.
+    public var actions: [String]?
     public var children: [ElementNode]?
 
     public init(
         type: String, identifier: String, label: String, title: String, value: String?, placeholder: String?,
-        enabled: Bool, selected: Bool, frame: Frame, children: [ElementNode]?, ref: String? = nil
+        enabled: Bool, selected: Bool, frame: Frame, actions: [String]? = nil, children: [ElementNode]?,
+        ref: String? = nil
     ) {
         self.ref = ref
         self.type = type
@@ -62,6 +67,7 @@ public struct ElementNode: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.selected = selected
         self.frame = frame
+        self.actions = actions
         self.children = children
     }
 }
@@ -93,6 +99,52 @@ extension ElementNode {
 }
 
 extension ElementNode {
+    /// This element and each one down the child indices of path. Nil when an
+    /// index leaves the tree.
+    public func nodes(along path: [Int]) -> [ElementNode]? {
+        var current = self
+        var nodes = [self]
+        for index in path {
+            guard let children = current.children, children.indices.contains(index) else { return nil }
+            current = children[index]
+            nodes.append(current)
+        }
+        return nodes
+    }
+
+    /// The child indices from this element down to the first element equal
+    /// to target, in tree order. Nil when the tree does not hold it.
+    public func indexPath(to target: ElementNode) -> [Int]? {
+        if self == target { return [] }
+        for (index, child) in (children ?? []).enumerated() {
+            if let path = child.indexPath(to: target) { return [index] + path }
+        }
+        return nil
+    }
+
+    /// The tree with the element at path, child indices from this element,
+    /// replaced by node.
+    public func replacing(at path: [Int], with node: ElementNode) -> ElementNode {
+        guard let index = path.first else { return node }
+        var copy = self
+        copy.children?[index] = children![index].replacing(at: Array(path.dropFirst()), with: node)
+        return copy
+    }
+
+    /// This element with the attributes fresh reads now, keeping its ref and
+    /// children. Nil when fresh has another type, identifier or label: the
+    /// accessibility element now stands for something else, as a reused
+    /// table cell does.
+    public func reread(as fresh: ElementNode) -> ElementNode? {
+        guard fresh.type == type, fresh.identifier == identifier, fresh.label == label else { return nil }
+        var node = fresh
+        node.ref = ref
+        node.children = children
+        return node
+    }
+}
+
+extension ElementNode {
     /// The keyboard whose frame holds point, when target is not one of its
     /// own elements. A tap there lands on a key instead of target.
     public func keyboard(covering point: Point, apartFrom target: ElementNode) -> ElementNode? {
@@ -102,9 +154,54 @@ extension ElementNode {
         return children?.lazy.compactMap { $0.keyboard(covering: point, apartFrom: target) }.first
     }
 
+    /// The label of the iPad keyboard's key that hides it. XCTest's private
+    /// dismissKeyboard finds the key by the same label.
+    public static let hideKeyboardLabel = "Hide keyboard"
+
+    /// The first keyboard in the tree.
+    public var keyboard: ElementNode? {
+        type == ElementTypeName.keyboard.rawValue ? self : children?.lazy.compactMap(\.keyboard).first
+    }
+
+    /// This keyboard's key that hides it. An iPhone keyboard has none.
+    public var hideKey: ElementNode? { keys.first { $0.label == Self.hideKeyboardLabel } }
+
+    /// This keyboard's keys named by a word, such as return or shift, which
+    /// a step could press instead of its hide key. Letters are left out, and
+    /// so are keys without a size, such as the iPhone's padding keys.
+    public var namedKeys: [ElementNode] {
+        keys.filter { $0.label.count > 1 && $0.frame.width > 0 && $0.frame.height > 0 }
+    }
+
+    private var keys: [ElementNode] {
+        let types: Set<String> = [ElementTypeName.key.rawValue, ElementTypeName.button.rawValue]
+        let own = types.contains(type) ? [self] : []
+        return own + (children ?? []).flatMap(\.keys)
+    }
+
     private func holds(_ node: ElementNode) -> Bool {
         self == node || (children ?? []).contains { $0.holds(node) }
     }
+
+    /// What keeps a tap at this element's centre from reaching it. hit holds
+    /// the nodes from the tree's root down to the nearest one the hit test
+    /// found at the centre. A container below the window, such as a search
+    /// field over its magnifier, answers the hit test for its children, so a
+    /// hit on such an ancestor reaches the element.
+    public func tapObstacle(hit: [ElementNode]) -> TapObstacle? {
+        guard enabled else { return .disabled }
+        guard let nearest = hit.last else { return nil }
+        if hit.contains(self) { return nil }
+        let answersForChildren =
+            hit.count > 1 && nearest.type != ElementTypeName.window.rawValue && nearest.holds(self)
+        return answersForChildren ? nil : .covered(nearest)
+    }
+}
+
+public enum TapObstacle: Equatable, Sendable {
+    case disabled
+    /// The element nearest the hit that the tree holds.
+    case covered(ElementNode)
 }
 
 extension Frame {
@@ -293,6 +390,8 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
         self.settled = settled
         self.omitted = omitted
     }
+
+    public var isEmpty: Bool { added.isEmpty && changed.isEmpty && removed.isEmpty }
 }
 
 /// What a crash report says, in short. file is the full report.
@@ -342,12 +441,17 @@ public struct LogLine: Codable, Sendable, Equatable {
         self.count = count
     }
 
+    /// Lines with the same key repeat each other.
+    public var key: String {
+        [level, subsystem ?? "", category ?? "", message].joined(separator: "\u{1F}")
+    }
+
     /// The lines with repeats folded into the first of each, in order.
     public static func folded(_ lines: [LogLine]) -> [LogLine] {
         var order: [LogLine] = []
         var index: [String: Int] = [:]
         for line in lines {
-            let key = [line.level, line.subsystem ?? "", line.category ?? "", line.message].joined(separator: "\u{1F}")
+            let key = line.key
             if let at = index[key] {
                 order[at].count = (order[at].count ?? 1) + (line.count ?? 1)
             } else {
@@ -364,7 +468,8 @@ public struct LogLine: Codable, Sendable, Equatable {
 ///
 /// The runner reports the app's state after the step, and appExited when the
 /// app stopped without a terminate step since the previous step ended. The
-/// Mac adds the crash report and the log's new errors and faults.
+/// Mac adds the crash report, the log's new errors and faults, and the
+/// console's new lines.
 public struct StepResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable {
         case ok, failed
@@ -390,9 +495,17 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var appExited: Bool?
     public var changes: ScreenChanges?
     public var crash: CrashSummary?
+    /// The log errors no earlier result in the session listed.
     public var logErrors: [LogLine]?
     /// Distinct log errors left out over the limit.
     public var logErrorsOmitted: Int?
+    /// The log lines that repeat errors an earlier result listed.
+    public var logErrorsRepeated: Int?
+    /// The lines the app wrote to its console file since the previous
+    /// step, each after its time, when a launch with console started it.
+    public var console: [String]?
+    /// Earlier lines left out over the limit.
+    public var consoleOmitted: Int?
     /// What the screen showed after a failed step, as its failureContext says.
     public var context: FailureDetails?
     /// True on a step of the prologue that sets up the app for a run.
@@ -419,8 +532,9 @@ public struct StepResult: Codable, Sendable, Equatable {
 /// through is nil.
 public struct StepTiming: Codable, Sendable, Equatable {
     /// The runner reading the app before the action: the check that it is in
-    /// front, the snapshot an element is found in or changes count from, and
-    /// XCUITest's query when the snapshot does not show the element.
+    /// front, the read of an action's element and the hit test at its
+    /// centre, the snapshot an element is found in or changes count from,
+    /// and XCUITest's query when the snapshot does not show the element.
     public var lookup: Double?
     /// The runner performing the command.
     public var action: Double?

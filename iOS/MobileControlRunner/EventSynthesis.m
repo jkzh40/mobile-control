@@ -129,6 +129,39 @@ static Method MCQuiescenceWait(Class process, NSString *name, NSError **error) {
     return method;
 }
 
+@implementation MCHit
+
+- (instancetype)initWithPath:(NSArray<NSNumber *> *)path
+                     element:(id<XCUIElementSnapshot>)element
+                inAnotherApp:(BOOL)inAnotherApp {
+    if ((self = [super init])) {
+        _path = path;
+        _element = element;
+        _inAnotherApp = inAnotherApp;
+    }
+    return self;
+}
+
+@end
+
+@implementation MCCustomAction
+
+- (instancetype)initWithName:(NSString *)name identifier:(NSString *)identifier {
+    if ((self = [super init])) {
+        _name = name;
+        _identifier = identifier;
+    }
+    return self;
+}
+
+@end
+
+// The AX action that UIKit's accessibility runtime performs a custom action
+// for, found by the identifier it takes as its value: UIAccessibility's
+// -[NSObject _iosAccessibilityPerformAction:withValue:fencePort:] sends it
+// to _accessibilityPerformCustomActionWithIdentifier:.
+static const int MCPerformCustomActionAXAction = 2021;
+
 @implementation MCEventSynthesis
 
 + (nullable NSNumber *)interfaceOrientationOfApplication:(XCUIApplication *)application error:(NSError **)error {
@@ -173,6 +206,44 @@ static Method MCQuiescenceWait(Class process, NSString *name, NSError **error) {
         [identifiers addObject:@(((int (*)(id, SEL))objc_msgSend)(application, pidSelector))];
     }
     return identifiers;
+}
+
++ (nullable NSDictionary<NSNumber *, NSString *> *)activeApplicationLabelsWithError:(NSError **)error {
+    SEL interfaceSelector = NSSelectorFromString(@"accessibilityInterface");
+    SEL applicationsSelector = NSSelectorFromString(@"activeApplications");
+    SEL attributesSelector = NSSelectorFromString(@"attributesForElement:attributes:error:");
+    SEL keyPathsSelector = NSSelectorFromString(@"axAttributesForElementSnapshotKeyPaths:isMacOS:");
+    SEL pidSelector = NSSelectorFromString(@"processIdentifier");
+    Class snapshotClass = NSClassFromString(@"XCElementSnapshot");
+    id interface = [XCUIDevice.sharedDevice respondsToSelector:interfaceSelector]
+                       ? ((id(*)(id, SEL))objc_msgSend)(XCUIDevice.sharedDevice, interfaceSelector)
+                       : nil;
+    if (![interface respondsToSelector:applicationsSelector] || ![interface respondsToSelector:attributesSelector] ||
+        ![snapshotClass respondsToSelector:keyPathsSelector]) {
+        MCFail(error, @"this Xcode lacks the accessibility interface's activeApplications or "
+                      @"attributesForElement:attributes:error:, or XCElementSnapshot's "
+                      @"axAttributesForElementSnapshotKeyPaths:isMacOS:");
+        return nil;
+    }
+    id label = ((id(*)(id, SEL, id, BOOL))objc_msgSend)(snapshotClass, keyPathsSelector, @[ @"label" ], NO);
+    if (![label isKindOfClass:NSSet.class] || [label count] != 1) {
+        MCFail(error, @"this Xcode's XCElementSnapshot has no accessibility attribute for label");
+        return nil;
+    }
+    NSMutableDictionary<NSNumber *, NSString *> *labels = [NSMutableDictionary dictionary];
+    for (id application in ((id(*)(id, SEL))objc_msgSend)(interface, applicationsSelector)) {
+        if (![application respondsToSelector:pidSelector]) {
+            MCFail(error, @"an active application lacks processIdentifier");
+            return nil;
+        }
+        NSDictionary *values = ((id(*)(id, SEL, id, id, NSError **))objc_msgSend)(
+            interface, attributesSelector, application, [label allObjects], error);
+        if (!values) return nil;
+        id value = values[[label anyObject]];
+        labels[@(((int (*)(id, SEL))objc_msgSend)(application, pidSelector))] =
+            [value isKindOfClass:NSString.class] ? value : @"";
+    }
+    return labels;
 }
 
 // Two rects that differ only in x. Their transforms give a quarter-turn
@@ -291,7 +362,9 @@ static void MCPlaceFrames(id root, XCUIApplication *application) {
     }
 }
 
-+ (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application error:(NSError **)error {
+// The accessibility attributes of the key paths the tree reads. Nil when
+// this Xcode cannot name them.
+static NSArray<NSString *> *MCSnapshotAttributes(void) {
     static NSArray<NSString *> *attributes;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -305,24 +378,30 @@ static void MCPlaceFrames(id root, XCUIApplication *application) {
         id found = ((id(*)(id, SEL, id, BOOL))objc_msgSend)(snapshotClass, selector, paths, NO);
         if ([found isKindOfClass:NSSet.class]) attributes = [found allObjects];
     });
+    return attributes;
+}
+
+// The accessibility interface when it takes snapshot requests with
+// attributes, else nil.
+static id MCSnapshotInterface(void) {
     SEL interfaceSelector = NSSelectorFromString(@"accessibilityInterface");
-    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
-    SEL parametersSelector = NSSelectorFromString(@"defaultParameters");
-    SEL requestSelector = NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:");
-    if (!attributes || ![XCUIDevice.sharedDevice respondsToSelector:interfaceSelector] ||
-        ![application respondsToSelector:elementSelector] || !MCCanPlaceFrames(application)) {
-        return nil;
-    }
+    if (!MCSnapshotAttributes() || ![XCUIDevice.sharedDevice respondsToSelector:interfaceSelector]) return nil;
     id interface = ((id(*)(id, SEL))objc_msgSend)(XCUIDevice.sharedDevice, interfaceSelector);
-    if (![interface respondsToSelector:parametersSelector] || ![interface respondsToSelector:requestSelector]) return nil;
-    id element = ((id(*)(id, SEL))objc_msgSend)(application, elementSelector);
-    if (!element) {
-        MCFail(error, @"the app has no accessibility element: it is not running");
-        return nil;
-    }
-    NSDictionary *parameters = ((id(*)(id, SEL))objc_msgSend)(interface, parametersSelector);
-    id result = ((id(*)(id, SEL, id, id, id, NSError **))objc_msgSend)(interface, requestSelector, element, attributes,
-                                                                       parameters, error);
+    BOOL requests = [interface respondsToSelector:NSSelectorFromString(@"defaultParameters")] &&
+                    [interface respondsToSelector:NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:")];
+    return requests ? interface : nil;
+}
+
+// A snapshot of element and its descendants with the tree's attributes, from
+// an interface MCSnapshotInterface gave. A maxDepth of 0 leaves the
+// descendants out, and a negative one keeps the interface's default depth.
+static id<XCUIElementSnapshot> MCRequestSnapshot(id interface, id element, NSInteger maxDepth, NSError **error) {
+    NSMutableDictionary *parameters =
+        [((id(*)(id, SEL))objc_msgSend)(interface, NSSelectorFromString(@"defaultParameters")) mutableCopy];
+    if (maxDepth >= 0) parameters[@"maxDepth"] = @(maxDepth);
+    id result = ((id(*)(id, SEL, id, id, id, NSError **))objc_msgSend)(
+        interface, NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:"), element,
+        MCSnapshotAttributes(), parameters, error);
     if (!result) return nil;
     SEL rootSelector = NSSelectorFromString(@"rootElementSnapshot");
     id root = [result respondsToSelector:rootSelector] ? ((id(*)(id, SEL))objc_msgSend)(result, rootSelector) : nil;
@@ -330,8 +409,192 @@ static void MCPlaceFrames(id root, XCUIApplication *application) {
         MCFail(error, @"this Xcode's snapshot request returned no XCUIElementSnapshot");
         return nil;
     }
+    return root;
+}
+
++ (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application error:(NSError **)error {
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    id interface = MCSnapshotInterface();
+    if (!interface || ![application respondsToSelector:elementSelector] || !MCCanPlaceFrames(application)) return nil;
+    id element = ((id(*)(id, SEL))objc_msgSend)(application, elementSelector);
+    if (!element) {
+        MCFail(error, @"the app has no accessibility element: it is not running");
+        return nil;
+    }
+    id root = MCRequestSnapshot(interface, element, -1, error);
+    if (!root) return nil;
     MCPlaceFrames(root, application);
     return root;
+}
+
++ (nullable id<XCUIElementSnapshot>)snapshotOfElement:(id<XCUIElementSnapshot>)element
+                                        inApplication:(XCUIApplication *)application
+                                                error:(NSError **)error {
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    id interface = MCSnapshotInterface();
+    if (!interface || ![(id)element respondsToSelector:elementSelector] || !MCCanPlaceFrames(application)) return nil;
+    id accessibilityElement = ((id(*)(id, SEL))objc_msgSend)(element, elementSelector);
+    id root = MCRequestSnapshot(interface, accessibilityElement, 0, error);
+    if (!root) return nil;
+    MCPlaceFrames(root, application);
+    return root;
+}
+
+// The attribute that holds an element's custom actions, XCTest's name for
+// AXRuntime's kAXXCAttributeCustomActions. Nil when this Xcode lacks it.
+static NSString *MCCustomActionsAttribute(void) {
+    NSString *__unsafe_unretained *attribute =
+        (NSString * __unsafe_unretained *)dlsym(RTLD_DEFAULT, "XC_kAXXCAttributeCustomActions");
+    return attribute ? *attribute : nil;
+}
+
+// The accessibility element that element, a node of a snapshot, stands for.
+static id MCAccessibilityElement(id<XCUIElementSnapshot> element, NSError **error) {
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    if (![(id)element respondsToSelector:elementSelector]) {
+        MCFail(error, @"this Xcode's XCElementSnapshot lacks accessibilityElement");
+        return nil;
+    }
+    return ((id(*)(id, SEL))objc_msgSend)(element, elementSelector);
+}
+
++ (nullable NSArray<MCCustomAction *> *)customActionsOfElement:(id<XCUIElementSnapshot>)element
+                                                         error:(NSError **)error {
+    SEL attributesSelector = NSSelectorFromString(@"attributesForElement:attributes:error:");
+    id interface = MCSnapshotInterface();
+    NSString *attribute = MCCustomActionsAttribute();
+    if (![interface respondsToSelector:attributesSelector] || !attribute) {
+        MCFail(error, @"this Xcode lacks the accessibility interface's attributesForElement:attributes:error: or "
+                      @"XCTAutomationSupport's XC_kAXXCAttributeCustomActions");
+        return nil;
+    }
+    id accessibilityElement = MCAccessibilityElement(element, error);
+    if (!accessibilityElement) return nil;
+    NSDictionary *values = ((id(*)(id, SEL, id, id, NSError **))objc_msgSend)(interface, attributesSelector,
+                                                                            accessibilityElement, @[ attribute ], error);
+    if (!values) return nil;
+    id list = values[attribute];
+    if (!list || list == NSNull.null) return @[];
+    if (![list isKindOfClass:NSArray.class]) {
+        MCFail(error, [NSString stringWithFormat:@"the element's custom actions are a %@, not a list", [list class]]);
+        return nil;
+    }
+    NSMutableArray<MCCustomAction *> *actions = [NSMutableArray array];
+    for (id entry in list) {
+        id name = [entry isKindOfClass:NSDictionary.class] ? entry[@"CustomActionName"] : nil;
+        id identifier = [entry isKindOfClass:NSDictionary.class] ? entry[@"CustomActionIdentifier"] : nil;
+        if (![name isKindOfClass:NSString.class] || ![identifier isKindOfClass:NSString.class]) {
+            MCFail(error, [NSString stringWithFormat:@"a custom action lacks CustomActionName or "
+                                                     @"CustomActionIdentifier: %@",
+                                                     entry]);
+            return nil;
+        }
+        [actions addObject:[[MCCustomAction alloc] initWithName:name identifier:identifier]];
+    }
+    return actions;
+}
+
++ (BOOL)performCustomAction:(MCCustomAction *)action
+                  onElement:(id<XCUIElementSnapshot>)element
+                      error:(NSError **)error {
+    SEL performSelector = NSSelectorFromString(@"performAction:onElement:value:error:");
+    SEL initSelector = NSSelectorFromString(@"initWithAXAction:");
+    Class actionClass = NSClassFromString(@"XCUIAccessibilityAction");
+    id interface = MCSnapshotInterface();
+    if (![interface respondsToSelector:performSelector] || ![actionClass instancesRespondToSelector:initSelector]) {
+        return MCFail(error, @"this Xcode lacks the accessibility interface's performAction:onElement:value:error: "
+                             @"or XCUIAccessibilityAction's initWithAXAction:");
+    }
+    id accessibilityElement = MCAccessibilityElement(element, error);
+    if (!accessibilityElement) return NO;
+    id axAction = ((id(*)(id, SEL, int))objc_msgSend)([actionClass alloc], initSelector, MCPerformCustomActionAXAction);
+    NSError *failure;
+    BOOL performed = ((BOOL(*)(id, SEL, id, id, id, NSError **))objc_msgSend)(
+        interface, performSelector, axAction, accessibilityElement, action.identifier, &failure);
+    if (performed) return YES;
+    if (error) {
+        *error = failure ?: [NSError errorWithDomain:MCErrorDomain code:1 userInfo:@{
+            NSLocalizedDescriptionKey : [NSString stringWithFormat:@"the app did not perform \"%@\"", action.name]
+        }];
+    }
+    return NO;
+}
+
+// The child indices from root down to the snapshot of element, nil when
+// root does not hold it.
+static NSArray<NSNumber *> *MCPathOfElement(id<XCUIElementSnapshot> root, id element) {
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    NSMutableArray<NSArray *> *pending = [NSMutableArray arrayWithObject:@[ root, @[] ]];
+    while (pending.count > 0) {
+        NSArray *entry = pending.lastObject;
+        [pending removeLastObject];
+        id node = entry[0];
+        NSArray<NSNumber *> *path = entry[1];
+        if ([((id(*)(id, SEL))objc_msgSend)(node, elementSelector) isEqual:element]) return path;
+        NSArray *children = [node children];
+        for (NSUInteger i = 0; i < children.count; ++i) {
+            [pending addObject:@[ children[i], [path arrayByAddingObject:@(i)] ]];
+        }
+    }
+    return nil;
+}
+
++ (nullable MCHit *)hitAtScreenPoint:(CGPoint)point
+                          inSnapshot:(id<XCUIElementSnapshot>)snapshot
+                         lookOutside:(BOOL)lookOutside
+                               error:(NSError **)error {
+    // XCAXClient_iOS's accessibilityElementForElementAtPoint:error: asserts
+    // that it runs only on macOS. hitTestElement:withPoint:error: ignores
+    // the element and asks the test daemon.
+    SEL hitSelector = NSSelectorFromString(@"hitTestElement:withPoint:error:");
+    SEL attributesSelector = NSSelectorFromString(@"attributesForElement:attributes:error:");
+    SEL keyPathsSelector = NSSelectorFromString(@"axAttributesForElementSnapshotKeyPaths:isMacOS:");
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    SEL pidSelector = NSSelectorFromString(@"processIdentifier");
+    Class snapshotClass = NSClassFromString(@"XCElementSnapshot");
+    id interface = MCSnapshotInterface();
+    if (![interface respondsToSelector:hitSelector] || ![interface respondsToSelector:attributesSelector] ||
+        ![snapshotClass respondsToSelector:keyPathsSelector] || ![(id)snapshot respondsToSelector:elementSelector]) {
+        MCFail(error, @"this Xcode lacks the accessibility interface's hitTestElement:withPoint:error:, "
+                      @"attributesForElement:attributes:error: or "
+                      @"requestSnapshotForElement:attributes:parameters:error:, or XCElementSnapshot's "
+                      @"axAttributesForElementSnapshotKeyPaths:isMacOS: or accessibilityElement");
+        return nil;
+    }
+    id parent = ((id(*)(id, SEL, id, BOOL))objc_msgSend)(snapshotClass, keyPathsSelector,
+                                                          @[ @"parent" ], NO);
+    if (![parent isKindOfClass:NSSet.class] || [parent count] != 1) {
+        MCFail(error, @"this Xcode's XCElementSnapshot has no accessibility attribute for parent");
+        return nil;
+    }
+    id hit = ((id(*)(id, SEL, id, CGPoint, NSError **))objc_msgSend)(interface, hitSelector, nil, point, error);
+    if (!hit) {
+        if (error && !*error) MCFail(error, @"the accessibility hit test found no element");
+        return nil;
+    }
+    NSArray<NSNumber *> *path = MCPathOfElement(snapshot, hit);
+    if (path) return [[MCHit alloc] initWithPath:path element:nil inAnotherApp:NO];
+    if (!lookOutside) return [[MCHit alloc] initWithPath:nil element:nil inAnotherApp:NO];
+    id element = MCRequestSnapshot(interface, hit, -1, error);
+    if (!element) return nil;
+    // XCTest's own hit test finds such an element's place through its
+    // parents too: an app can leave an element out of its parent's children.
+    id app = ((id(*)(id, SEL))objc_msgSend)(snapshot, elementSelector);
+    int pid = ((int (*)(id, SEL))objc_msgSend)(app, pidSelector);
+    if (((int (*)(id, SEL))objc_msgSend)(hit, pidSelector) != pid) {
+        return [[MCHit alloc] initWithPath:nil element:element inAnotherApp:YES];
+    }
+    NSMutableSet *seen = [NSMutableSet set];
+    for (id ancestor = hit; ancestor && ![seen containsObject:ancestor];) {
+        [seen addObject:ancestor];
+        NSDictionary *values = ((id(*)(id, SEL, id, id, NSError **))objc_msgSend)(interface, attributesSelector, ancestor,
+                                                                                [parent allObjects], error);
+        if (!values) return nil;
+        ancestor = values[[parent anyObject]];
+        path = ancestor ? MCPathOfElement(snapshot, ancestor) : nil;
+        if (path) return [[MCHit alloc] initWithPath:path element:element inAnotherApp:NO];
+    }
+    return [[MCHit alloc] initWithPath:nil element:element inAnotherApp:NO];
 }
 
 + (BOOL)synthesizeTouchPaths:(NSArray<NSArray<MCTouchSample *> *> *)paths

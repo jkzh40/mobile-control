@@ -6,7 +6,8 @@ import MobileVision
 /// The tools that shape their own replies.
 extension MCPTools {
     func tree(_ request: TreeArguments) throws -> ToolResult {
-        let steps = Plan.steps([.tree(maxDepth: request.maxDepth)], on: request.bundleIdentifier)
+        let steps = Plan.steps(
+            [.tree(maxDepth: request.maxDepth, actions: request.actions ?? false)], on: request.bundleIdentifier)
         let report = try reportOf(steps, request.device)
         guard report.succeeded, case .tree(let tree)? = report.results.last?.output else {
             return try .json(report.compacted(), isError: true)
@@ -55,12 +56,25 @@ extension MCPTools {
         let crop = try ScreenshotCrop(
             ref: request.ref, region: request.region, longEdge: request.maxSize ?? ModelImage.defaultLongEdge,
             type: .jpeg)
-        let report = try reportOf(Plan.steps(crop.commands, on: request.bundleIdentifier), request.device)
+        let report = try reportOf(try request.steps(crop), request.device)
         guard report.succeeded else { return try .json(report, isError: true) }
         let (path, image) = try crop.image(from: report)
-        var result = ToolResult.text(path)
-        result.addImage(image, mimeType: "image/jpeg")
+        var result = try ToolResult.json(ScreenshotReply(screenshot: path, mapping: image.mapping))
+        result.addImage(image.data, mimeType: "image/jpeg")
         return result
+    }
+
+    private struct ScreenshotReply: Encodable {
+        let screenshot: String
+        let mapping: ImageMapping
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(screenshot, forKey: .screenshot)
+            try mapping.encode(to: encoder)
+        }
+
+        enum CodingKeys: String, CodingKey { case screenshot }
     }
 
     /// The most frames watch returns as images: each costs the model far more

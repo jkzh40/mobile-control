@@ -48,12 +48,21 @@ The output is shaped for a model.
   `appExited` stays.
 - Screenshots come back as JPEG, scaled to 1024 px on the long edge
   (`maxSize`). `screenshot` crops to a `ref` or a `region` in points. The full
-  PNG stays in the session directory.
+  PNG stays in the session directory. `screenshot` replies with the PNG's path
+  as `screenshot`, the JPEG's `width` and `height` in pixels, the `screen`'s
+  size in points, and `origin` and `pointsPerPixel`. The JPEG's pixel
+  (px, py) is at the point (origin.x + px × pointsPerPixel,
+  origin.y + py × pointsPerPixel). Without `bundleIdentifier`, `screenshot`
+  captures whichever app is in front. A `ref` needs the `bundleIdentifier` of
+  its tree. `screenshot` does not wait for the screen to settle. Call
+  `wait_for_screen` first when the screen has just changed.
 
 ### `tree`
 
 Returns the compact text with refs, filtered by `interactive`, `root` and
-`maxElements`. `format: "json"` returns every attribute.
+`maxElements`. `actions: true` adds each element's [accessibility
+actions](plans.md#accessibility-actions). `format: "json"` returns every
+attribute.
 
 ### `run_steps`
 

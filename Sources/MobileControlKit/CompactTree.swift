@@ -21,12 +21,14 @@ public struct TreeFilter: Codable, Sendable, Equatable {
 ///     e12 button "Route Info" #flightNotesButton @77,79,93x28
 ///
 /// The line holds the ref, the type, the label, `#` and the identifier, `=`
-/// and the value, the frame in points, and `disabled` or `selected`. A value
-/// that holds a JSON object shows as compact JSON with sorted keys, since
-/// apps write such keys in any order. An element shows when it has an
+/// and the value, the frame in points, `disabled` or `selected`, and
+/// `actions=` and the accessibility custom actions when the tree read them.
+/// A value that holds a JSON object shows as compact JSON with sorted keys,
+/// since apps write such keys in any order. An element shows when it has an
 /// identifier, a label, a value or a placeholder, or takes input, and its
 /// frame is not empty. Text that repeats its shown parent's label is left
-/// out, and a keyboard shows as one line.
+/// out, and so are actions that repeat the shown parent's: a cell's children
+/// report its actions as their own. A keyboard shows as one line.
 public enum CompactTree {
     static let interactiveTypes: Set<String> = [
         "button", "link", "textField", "secureTextField", "searchField", "textView", "switch", "toggle", "slider",
@@ -57,6 +59,8 @@ public enum CompactTree {
         public var frame: Box
         public var enabled: Bool
         public var selected: Bool
+        /// The accessibility custom actions' names, empty when the line shows none.
+        public var actions: [String] = []
 
         /// A frame in whole points.
         public struct Box: Equatable, Sendable {
@@ -71,6 +75,7 @@ public enum CompactTree {
             parts.append("@" + Self.text(frame))
             if !enabled { parts.append("disabled") }
             if selected { parts.append("selected") }
+            if !actions.isEmpty { parts.append("actions=" + CompactTree.actionList(actions)) }
             return parts.joined(separator: " ")
         }
 
@@ -99,7 +104,7 @@ public enum CompactTree {
             start = tree
         }
         guard let start else { return ([], 0) }
-        visit(start, depth: 0, parentLabel: nil, filter: filter, into: &entries)
+        visit(start, depth: 0, parentLabel: nil, parentActions: nil, filter: filter, into: &entries)
         guard let limit = filter.maxElements, entries.count > limit else { return (entries, 0) }
         return (Array(entries.prefix(limit)), entries.count - limit)
     }
@@ -290,15 +295,20 @@ public enum CompactTree {
     }
 
     private static func visit(
-        _ node: ElementNode, depth: Int, parentLabel: String?, filter: TreeFilter, into entries: inout [Entry]
+        _ node: ElementNode, depth: Int, parentLabel: String?, parentActions: [String]?, filter: TreeFilter,
+        into entries: inout [Entry]
     ) {
         let shows = shows(node, parentLabel: parentLabel, filter: filter)
-        if shows { entries.append(entry(node, depth: depth)) }
+        if shows {
+            var entry = entry(node, depth: depth)
+            if node.actions == parentActions { entry.actions = [] }
+            entries.append(entry)
+        }
         guard node.type != "keyboard" else { return }
         for child in node.children ?? [] {
             visit(
-                child, depth: shows ? depth + 1 : depth, parentLabel: shows ? node.label : parentLabel, filter: filter,
-                into: &entries)
+                child, depth: shows ? depth + 1 : depth, parentLabel: shows ? node.label : parentLabel,
+                parentActions: shows ? node.actions : parentActions, filter: filter, into: &entries)
         }
     }
 
@@ -314,6 +324,9 @@ public enum CompactTree {
             || !(node.value ?? "").isEmpty || !(node.placeholder ?? "").isEmpty
     }
 
+    /// The element's line, whether or not a tree would show it.
+    public static func line(_ node: ElementNode) -> String { entry(node, depth: 0).line }
+
     static func entry(_ node: ElementNode, depth: Int) -> Entry {
         let label = label(node)
         var value: String?
@@ -326,12 +339,21 @@ public enum CompactTree {
             placeholder: placeholder,
             frame: Entry.Box(
                 x: number(frame.x), y: number(frame.y), width: number(frame.width), height: number(frame.height)),
-            enabled: node.enabled, selected: node.selected)
+            enabled: node.enabled, selected: node.selected, actions: node.actions ?? [])
+    }
+
+    /// Action names joined by commas, each quoted when it holds a space, a
+    /// comma or a quote, as `Delete,Flag,"Show Details"`.
+    public static func actionList(_ names: [String]) -> String {
+        names.map { name in
+            name.isEmpty || name.contains(where: { $0.isWhitespace || $0 == "," || $0 == "\"" })
+                ? quoted(name, shortening: false) : name
+        }.joined(separator: ",")
     }
 
     private static func label(_ node: ElementNode) -> String { node.label.isEmpty ? node.title : node.label }
 
-    private static func quoted(_ text: String, shortening: Bool = true) -> String {
+    public static func quoted(_ text: String, shortening: Bool = true) -> String {
         let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return "\"" + (shortening ? shortened(flat) : flat) + "\""

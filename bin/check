@@ -19,7 +19,12 @@ xcrun swift-format lint --strict -r Sources Tests iOS Package.swift
 echo "== tests" >&2
 swift test --quiet
 echo "== project" >&2
-xcodegen generate --quiet
+# XcodeGen names the package's folder reference after the checkout's
+# directory. A link named mobile-control makes a worktree generate the same.
+link=$(mktemp -d)
+trap 'rm -rf "$link"' EXIT
+ln -s "$ROOT" "$link/mobile-control"
+xcodegen generate --quiet --spec "$link/mobile-control/project.yml"
 if ! git diff --quiet -- MobileControl.xcodeproj; then
     echo "check: MobileControl.xcodeproj differs from project.yml; commit the generated project" >&2
     exit 1

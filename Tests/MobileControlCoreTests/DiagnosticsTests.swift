@@ -66,6 +66,94 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(try AppLog.newErrors("app", session: &session), [])
     }
 
+    /// A relaunch logs the launch's errors again from a new container: the
+    /// next result counts them and lists only the error no result listed.
+    func testAResultListsOnlyTheErrorsNoEarlierResultListed() {
+        func launch(_ container: String, _ messages: [String]) -> [LogLine] {
+            let font =
+                "FontParser could not open filePath /Users/me/Library/Developer/CoreSimulator/Devices/"
+                + "3E573AD1-CA2F-4B61-8FB5-8C1397A09D7B/data/Containers/Bundle/Application/\(container)/App.app/A.ttf"
+            let events = ([font, font] + messages).map {
+                #"{"messageType":"Error","eventMessage":"\#($0)"}"#
+            }
+            return LogLine.folded(AppLog.errors(Data(events.joined(separator: "\n").utf8)))
+        }
+        var listed: Set<String> = []
+
+        let first = AppLog.unlisted(
+            launch("39156BA1-55E7-46F1-B5F0-36B8C71A0D91", ["token failed"]), listed: &listed, limit: 1)
+        let second = AppLog.unlisted(
+            launch("0A2B3C4D-55E7-46F1-B5F0-36B8C71A0D91", ["token failed", "map failed"]), listed: &listed,
+            limit: 20)
+
+        XCTAssertEqual(first.errors.map(\.message), ["FontParser could not open filePath <bundle>/App.app/A.ttf"])
+        XCTAssertEqual(first.errors.map(\.count), [2])
+        XCTAssertEqual(first.omitted, 1)
+        XCTAssertEqual(second.errors.map(\.message), ["token failed", "map failed"])
+        XCTAssertEqual(second.repeated, 2)
+    }
+
+    /// devicectl takes the app's arguments only after --, and simctl passes
+    /// the app only the variables it prefixes with SIMCTL_CHILD_.
+    func testAConsoleLaunchPassesTheArgumentsAndEnvironmentAsXCTestWould() throws {
+        let launch = Launch(
+            bundleIdentifier: "com.example.app", arguments: ["-flag", "value"], environment: ["B": "2", "A": "1"],
+            console: true)
+        let device = DiscoveredDevice(
+            name: "iPad", identifier: "UDID", kind: .physical, available: true, operatingSystemVersion: "27")
+        let simulator = DiscoveredDevice(
+            name: "Sim", identifier: "SIM", kind: .simulator, available: true, operatingSystemVersion: "27")
+
+        XCTAssertEqual(
+            try AppConsole.command(launch, on: device),
+            [
+                "xcrun", "devicectl", "device", "process", "launch", "--console", "--terminate-existing", "--device",
+                "UDID", "--environment-variables", #"{"A":"1","B":"2"}"#, "com.example.app", "--", "-flag", "value",
+            ])
+        XCTAssertEqual(
+            try AppConsole.command(launch, on: simulator),
+            [
+                "/usr/bin/env", "SIMCTL_CHILD_A=1", "SIMCTL_CHILD_B=2", "xcrun", "simctl", "launch", "--console-pty",
+                "--terminate-running-process", "SIM", "com.example.app", "-flag", "value",
+            ])
+    }
+
+    /// launchd keeps an ended app's job, without a pid, and other apps' jobs
+    /// share the prefix.
+    func testASimulatorAppRunsOnlyWhenItsOwnJobHasAPid() {
+        let jobs = """
+            PID\tStatus\tLabel
+            -\t0\tUIKitApplication:com.example.app[1a2b][rb-legacy]
+            812\t0\tUIKitApplication:com.example.app.widget[3c4d][rb-legacy]
+            """
+        XCTAssertFalse(AppConsole.simulatorJobRuns("com.example.app", in: jobs))
+        XCTAssertTrue(
+            AppConsole.simulatorJobRuns(
+                "com.example.app", in: jobs + "\n901\t0\tUIKitApplication:com.example.app[5e6f][rb-legacy]"))
+    }
+
+    /// A step reports the console lines since the previous step, and a line
+    /// the app has not finished waits for the next read.
+    func testEachConsoleReadReturnsTheNewLinesAndLeavesAPartialLine() throws {
+        var session = SessionRecord(
+            device: DiscoveredDevice(
+                name: "Sim", identifier: "SIM", kind: .simulator, available: true, operatingSystemVersion: "27"),
+            host: "127.0.0.1", port: 1, token: "t", pid: getpid(), directory: directory, started: Date())
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), [])
+        let console = AppConsole.file("app", session: session)
+        try FileManager.default.createDirectory(
+            at: console.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("t1 [Tag] one\nt2 [Tag] t".utf8).write(to: console)
+
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), ["t1 [Tag] one"])
+        let handle = try FileHandle(forWritingTo: console)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("wo\n".utf8))
+        try handle.close()
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), ["t2 [Tag] two"])
+        XCTAssertEqual(try AppConsole.newLines("app", session: &session), [])
+    }
+
     /// xctrace's export writes each value once with an id, then refers to it.
     func testTheDeviceLogTableResolvesRefsAndSkipsMissingCells() throws {
         let xml = """
@@ -139,12 +227,50 @@ final class DiagnosticsTests: XCTestCase {
                     output: .artifact(Artifact(fileExtension: "png", path: file.path, scale: 2))),
             ], videos: [])
 
-        let cropped = try size(of: crop.image(from: report).image)
+        let cropped = try size(of: crop.image(from: report).image.data)
         XCTAssertEqual(cropped.width, 100)
         XCTAssertEqual(cropped.height, 50)
     }
 
-    private func image(width: Int, height: Int) throws -> Data {
+    /// Fails when the mapping a model reads off a scaled or cropped screenshot
+    /// stops leading back to the screen's points.
+    func testAnEncodedScreenshotMapsItsPixelsToPoints() throws {
+        let png = try image(width: 400, height: 200)
+        let scaled = try ModelImage.encode(png: png, crop: nil, scale: 2, longEdge: 100, as: .jpeg).mapping
+        XCTAssertEqual(
+            scaled,
+            ImageMapping(
+                width: 100, height: 50, screen: .init(width: 200, height: 100), origin: Point(x: 0, y: 0),
+                pointsPerPixel: 2))
+        let cropped = try ModelImage.encode(
+            png: png, crop: Frame(x: 10, y: 20, width: 100, height: 50), scale: 2, longEdge: 50, as: .jpeg
+        ).mapping
+        XCTAssertEqual(
+            cropped,
+            ImageMapping(
+                width: 50, height: 25, screen: .init(width: 200, height: 100), origin: Point(x: 10, y: 20),
+                pointsPerPixel: 2))
+        let narrow = try ModelImage.encode(
+            png: try image(width: 400, height: 800), crop: Frame(x: 100, y: 100, width: 5, height: 600), scale: 1,
+            longEdge: 400, as: .jpeg
+        ).mapping
+        XCTAssertEqual(narrow.height, 400)
+        XCTAssertEqual(narrow.pointsPerPixel, 1.5)
+    }
+
+    /// Fails if the thumbnail path stops turning the screen's size for a panel
+    /// tagged as rotated, as the iPad's screenshots are in landscape.
+    func testARotatedScreenshotMapsToTheUprightScreen() throws {
+        let png = try image(width: 200, height: 400, orientation: 8)
+        let mapping = try ModelImage.encode(png: png, crop: nil, scale: 2, longEdge: 100, as: .jpeg).mapping
+        XCTAssertEqual(
+            mapping,
+            ImageMapping(
+                width: 100, height: 50, screen: .init(width: 200, height: 100), origin: Point(x: 0, y: 0),
+                pointsPerPixel: 2))
+    }
+
+    private func image(width: Int, height: Int, orientation: Int = 1) throws -> Data {
         let context = try XCTUnwrap(
             CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -154,7 +280,9 @@ final class DiagnosticsTests: XCTestCase {
         let data = NSMutableData()
         let destination = try XCTUnwrap(
             CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        CGImageDestinationAddImage(
+            destination, try XCTUnwrap(context.makeImage()),
+            [kCGImagePropertyOrientation: orientation] as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
         return data as Data
     }

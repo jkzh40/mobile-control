@@ -6,9 +6,10 @@ import XCTest
 
 final class JournalTests: XCTestCase {
     private func entry(
-        _ step: Step, _ result: StepResult, app: String = "com.example.app", run: String = "run-1"
+        _ step: Step, _ result: StepResult, app: String = "com.example.app", run: String = "run-1",
+        logErrors: [LogLine] = []
     ) -> JournalEntry {
-        .step(step, result: result, run: run, bundleIdentifier: app, log: nil, logOffset: nil)
+        .step(step, result: result, run: run, bundleIdentifier: app, log: nil, logOffset: nil, logErrors: logErrors)
     }
 
     private func ok(
@@ -109,6 +110,19 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(export.skipped, ["missing: tap failed before it acted"])
     }
 
+    /// A plan file reports no changes by default, and a whenUnchanged retry
+    /// fails a plan that does not report them.
+    func testAnExportedStepWithAWhenUnchangedRetryReportsItsChanges() throws {
+        let retry = Retry(times: 2, whenUnchanged: true)
+        let result = StepResult(id: "tap", action: "tap", status: .ok, seconds: 1, output: nil)
+        let entries = [entry(Step(tap("about"), retry: retry), result), entry(Step(tap("save")), result)]
+
+        let commands = try XCTUnwrap(JournalExport.plan(entries).plan?.commands)
+
+        XCTAssertEqual(commands.map(\.reportsChanges), [true, nil])
+        XCTAssertEqual(commands.first?.retry, retry)
+    }
+
     /// Each call starts with an activate. Only one that brings the app back
     /// to the front, after the home button, replays.
     func testAnExportedPlanKeepsOnlyPrologueStepsThatChangeTheAppsStateAndNoReads() throws {
@@ -159,7 +173,8 @@ final class JournalTests: XCTestCase {
     /// A replay starts the app as the session did, instead of acting on
     /// whatever screen it is on.
     func testAnExportThatBeginsWithALaunchOrAnActivateStartsTheAppThatWay() throws {
-        let launch = Launch(bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "test"])
+        let launch = Launch(
+            bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "test"], console: true)
 
         let launched = try XCTUnwrap(JournalExport.plan([ok(.launch(launch)), ok(tap("one"))]).plan)
         let activated = try XCTUnwrap(
@@ -169,6 +184,7 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(launched.initialState, .launch)
         XCTAssertEqual(launched.launchArguments, ["-demo"])
         XCTAssertEqual(launched.launchEnvironment, ["MODE": "test"])
+        XCTAssertTrue(launched.launchConsole)
         XCTAssertEqual(launched.commands.map(\.command), [tap("one")])
         XCTAssertEqual(activated.initialState, .activate)
         XCTAssertEqual(activated.commands.map(\.command), [tap("one")])
@@ -256,16 +272,19 @@ final class JournalTests: XCTestCase {
             file: "/tmp/a.ips", process: "App", time: nil, exception: "EXC_BAD_ACCESS", signal: "SIGSEGV", reason: nil,
             frames: [])
         let error = LogLine(time: "t", level: "Error", subsystem: nil, category: nil, message: "token failed")
-        var logged = StepResult(id: "tree", action: "tree", status: .ok, seconds: 0, output: nil)
-        logged.logErrors = [error, error]
+        let logged = StepResult(id: "tree", action: "tree", status: .ok, seconds: 0, output: nil)
+        var older = logged
+        older.logErrors = [LogLine(time: "t", level: "Fault", subsystem: nil, category: nil, message: "map failed")]
 
         let summary = JournalExport.summary([
             entry(Step(.tap(ElementQuery(ElementSelector(identifier: "x")))), crashed),
-            entry(Step(.tree(maxDepth: nil)), logged),
+            entry(Step(.tree(maxDepth: nil)), logged, logErrors: [error, error]),
+            entry(Step(.tree(maxDepth: nil)), older),
         ])
 
-        XCTAssertTrue(summary.contains("2 steps, 1 failed"))
+        XCTAssertTrue(summary.contains("3 steps, 1 failed"))
         XCTAssertTrue(summary.contains("crash App EXC_BAD_ACCESS SIGSEGV /tmp/a.ips"))
         XCTAssertTrue(summary.contains("2× error token failed"))
+        XCTAssertTrue(summary.contains("1× fault map failed"), "an entry from before entries held logErrors")
     }
 }

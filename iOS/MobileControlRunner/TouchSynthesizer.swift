@@ -119,20 +119,33 @@ final class TouchSynthesizer {
             space == .normalized
             ? CGSize(width: 1, height: 1) : CGSize(width: 1 / appFrame.width, height: 1 / appFrame.height)
         let orientation = try MCEventSynthesis.interfaceOrientation(of: app).intValue
-        let (origin, right, down) = screenCorners(orientation, appFrame: appFrame)
+        let corners = screenCorners(orientation, appFrame: appFrame)
         let paths = touches.map { finger in
             Self.holdingStill(
                 finger.map { sample in
-                    let nx = sample.x * unit.width
-                    let ny = sample.y * unit.height
-                    return MCTouchSample(
-                        point: CGPoint(
-                            x: origin.x + (right.x - origin.x) * nx + (down.x - origin.x) * ny,
-                            y: origin.y + (right.y - origin.y) * nx + (down.y - origin.y) * ny),
+                    MCTouchSample(
+                        point: Self.screenPoint(
+                            CGPoint(x: sample.x * unit.width, y: sample.y * unit.height), corners: corners),
                         offset: sample.t)
                 })
         }
         try MCEventSynthesis.synthesizeTouchPaths(paths, name: name, interfaceOrientation: orientation)
+    }
+
+    /// point, a fraction of the app's width and height from its top-left, in
+    /// screen points as a tap there synthesizes it.
+    func screenPoint(_ point: CGPoint, in appFrame: CGRect) throws -> CGPoint {
+        let orientation = try MCEventSynthesis.interfaceOrientation(of: app).intValue
+        return Self.screenPoint(point, corners: screenCorners(orientation, appFrame: appFrame))
+    }
+
+    private static func screenPoint(_ point: CGPoint, corners: (origin: CGPoint, right: CGPoint, down: CGPoint))
+        -> CGPoint
+    {
+        let (origin, right, down) = corners
+        return CGPoint(
+            x: origin.x + (right.x - origin.x) * point.x + (down.x - origin.x) * point.y,
+            y: origin.y + (right.y - origin.y) * point.x + (down.y - origin.y) * point.y)
     }
 
     /// XCTest drops the time a finger rests without moving, so a finger that
@@ -164,7 +177,9 @@ final class TouchSynthesizer {
     /// query takes a snapshot of the app, about 0.1 s on a device, so the
     /// synthesizer asks again only when the interface orientation or the
     /// app's frame changes, as a launch on an iPad can change it.
-    private func screenCorners(_ orientation: Int, appFrame: CGRect) -> (CGPoint, CGPoint, CGPoint) {
+    private func screenCorners(_ orientation: Int, appFrame: CGRect) -> (
+        origin: CGPoint, right: CGPoint, down: CGPoint
+    ) {
         if let corners, corners.orientation == orientation, corners.appFrame == appFrame {
             return (corners.origin, corners.right, corners.down)
         }

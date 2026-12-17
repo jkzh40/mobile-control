@@ -151,6 +151,44 @@ writes each app's lines to `logs/<bundle-id>.ndjson` in the simulator's
 format, and their errors to the journal. Steps on a device report no
 `logErrors`.
 
+## App consoles
+
+Swift's `print` writes to the app's standard output, which neither log
+records. A launch with console captures it, and standard error, on a device
+and on a simulator:
+
+1. `--console` on a shortcut, `"launchConsole": true` with
+   `"initialState": "launch"` in a plan, `launchConsole` on `run_steps`,
+   which implies `initialState` `launch`, or `"console": true` on a
+   `launch` step.
+2. The runner ends the app's running process.
+3. The Mac launches the app with
+   `xcrun devicectl device process launch --console --terminate-existing`,
+   or `xcrun simctl launch --console-pty --terminate-running-process`. It
+   passes the launch arguments, and the environment as
+   `--environment-variables` or as `SIMCTL_CHILD_` variables.
+4. The Mac waits up to 30 s for the app's process: in devicectl's process
+   list, or in the simulator's launchd jobs.
+5. The runner activates the process, which attaches to it without a
+   restart.
+
+The output goes to `logs/<bundle-id>.console` in the session directory.
+Each line starts with the time the Mac received it, to the millisecond.
+Each later launch with console appends to the file. Steps report the lines
+written since the previous step as [`console`](reports.md#console). A line
+the app prints at the end of a step can come after the step's result, and
+the next step reports it.
+
+A `terminate`, a later launch of the app, and the session's end stop its
+console. The app goes on running after its console stops, as after a session
+without one.
+
+A run with a secret cannot launch with console. It also fails while a
+console of an earlier launch runs: the app writes the file as it prints, so
+no mask covers a value. A run whose first step launches that app without
+console ends the console before any step plays. Otherwise a `terminate` or
+a launch without console in an earlier run ends it.
+
 ## Screen capture
 
 The runner has one way to capture the screen, for screenshots, frames and

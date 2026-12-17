@@ -14,11 +14,18 @@ public struct Launch: Sendable, Equatable {
     public var bundleIdentifier: String
     public var arguments: [String]
     public var environment: [String: String]
+    /// The Mac launches the app with devicectl or simctl, which write its
+    /// standard output and standard error to the session's console file.
+    /// The runner then waits for the process and activates it.
+    public var console: Bool
 
-    public init(bundleIdentifier: String, arguments: [String] = [], environment: [String: String] = [:]) {
+    public init(
+        bundleIdentifier: String, arguments: [String] = [], environment: [String: String] = [:], console: Bool = false
+    ) {
         self.bundleIdentifier = bundleIdentifier
         self.arguments = arguments
         self.environment = environment
+        self.console = console
     }
 }
 
@@ -104,9 +111,16 @@ public enum Command: Sendable, Equatable {
     case doubleTap(ElementQuery)
     case press(ElementQuery, seconds: Double)
     /// Types into the element after tapping it, or into the focused element
-    /// when there is no query.
-    case type(ElementQuery?, text: String)
+    /// when there is no query. With clear, it first empties the field.
+    case type(ElementQuery?, text: String, clear: Bool = false)
     case key(KeyName)
+    /// Taps the software keyboard's hide key, and fails unless a snapshot
+    /// then shows no keyboard. Without a keyboard it does nothing.
+    case hideKeyboard
+    /// Performs the element's accessibility custom action of this name, such
+    /// as a row's Delete, and fails with the element's actions when it has
+    /// none of that name.
+    case accessibilityAction(ElementQuery, name: String)
     case swipe(SwipeDirection, on: ElementSelector?)
     /// Swipes the selector's within element, or the app, until the
     /// selector's element shows inside it, at most maxSwipes times.
@@ -163,7 +177,9 @@ public enum Command: Sendable, Equatable {
     case show(SystemSurface)
     case screenshot
     case describe
-    case tree(maxDepth: Int?)
+    /// With actions, each element also has the names of its accessibility
+    /// custom actions, read one element at a time.
+    case tree(maxDepth: Int?, actions: Bool = false)
     case audit
     /// Reads a screenshot with Apple Vision, on the Mac. overlay writes the
     /// screenshot with a box over each element.
@@ -195,6 +211,8 @@ public enum Command: Sendable, Equatable {
         case .press: "press"
         case .type: "type"
         case .key: "key"
+        case .hideKeyboard: "hideKeyboard"
+        case .accessibilityAction: "accessibilityAction"
         case .swipe: "swipe"
         case .scrollTo: "scrollTo"
         case .tapAt: "tapAt"
@@ -272,8 +290,9 @@ public enum Command: Sendable, Equatable {
     /// screen is worth reporting.
     public var changesScreen: Bool {
         switch self {
-        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .swipe, .scrollTo, .tapAt, .drag,
-            .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance, .show:
+        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction,
+            .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance,
+            .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
@@ -347,7 +366,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access, payload, clear, event
+        case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
@@ -356,7 +375,7 @@ extension Command: Codable {
     /// The keys each action reads besides `action`. A step's object holds
     /// these and no others.
     static let fields: [String: Set<Key>] = [
-        "launch": [.bundleIdentifier, .arguments, .environment], "activate": [.bundleIdentifier],
+        "launch": [.bundleIdentifier, .arguments, .environment, .console], "activate": [.bundleIdentifier],
         "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
         "waitGone": [.selector, .timeout], "exists": [.selector],
         "assert": [
@@ -365,7 +384,9 @@ extension Command: Codable {
         ],
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
-        "type": [.selector, .timeout, .text], "key": [.key], "swipe": [.direction, .selector],
+        "type": [.selector, .timeout, .text, .clear], "key": [.key], "hideKeyboard": [],
+        "accessibilityAction": [.selector, .timeout, .name],
+        "swipe": [.direction, .selector],
         "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
         "drag": [.x, .y, .endX, .endY, .space, .pressSeconds, .velocity, .holdSeconds],
@@ -378,7 +399,7 @@ extension Command: Codable {
         "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
         "clipboard": [.text], "biometric": [.event],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
-        "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
+        "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
             .text, .reference, .region, .space, .limit, .minimumScore, .minimumTemplateScore, .scaleMin, .scaleMax,
             .overlay,
@@ -443,7 +464,8 @@ extension Command: Codable {
                 Launch(
                     bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier),
                     arguments: try c.decodeIfPresent([String].self, forKey: .arguments) ?? [],
-                    environment: try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]))
+                    environment: try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:],
+                    console: try c.decodeIfPresent(Bool.self, forKey: .console) ?? false))
         case "activate": self = .activate(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "target": self = .target(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "terminate": self = .terminate
@@ -473,9 +495,17 @@ extension Command: Codable {
                 throw DecodingError.dataCorruptedError(
                     forKey: .timeout, in: c, debugDescription: "a type step without a selector has no timeout")
             }
+            let clear = try c.decodeIfPresent(Bool.self, forKey: .clear) ?? false
             self = .type(
-                c.contains(.selector) ? try query() : nil, text: try c.decode(String.self, forKey: .text))
+                c.contains(.selector) ? try query() : nil,
+                text: clear
+                    ? try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+                    : try c.decode(String.self, forKey: .text),
+                clear: clear)
         case "key": self = .key(try c.decode(KeyName.self, forKey: .key))
+        case "hideKeyboard": self = .hideKeyboard
+        case "accessibilityAction":
+            self = .accessibilityAction(try query(), name: try c.decode(String.self, forKey: .name))
         case "swipe":
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
@@ -592,7 +622,10 @@ extension Command: Codable {
         case "show": self = .show(try c.decode(SystemSurface.self, forKey: .surface))
         case "screenshot": self = .screenshot
         case "describe": self = .describe
-        case "tree": self = .tree(maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth))
+        case "tree":
+            self = .tree(
+                maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth),
+                actions: try c.decodeIfPresent(Bool.self, forKey: .actions) ?? false)
         case "audit": self = .audit
         case "see":
             self = .see(
@@ -655,6 +688,7 @@ extension Command: Codable {
             try c.encode(launch.bundleIdentifier, forKey: .bundleIdentifier)
             try c.encode(launch.arguments, forKey: .arguments)
             try c.encode(launch.environment, forKey: .environment)
+            if launch.console { try c.encode(true, forKey: .console) }
         case .activate(let bundleIdentifier), .target(let bundleIdentifier), .uninstall(let bundleIdentifier):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
         case .install(let path): try c.encode(path, forKey: .path)
@@ -678,10 +712,14 @@ extension Command: Codable {
         case .press(let q, let seconds):
             try query(q)
             try c.encode(seconds, forKey: .seconds)
-        case .type(let q, let text):
+        case .type(let q, let text, let clear):
             if let q { try query(q) }
             try c.encode(text, forKey: .text)
+            if clear { try c.encode(true, forKey: .clear) }
         case .key(let key): try c.encode(key, forKey: .key)
+        case .accessibilityAction(let q, let name):
+            try query(q)
+            try c.encode(name, forKey: .name)
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)
@@ -720,7 +758,9 @@ extension Command: Codable {
             case .interval(let seconds): try c.encode(seconds, forKey: .interval)
             case .distance(let meters): try c.encode(meters, forKey: .distance)
             }
-        case .tree(let maxDepth): try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
+        case .tree(let maxDepth, let actions):
+            try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
+            if actions { try c.encode(true, forKey: .actions) }
         case .button(let button): try c.encode(button, forKey: .button)
         case .alert(let button, let timeout):
             try c.encode(button, forKey: .button)
@@ -781,7 +821,7 @@ extension Command: Codable {
         case .runPlan(let call):
             try c.encode(call.path, forKey: .path)
             try c.encode(call.variables, forKey: .variables)
-        case .terminate, .screenshot, .describe, .audit, .clearLocation: break
+        case .terminate, .hideKeyboard, .screenshot, .describe, .audit, .clearLocation: break
         }
         func encode(_ reading: ScreenReading) throws { try reading.encode(to: encoder) }
     }
@@ -791,9 +831,9 @@ extension Command {
     public var selector: ElementSelector? {
         switch self {
         case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _),
-            .assert(let query, _):
+            .assert(let query, _), .accessibilityAction(let query, _):
             query.selector
-        case .type(let query, _): query?.selector
+        case .type(let query, _, _): query?.selector
         case .exists(let selector), .scrollTo(let selector, _, _): selector
         case .swipe(_, let selector): selector
         default: nil
@@ -808,9 +848,10 @@ extension Command {
         case .tap(let q): return .tap(query(q))
         case .doubleTap(let q): return .doubleTap(query(q))
         case .press(let q, let seconds): return .press(query(q), seconds: seconds)
-        case .type(let q?, let text): return .type(query(q), text: text)
+        case .type(let q?, let text, let clear): return .type(query(q), text: text, clear: clear)
         case .exists: return .exists(selector)
         case .assert(let q, let expectation): return .assert(query(q), expectation)
+        case .accessibilityAction(let q, let name): return .accessibilityAction(query(q), name: name)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)
         case .scrollTo(_, let direction, let maxSwipes):
             return .scrollTo(selector, direction: direction, maxSwipes: maxSwipes)

@@ -1,0 +1,41 @@
+{
+  "version": 15,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "launch",
+  "waitsForIdle": false,
+  "commands": [
+    {
+      "id": "rotate",
+      "action": "orientation",
+      "orientation": "landscapeLeft"
+    },
+    {
+      "id": "about",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general.about"
+      },
+      "reportsChanges": true,
+      "retry": {
+        "times": 2,
+        "whenUnchanged": true
+      }
+    },
+    {
+      "id": "on-about",
+      "action": "wait",
+      "selector": {
+        "type": "navigationBar",
+        "identifier": "About"
+      },
+      "timeout": 3
+    }
+  ],
+  "finally": [
+    {
+      "action": "orientation",
+      "orientation": "portrait"
+    }
+  ]
+}

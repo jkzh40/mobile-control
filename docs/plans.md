@@ -7,11 +7,12 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 10,
+  "version": 15,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
   "launchEnvironment": {},
+  "launchConsole": false,
   "waitsForIdle": true,
   "reportsChanges": false,
   "failureContext": "tree",
@@ -35,6 +36,10 @@ action's error names the actions.
 
 - `initialState`: `activate` keeps the running app. `launch` starts it fresh
   with the launch arguments and environment. `none` leaves it as it is.
+- `launchConsole: true` with `initialState: launch` writes the app's
+  standard output and standard error to the session's console file. See
+  [App consoles](sessions.md#app-consoles). A plan with it and another
+  `initialState` fails before it runs.
 - `waitsForIdle: false` stops XCTest waiting for the app to idle before and
   after each action, once the app has started. Use it while the app animates
   or renders, where each action would otherwise wait seconds. Each run sets
@@ -72,6 +77,17 @@ action's error names the actions.
   `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
   Others do not, since a partial `type`, `gesture` or `drag` changes the
   screen and a repeat would type or move twice.
+- `"retry": {"times": 2, "whenUnchanged": true}` on a `tap`, `doubleTap` or
+  `press` also plays the step again when its action ran and its
+  [`changes`](reports.md#changes) settled with nothing added, changed or
+  removed. The app ignored the tap, as Settings on an iPad does during a
+  rotation. The step needs its changes: a plan whose step does not report
+  them fails before it runs. `attempts` lists each play without changes,
+  and the last play's result stands, so a step that never changes the
+  screen still succeeds. A tap whose effect does not show in the tree
+  within the settle window, such as one that starts a network request,
+  taps twice. [Examples/tap-after-rotation.json](../Examples/tap-after-rotation.json)
+  taps during a rotation.
 - `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
   screenshot its coordinates came from. See
   [Coordinates from a screenshot](#coordinates-from-a-screenshot).
@@ -107,10 +123,12 @@ mobile-control run login.json checkout.json --junit report.xml
 | `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
 | `exists` | `selector` | Report the element now |
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
-| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, or text or an image on the screen |
+| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, is enabled and nothing covers its centre, or text or an image on the screen. See [How actions find elements](reports.md#how-actions-find-elements) |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
-| `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
+| `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
+| `hideKeyboard` | — | Tap the iPad keyboard's hide key. See [Hiding the keyboard](#hiding-the-keyboard) |
+| `accessibilityAction` | `selector`, `name`, `timeout` (5) | Perform one of the element's accessibility actions, such as a row's Delete. See [Accessibility actions](#accessibility-actions) |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
@@ -127,9 +145,9 @@ mobile-control run login.json checkout.json --junit report.xml
 | `uninstall` | `bundleIdentifier` | Remove an app and its data |
 | `resetApp` | `bundleIdentifier`, optional `path` | Uninstall the app and install it again |
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
-| `tree` | `maxDepth` | The accessibility tree |
+| `tree` | `maxDepth`, `actions` (false) | The accessibility tree. `actions: true` adds each element's accessibility actions |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
-| `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment` for launch) | Switch or restart the app later steps act on |
+| `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
 | `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
 | `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](system.md#system-navigation) |
@@ -190,6 +208,80 @@ then an identifier, then a label.
 - The shortcuts take `--id`, `--id-prefix`, `--label`, `--label-contains`,
   `--label-matches`, `--value`, `--value-contains` and `--value-matches`.
   `--within-type`, `--within-id` and `--within-label` build `within`.
+
+## Emptying a field
+
+`type` adds to what the field holds. With `clear: true` it empties the
+focused field before it types. Without `text`, it only empties the field.
+
+```json
+{"action": "type", "selector": {"identifier": "Name"}, "text": "New name", "clear": true}
+{"action": "type", "clear": true}
+```
+
+- The runner presses Command-A and delete. Deletes from the cursor would
+  leave the text after it: a tap puts the cursor where it lands, in UIKit
+  and SwiftUI fields alike.
+- The step fails when the field still holds text after the keys, and the
+  error shows the value. A secure field shows one dot per character. A
+  field that shows its placeholder counts as empty.
+- With a secret in `text`, the runner turns off XCTest's debug log before
+  it reads the field.
+
+## Hiding the keyboard
+
+The keyboard covers the lower part of the screen after a `type`.
+`hideKeyboard` hides it without acting in the app.
+
+```json
+{"action": "hideKeyboard"}
+```
+
+- It taps the key labelled `Hide keyboard`, which the iPad keyboard has at
+  its lower right. XCTest's private `dismissKeyboard` finds the key by the
+  same label. The field keeps its text. The label is matched in English,
+  so the step may fail on a device in another language.
+- It succeeds once a snapshot shows no keyboard, within 2 s of the tap.
+  Without a keyboard it succeeds at once and does nothing.
+- An iPhone keyboard has no hide key, so the step fails there. The error
+  lists the keyboard's keys named by a word, such as `return` or `Done`,
+  with their refs. Mark the step `optional` in a plan that also runs on an
+  iPhone.
+- The other ways act in the app. On iPadOS 27.2.1 in Settings, a tap beside
+  the search field opened the row under it and left the keyboard up.
+  `key return` pressed the keyboard's `search` key, which hid the keyboard
+  there and may submit a form in another app. A swipe
+  down on the search results hid the keyboard, because Settings hides it
+  on scroll, but a swipe also scrolls, and an app that does not hide the
+  keyboard on scroll keeps it.
+
+## Accessibility actions
+
+Some elements offer accessibility custom actions, which VoiceOver lists in
+its rotor: a Reminders or Mail row's Delete and Flag, which a swipe
+reveals. `accessibilityAction` performs one by name, without the gesture.
+
+```json
+{"action": "tree", "actions": true}
+{"action": "accessibilityAction", "selector": {"type": "cell", "labelContains": "Milk"}, "name": "Delete"}
+```
+
+- A tree with `actions: true` ends a line with the element's actions, as
+  `actions=Indent,Delete,Flag,"Show Details"`. A name with a space, a comma
+  or a quote keeps its quotes. A child that repeats its shown parent's
+  actions leaves them out: a row's children report the row's actions as
+  their own. The JSON tree has `actions` on every element that has any.
+- The tree reads the actions one element at a time, 2 to 3 ms an element
+  on an iPad Pro. A tree of 250 elements took 0.65 s instead of 0.17 s. A
+  snapshot that asks for the actions took more than 40 s for 401 elements,
+  so other trees and the snapshots behind `changes` leave them out.
+- The step waits up to `timeout` for a snapshot that shows the element. It
+  reads the element's actions and fails, without acting, when none has
+  `name`. The error lists the element's actions.
+- It needs no point on the screen, so an element under another element or
+  the keyboard still takes its action. It waits for the app to idle before
+  and after, as a tap does, and reports `changes` like any action. A
+  journal exports it with the selector it resolved.
 
 ## Scrolling to an element
 
@@ -289,8 +381,10 @@ scene of `waitScreen`.
 - Text no element holds, such as text drawn in a game, still shows.
 - `watch`, `record` and `frames` take no secrets.
 
-A run with a secret takes no `--video`. It fails before any step plays, with
-an error that names the secret. A recording keeps up to 60 frames a second,
+A run with a secret takes no `--video` and no launch with console. It fails
+before any step plays, with an error that names the secret. A console of an
+earlier launch that still runs fails it too, unless the run's first step
+launches that app without console. A recording keeps up to 60 frames a second,
 and a tree read per frame cannot keep up, so no mask covers each frame. This
 holds even when the value goes
 only into a secure field.
@@ -300,6 +394,12 @@ does not log. From that step to the end of the session, the runner turns off
 XCTest's debug log, which shows the value of each element XCTest reads. So
 the session's `xcodebuild.log` and `Session.xcresult` do not record the
 value. The step needs the keyboard focus within 2 s and fails without it.
+A `type` step with `clear: true` needs it too.
+
+A secret the app itself logs is not replaced in two places. The app's log,
+`logs/<bundle-id>.ndjson`, keeps the app's lines as written. The running
+session's state keeps the messages of the log errors results listed, until
+the session stops.
 
 ## Plans that run plans
 

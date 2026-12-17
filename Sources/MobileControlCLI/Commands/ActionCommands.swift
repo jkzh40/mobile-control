@@ -90,8 +90,9 @@ struct TreeCommand: ParsableCommand {
         commandName: "tree", abstract: "Print the app's accessibility tree.",
         discussion: """
             Prints one line per element worth reading: its ref, type, "label", #identifier, ="value", \
-            @x,y,widthxheight in points, and disabled or selected. Pass a ref to --ref on tap, type, press \
-            and the other element commands.
+            @x,y,widthxheight in points, and disabled or selected. With --actions, a line ends with \
+            actions= and the element's accessibility actions, which accessibility-action performs. Pass a ref \
+            to --ref on tap, type, press and the other element commands.
             """)
 
     @OptionGroup var target: TargetOptions
@@ -109,11 +110,14 @@ struct TreeCommand: ParsableCommand {
     @Option(help: "The most elements to print.")
     var maxElements: Int?
 
+    @Flag(help: "Read each element's accessibility actions, such as a row's Delete. Costs 2 to 3 ms an element.")
+    var actions = false
+
     @Flag(help: "Print the run's JSON report with the whole tree.")
     var json = false
 
     func run() throws {
-        let report = try execution.execute(target.steps(.tree(maxDepth: maxDepth)))
+        let report = try execution.execute(target.steps(.tree(maxDepth: maxDepth, actions: actions)))
         guard !json, report.succeeded, case .tree(let tree)? = report.results.last?.output else {
             try printJSON(report)
             if !report.succeeded { throw ExitCode.failure }
@@ -221,13 +225,23 @@ struct TypeCommand: ParsableCommand {
 
     @OptionGroup var target: TargetOptions
 
-    @Argument(help: "The text to type.")
-    var text: String
+    @Argument(help: "The text to type. With --clear, it may be left out to only empty the field.")
+    var text: String?
+
+    @Flag(help: "Delete what the field holds before typing.")
+    var clear = false
 
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(try screenChecked(.type(selection.optionalQuery, text: text)))) }
+    func validate() throws {
+        guard text != nil || clear else { throw ValidationError("give the text to type, or --clear") }
+    }
+
+    func run() throws {
+        let command = Command.type(selection.optionalQuery, text: text ?? "", clear: clear)
+        try execution.run(target.steps(try screenChecked(command)))
+    }
 }
 
 private func screenChecked(_ command: Command) throws -> Command {
@@ -378,7 +392,7 @@ struct ScreenshotCommand: ParsableCommand {
             let file = URL(fileURLWithPath: screenshot).deletingPathExtension()
             let written = file.deletingLastPathComponent().appending(
                 path: "\(file.lastPathComponent)-cropped.\(extensionName)")
-            try image.write(to: written)
+            try image.data.write(to: written)
             report.results[report.results.count - 1].output = .artifact(
                 Artifact(fileExtension: extensionName, path: written.path))
         }
@@ -417,6 +431,40 @@ struct KeyCommand: ParsableCommand {
     @OptionGroup var execution: ExecutionOptions
 
     func run() throws { try execution.run(target.steps(.key(key))) }
+}
+
+struct HideKeyboardCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "hide-keyboard", abstract: "Hide the software keyboard with its hide key.",
+        discussion: "An iPhone keyboard has no hide key, and the command fails there with the keyboard's keys.")
+
+    @OptionGroup var target: TargetOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run(target.steps(.hideKeyboard)) }
+}
+
+struct AccessibilityActionCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "accessibility-action",
+        abstract: "Perform an element's accessibility action, such as a row's Delete.",
+        discussion: """
+            The action is one of the element's accessibility custom actions, which tree --actions lists. \
+            VoiceOver offers the same actions in its rotor. An element without an action of that name fails the \
+            command, which lists the element's actions.
+            """)
+
+    @OptionGroup var target: TargetOptions
+
+    @Argument(help: "The action's name, as tree --actions shows it, such as Delete.")
+    var name: String
+
+    @OptionGroup var selection: SelectorOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws {
+        try execution.run(target.steps(try screenChecked(.accessibilityAction(try selection.query(), name: name))))
+    }
 }
 
 struct WaitCommand: ParsableCommand {

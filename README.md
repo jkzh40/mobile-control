@@ -20,7 +20,8 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
 - **Replayable plans.** The session journal exports a plan that `run` plays
   back, with variables, secrets and JUnit reports.
 - **Taps that check the screen.** A tap at coordinates from a stale
-  screenshot fails, and so does a tap on an element under the keyboard.
+  screenshot fails. So does a tap on an element that another element
+  covers, the keyboard included, or that is disabled.
 - **One Swift binary** with no Node, Appium, go-ios or telemetry.
 
 Median of 10 runs in Settings on an 11-inch iPad Pro (M2), iPadOS 27.2.1,
@@ -105,7 +106,7 @@ mobile-control reset-app <bundle-id> [--path build/Example.app]
 ### Read the app
 
 ```sh
-mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
+mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--actions] [--json]
 mobile-control element-at <bundle-id> 64 108 --space pixels  # what is at a point
 mobile-control exists <bundle-id> --type searchField
 mobile-control describe <bundle-id>
@@ -122,13 +123,21 @@ mobile-control tap <bundle-id> --text General                                   
 mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--from-screenshot shot.png]  # fails if the screen moved there
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
 mobile-control type <bundle-id> "more text"                                                # into the focused element
+mobile-control type <bundle-id> "new text" --clear --id login.email                        # empties the field first
 mobile-control key <bundle-id> return                                                      # return, delete, tab or space
+mobile-control hide-keyboard <bundle-id>                                                   # iPad only: see below
+mobile-control accessibility-action <bundle-id> Delete --ref e12                           # an action tree --actions lists
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element
 mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]
 mobile-control drag <bundle-id> 600 2100 600 600 --space pixels --velocity 1500
 mobile-control orientation <bundle-id> landscapeLeft
 ```
+
+`hide-keyboard` taps the iPad keyboard's hide key. An iPhone keyboard has
+none, so the step fails there and lists the keyboard's keys. A tap elsewhere
+or `key return` can act in the app. See
+[Hiding the keyboard](docs/plans.md#hiding-the-keyboard).
 
 ### Wait
 
@@ -203,7 +212,9 @@ shortcuts:
 
 - Before its action, a shortcut brings the app forward and launches it when
   it is not running. `--fresh-launch` terminates and relaunches it.
-  `--current-state` leaves it as it is.
+  `--current-state` leaves it as it is. `--console` relaunches it with its
+  standard output and standard error going to `logs/<bundle-id>.console` in
+  the session directory. See [App consoles](docs/sessions.md#app-consoles).
 - `--no-changes` turns off the report of what the action changed in the tree.
 - `--screenshot` adds a screenshot after the last step. `--video` records the
   run from frames of `--video-quality`. See

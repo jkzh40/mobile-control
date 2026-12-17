@@ -11,8 +11,10 @@ e1 application "FliteDeckPro" @0,0,1032x1376
 ```
 
 A line holds the ref, the type, the label, `#` and the identifier, `=` and
-the value, the frame in points, and `disabled` or `selected`. A JSON object
-value shows with sorted keys. `--json` prints the whole tree with every
+the value, the frame in points, `disabled` or `selected`, and with
+`--actions`, `actions=` and the element's [accessibility
+actions](plans.md#accessibility-actions). A JSON object value shows with
+sorted keys. `--json` prints the whole tree with every
 attribute.
 
 An element shows when its frame is not empty and it has an identifier, a
@@ -20,6 +22,7 @@ label, a value or a placeholder, or takes input. These are left out or
 folded:
 
 - text or an image without an identifier that repeats its parent's label
+- actions that repeat the shown parent's, as a row's children report them
 - a keyboard, which shows as one line
 
 ## Refs
@@ -44,12 +47,29 @@ reports that selector as `resolvedSelector`.
 
 ## How actions find elements
 
-`tap`, `doubleTap`, `press` and `type` take a snapshot, find the element in it
-by ref or selector, and act at the centre of its frame. A snapshot takes about
-0.05 s on a simulator and 0.1 to 0.2 s on a device. This skips XCUITest's
-element query, which takes about a second and, on iOS 27, misses some SwiftUI
-buttons that the snapshot types as buttons.
+`tap`, `doubleTap`, `press` and `type` find the element by ref or selector in
+the last full snapshot, and act at the centre of its frame. This skips
+XCUITest's element query, which takes about a second and, on iOS 27, misses
+some SwiftUI buttons that the snapshot types as buttons.
 
+- The last full snapshot comes from the last `tree`, `assert`, changes or
+  other step that read the whole app, and the screen may have changed since.
+  So the step reads the element alone again, with its frame, and acts at its
+  new centre when the hit test there finds it. On an iPad Pro this took
+  about 10 ms, and the hit test about 9 ms. A full snapshot takes about
+  0.05 s on a simulator and 0.15 to 0.2 s on a device.
+- The step takes a new full snapshot instead, and the checks below apply to
+  it, when:
+  1. no full snapshot holds the element, or the selector has an `index`,
+     which counts matches on the screen now
+  2. the app relaunched or rotated since the last full snapshot
+  3. the element is gone, now has another type, identifier or label, or no
+     longer is the selector's first match
+  4. the hit test at its new centre finds another element, or one the last
+     full snapshot does not hold, such as a keyboard that came up since
+- A selector without an `index` resolves against the last full snapshot.
+  A match that appeared above it since, such as an inserted row, is not
+  seen. Give `"index": 0` to take the first match on the screen now.
 - When the snapshot does not show the element inside the app, they fall back
   to the query, which waits for it. A ref is queried by type and identifier,
   or else by type and label.
@@ -60,31 +80,62 @@ buttons that the snapshot types as buttons.
   skips XCTest's interruption check and app lookups, about 0.5 s per tap on
   a device. A system alert in front takes such a tap: answer it with
   [`alert`](system.md#alerts-and-permissions).
-- A tap at a frame's centre does not check that the element takes hits. An
-  overlay above it takes the tap.
-- The keyboard is the exception. A step whose element's centre lies under the
-  keyboard, and is not a keyboard key, fails without tapping. Such a tap
-  would press a key, or on iPadOS 27.2.1 land between keys and succeed
-  without effect.
+- Before a tap at a frame's centre, the step checks that a tap there
+  reaches the element. The element must be enabled. The accessibility hit
+  test at the centre must find the element, one of its descendants, or one
+  of its ancestors below the window. A container such as a search field
+  answers the hit test for its children, such as its magnifier image.
+  Otherwise the step takes a new snapshot every 0.1 s until its `timeout`,
+  then fails without tapping. The error names the element at the centre as
+  its tree line, or the element is disabled. An element of another app's
+  process shows as `another app's` and its line. The hit
+  test took 3 to 4 ms on an iPad Pro.
+- An element that XCUITest's query found, when the snapshot did not show it,
+  goes through XCUITest's own tap without this check. When a retry's
+  snapshot no longer shows the element, the query waits only for the rest
+  of the step's `timeout`.
+- A step whose element's centre lies under the keyboard, and is not a
+  keyboard key, fails at once without tapping. Such a tap would press a
+  key, or on iPadOS 27.2.1 land between keys and succeed without effect.
+  Hide the keyboard first with
+  [`hideKeyboard`](plans.md#hiding-the-keyboard).
+- To check that a disabled element is disabled, use `assert` with
+  `enabled: false`. A tap on it fails.
 - A step that reads the app's elements or frame fails at once when the app is
-  not in front, and says to `activate` it. This covers every element action,
-  `tree`, `describe` and `audit`. On iPadOS 27.2.1, XCTest did not answer such
-  a step within 60 s. `screenshot`, `pause`, `button`, `alert` and the other
-  system steps still run.
+  not in front. This covers every element action, `tree`, `describe` and
+  `audit`. On iPadOS 27.2.1, XCTest did not answer such a step within 60 s.
+  `screenshot`, `pause`, `button`, `alert` and the other system steps still
+  run. The error names what is in front:
+  1. SpringBoard's alert, such as a permission prompt, with its buttons:
+     answer it with [`alert`](system.md#alerts-and-permissions).
+  2. Otherwise the apps the system reports in front: `activate` the app.
+- `launch` and `activate` wait until the system reports the app in front, up
+  to 5 s. XCTest returns before then, and a step that read the app right
+  after it failed. The wait ends early when SpringBoard shows an alert, at
+  its first look after 1 s, and it never fails the step. The system reports
+  the app in front before it shows on screen: a `screenshot` right after
+  `activate` can still show the screen before it. Wait for the screen with
+  `waitStable` or `waitScreen` first.
 
 ## Step results
 
 Each step's result has its `status` (`ok`, `failed`, or `skipped` for an
 optional step that failed), `seconds`, `error` when it failed, its `output`,
-and the app's `appState` after it. The fields below appear when they apply.
+and the app's `appState` after it. `runningForeground` means the system
+reports the app in front. An app XCTest reports in front behind another app
+or an alert is `runningBackground`. The fields below appear when they apply.
 
 ### `changes`
 
-What a step that acts on the app changed in the tree, keyed by ref. An action
-on a ref counts from the snapshot it acted on. Any other step counts from the
-last full snapshot. The runner waits up to 2 s: first until no activity
+What a step that acts on the app changed in the tree, keyed by ref, since the
+last full snapshot before the step. So they include what changed between
+calls, and after a step that did not report changes, what that step
+changed. The runner waits up to 2 s: first until no activity
 indicator shows, then until the tree holds still for 0.2 s. `settled` says
-whether it did.
+whether it did. When XCTest does not find the app's accessibility server
+(`kAXErrorServerNotFound`), the runner waits 1 s and settles once more,
+again for up to 2 s, before the step fails. A step can then take up to 5 s
+to settle.
 
 - `added`: the tree line of each new element.
 - `changed`: each changed element with its changes, such as
@@ -109,7 +160,7 @@ leave `timing` out, and the journal keeps it.
 
 | Stage | Measured by | Covers |
 | --- | --- | --- |
-| `lookup` | runner | The check that the app is in front, the snapshot, and XCUITest's query |
+| `lookup` | runner | The check that the app is in front, the read of the element and the hit test, the snapshot, and XCUITest's query |
 | `action` | runner | The action itself |
 | `settle` | runner | The wait for the tree to hold still, and the changes |
 | `transport` | Mac | The round trip outside the runner: connection, coding, and waits behind other requests |
@@ -119,7 +170,9 @@ leave `timing` out, and the journal keeps it.
 
 ### `attempts`
 
-The errors of earlier attempts, for a step that retried. See
+The errors of earlier attempts, for a step that retried, and "the tap ran
+and changed nothing" for each play a `whenUnchanged` retry repeated. The
+step's `seconds` and `timing` cover only its last play. See
 [Plans](plans.md#step-options).
 
 ### `performed`
@@ -174,6 +227,24 @@ into the run's directory.
 
 ### `logErrors`
 
-On a simulator, the app's errors and faults logged since the previous step.
-Repeats fold into one line with a `count`. At most 20 are listed and the rest
-are counted in `logErrorsOmitted`. See [App logs](sessions.md#app-logs).
+On a simulator, the app's errors and faults logged since the previous step
+that no earlier result in the session listed. Repeats fold into one line with
+a `count`. At most 20 are listed and the rest are counted in
+`logErrorsOmitted`. `logErrorsRepeated` counts the lines that repeat errors an
+earlier result listed, such as the errors each launch logs again.
+The session holds the listed errors across runs, so a second run in the
+session lists only the errors the first run did not list. Its report and its
+JUnit `system-out` do not show the others again.
+
+A path into the app's container starts at the container:
+`<bundle>/App.app/Font.ttf`, `<data>/Documents` or `<shared>/Library`.
+The journal keeps each step's errors, all of them. See
+[App logs](sessions.md#app-logs).
+
+### `console`
+
+After a launch with console, the lines the app wrote to its standard output
+and standard error since the previous step, each after its time. At most 50
+are listed, the latest. The earlier ones are counted in `consoleOmitted`.
+`logs/<bundle-id>.console` holds all. See
+[App consoles](sessions.md#app-consoles).

@@ -1,6 +1,6 @@
 # Private XCTest APIs
 
-The runner uses undocumented parts of XCTest's frameworks in ten places. It
+The runner uses undocumented parts of XCTest's frameworks in fourteen places. It
 finds them by name at run time in `EventSynthesis.m`. An Xcode that changes
 one fails the step with an error naming what is missing.
 
@@ -12,7 +12,11 @@ one fails the step with an error naming what is missing.
 | `type` with a secret turns off XCTest's debug log, which the result bundle keeps, for the rest of the session | `XCSetDebugLogger` and `XCTASSetDebugLogger` |
 | The gesture's event and the touch mapping | `XCUIApplication`'s `interfaceOrientation` |
 | Telling that the app exited | `XCUIApplication`'s `processID` |
-| Telling that the app is in front before a step reads its elements | `XCUIDevice`'s `accessibilityInterface` and its `activeApplications` |
+| Telling that the app is in front before a step reads its elements, and after `launch` and `activate` | `XCUIDevice`'s `accessibilityInterface` and its `activeApplications` |
+| Naming the apps in front when a step cannot read its app | The accessibility interface's `attributesForElement:attributes:error:` for the label attribute that `XCElementSnapshot`'s `axAttributesForElementSnapshotKeyPaths:isMacOS:` gives |
+| The check that a tap at an element's centre reaches it | The accessibility interface's `hitTestElement:withPoint:error:`, which ignores its element and asks the test daemon. `accessibilityElementForElementAtPoint:error:` asserts that it runs only on macOS. `XCElementSnapshot`'s `accessibilityElement` places the hit in the snapshot. An element the snapshot lacks is placed through its `parent` attribute, as XCTest's own hit test does |
+| An element's accessibility custom actions, for `tree` with `actions` and `accessibilityAction` | The accessibility interface's `attributesForElement:attributes:error:` for `XC_kAXXCAttributeCustomActions`, which XCTAutomationSupport exports. Each action is a dictionary with `CustomActionName` and `CustomActionIdentifier` |
+| `accessibilityAction` performs the action | The accessibility interface's `performAction:onElement:value:error:` with an `XCUIAccessibilityAction` from `initWithAXAction:` 2021 and the action's identifier as the value. UIAccessibility's `_iosAccessibilityPerformAction:withValue:fencePort:` sends AX action 2021 to `_accessibilityPerformCustomActionWithIdentifier:` |
 | Screen capture | `XCTRunnerDaemonSession`'s `requestScreenshotWithRequest:withReply:` with an `XCTScreenshotRequest` and an `XCTImageEncoding`, its `getInterfaceOrientationWithReply:`, and `XCUIScreen`'s `displayID` |
 
 ## Snapshots
@@ -27,6 +31,10 @@ The frames go into the app's interface orientation through
 `userOrientationTransformedEventSynthesisRect:error:`. These are probed once
 per `windowContextID` and `displayID`, with the app's `currentProcess` as the
 `dataSource` and the app as the `application`.
+
+An action's target is read again alone through the same request, for its
+snapshot's `accessibilityElement`, with `maxDepth` 0 in the interface's
+`defaultParameters`. Its frame goes through the same transform.
 
 An Xcode without these APIs takes XCTest's own snapshot instead. It is 30 to
 80% slower, and SpringBoard's frames stay in the portrait layout in

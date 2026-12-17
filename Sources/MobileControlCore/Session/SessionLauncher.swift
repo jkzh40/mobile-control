@@ -124,14 +124,14 @@ public struct SessionLauncher: Sendable {
         return record
     }
 
-    /// Ends the session and its log streams, and writes the device log of
+    /// Ends the session, its log streams and consoles, and writes the device log of
     /// each app the session acted on. Returns what the session left. A
     /// runner that does not answer stop, or an xcodebuild that does not end
     /// after it, is ended with signals.
     @discardableResult
     public func stop(_ record: SessionRecord) throws -> StoppedSession {
         defer { store.remove(record.device.identifier) }
-        AppLog.stopStreams(of: record)
+        SessionStore.stopProcesses(of: record)
         var logs: [URL] = []
         if let recorder = record.deviceLogRecorder {
             do {
@@ -157,10 +157,7 @@ public struct SessionLauncher: Sendable {
                 throw MobileControlError.message("xcodebuild \(record.pid) did not end after SIGKILL")
             }
         }
-        let logErrors = LogLine.folded(
-            try logs.flatMap { AppLog.parse(try Data(contentsOf: $0)) }.filter {
-                $0.level == "Error" || $0.level == "Fault"
-            })
+        let logErrors = LogLine.folded(try logs.flatMap { AppLog.errors(try Data(contentsOf: $0)) })
         try record.journal.append(.sessionStopped(logs: logs.map(\.path), logErrors: logErrors))
         return StoppedSession(directory: record.directory.path, logs: logs.map(\.path))
     }
