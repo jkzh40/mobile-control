@@ -614,7 +614,8 @@ final class CommandExecutor {
         let found: XCUIElement
         do {
             defer { lookupSeconds += Date().timeIntervalSince(querying) }
-            let remaining = ElementQuery(query.selector, timeout: max(0, deadline.timeIntervalSince(querying)))
+            let tenths = (max(0, deadline.timeIntervalSince(querying)) * 10).rounded() / 10
+            let remaining = ElementQuery(query.selector, timeout: tenths)
             found = try ElementFinder(app: current()).existing(located(remaining))
         }
         try element(found)
