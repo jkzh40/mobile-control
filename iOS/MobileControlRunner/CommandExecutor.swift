@@ -601,7 +601,7 @@ final class CommandExecutor {
                 let after = query.timeout > 0 ? " after \(query.timeout) s" : ""
                 switch obstacle {
                 case .disabled:
-                    throw RunnerError("\(name) is disabled\(after), so a tap would do nothing")
+                    throw RunnerError("\(name) is disabled\(after)")
                 case .covered(let line):
                     throw RunnerError("the centre of \(name) is under \(line)\(after), which would take the tap")
                 }
@@ -614,7 +614,8 @@ final class CommandExecutor {
         let found: XCUIElement
         do {
             defer { lookupSeconds += Date().timeIntervalSince(querying) }
-            found = try ElementFinder(app: current()).existing(located(query))
+            let remaining = ElementQuery(query.selector, timeout: max(0, deadline.timeIntervalSince(querying)))
+            found = try ElementFinder(app: current()).existing(located(remaining))
         }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
@@ -627,10 +628,8 @@ final class CommandExecutor {
     }
 
     /// What keeps a tap at centre, a fraction of the app's frame, from
-    /// reaching node. Nil when node is enabled and the accessibility hit test
-    /// at centre finds node or one of its descendants.
+    /// reaching node, by the accessibility hit test at centre.
     private func obstacle(to node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Obstacle? {
-        guard node.enabled else { return .disabled }
         let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
         let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements)
         let outside = hit.element.map { CompactTree.line(ElementFinder.node(of: $0, depth: 0, maxDepth: 0)) }
@@ -638,11 +637,15 @@ final class CommandExecutor {
             let line = outside ?? "an element"
             return .covered(hit.inAnotherApp ? "another app's \(line)" : "\(line) outside the app's tree")
         }
-        guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)), let nearest = chain.last else {
+        guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
             throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
         }
-        if chain.contains(node) { return nil }
-        return .covered(outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest))
+        switch node.tapObstacle(hit: chain) {
+        case nil: return nil
+        case .disabled: return .disabled
+        case .covered(let nearest):
+            return .covered(outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest))
+        }
     }
 }
 

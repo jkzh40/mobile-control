@@ -61,15 +61,19 @@ buttons that the snapshot types as buttons.
   a device. A system alert in front takes such a tap: answer it with
   [`alert`](system.md#alerts-and-permissions).
 - Before a tap at a frame's centre, the step checks that a tap there
-  reaches the element. The accessibility hit test at the centre must find
-  the element or one of its descendants, and the element must be enabled.
+  reaches the element. The element must be enabled. The accessibility hit
+  test at the centre must find the element, one of its descendants, or one
+  of its ancestors below the window. A container such as a search field
+  answers the hit test for its children, such as its magnifier image.
   Otherwise the step takes a new snapshot every 0.1 s until its `timeout`,
   then fails without tapping. The error names the element at the centre as
   its tree line, or the element is disabled. An element of another app's
   process shows as `another app's` and its line. The hit
   test took 3 to 4 ms on an iPad Pro.
 - An element that XCUITest's query found, when the snapshot did not show it,
-  goes through XCUITest's own tap without this check.
+  goes through XCUITest's own tap without this check. When a retry's
+  snapshot no longer shows the element, the query waits only for the rest
+  of the step's `timeout`.
 - A step whose element's centre lies under the keyboard, and is not a
   keyboard key, fails at once without tapping. Such a tap would press a
   key, or on iPadOS 27.2.1 land between keys and succeed without effect.

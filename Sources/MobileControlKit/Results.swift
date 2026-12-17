@@ -120,6 +120,26 @@ extension ElementNode {
     private func holds(_ node: ElementNode) -> Bool {
         self == node || (children ?? []).contains { $0.holds(node) }
     }
+
+    /// What keeps a tap at this element's centre from reaching it. hit holds
+    /// the nodes from the tree's root down to the nearest one the hit test
+    /// found at the centre. A container below the window, such as a search
+    /// field over its magnifier, answers the hit test for its children, so a
+    /// hit on such an ancestor reaches the element.
+    public func tapObstacle(hit: [ElementNode]) -> TapObstacle? {
+        guard enabled else { return .disabled }
+        guard let nearest = hit.last else { return nil }
+        if hit.contains(self) { return nil }
+        let answersForChildren =
+            hit.count > 1 && nearest.type != ElementTypeName.window.rawValue && nearest.holds(self)
+        return answersForChildren ? nil : .covered(nearest)
+    }
+}
+
+public enum TapObstacle: Equatable, Sendable {
+    case disabled
+    /// The element nearest the hit that the tree holds.
+    case covered(ElementNode)
 }
 
 extension Frame {
