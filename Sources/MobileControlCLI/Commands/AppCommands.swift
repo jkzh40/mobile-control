@@ -163,3 +163,55 @@ struct BiometricCommand: ParsableCommand {
 
     func run() throws { try execution.run([Step(id: "biometric", .biometric(event))]) }
 }
+
+struct KeychainCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "keychain", abstract: "Reset a simulator's keychain.", subcommands: [Reset.self])
+
+    struct Reset: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Remove every item from a simulator's keychain.")
+
+        @OptionGroup var execution: ExecutionOptions
+
+        func run() throws { try execution.run([Step(id: "keychain", .resetKeychain)]) }
+    }
+}
+
+struct AddMediaCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "add-media", abstract: "Add photos, videos and contacts to a simulator's library.")
+
+    @Argument(help: "Image, video and vCard files.")
+    var paths: [String]
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run([Step(id: "add-media", .addMedia(paths: paths.map { absolute($0).path }))]) }
+}
+
+extension ContentSize: ExpressibleByArgument {}
+
+struct ContentSizeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "content-size", abstract: "Set a simulator's preferred content size, which it keeps.",
+        discussion: "large is iOS's default.")
+
+    @Argument(help: "\(ContentSize.allCases.map(\.rawValue).joined(separator: ", ")).")
+    var size: ContentSize
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run([Step(id: "content-size", .contentSize(size))]) }
+}
+
+struct IncreaseContrastCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "increase-contrast", abstract: "Turn a simulator's Increase Contrast on or off, which it keeps.")
+
+    @Argument(help: "true or false.")
+    var enabled: Bool
+
+    @OptionGroup var execution: ExecutionOptions
+
+    func run() throws { try execution.run([Step(id: "increase-contrast", .increaseContrast(enabled: enabled))]) }
+}

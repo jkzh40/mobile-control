@@ -506,7 +506,8 @@ final class CommandExecutor {
             XCUIDevice.shared.orientation = orientation.device
             return nil
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .see, .find, .compare, .assertScreen, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
+            .find, .compare, .assertScreen, .waitScreen, .runPlan:
             throw RunnerError("\(command.action) runs on the Mac, not in the runner")
         case .button(let button):
             try system.press(button)
@@ -1036,7 +1037,7 @@ extension Command {
             true
         case .launch, .activate, .target, .terminate, .idleWaits, .pause, .orientation, .location, .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,
-            .see, .find,
+            .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see, .find,
             .compare, .assertScreen, .waitScreen, .runPlan, .button, .alert, .openURL, .siri, .appearance, .show,
             .screenshot:
             false

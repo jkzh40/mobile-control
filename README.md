@@ -183,6 +183,10 @@ mobile-control push <bundle-id> --payload '{"aps": {"alert": "Hi"}}'  # or --fil
 mobile-control status-bar --time 9:41 --battery-level 100 | --clear
 mobile-control clipboard "text" | clipboard                           # set or read
 mobile-control biometric match                                        # enroll, unenroll, match or fail
+mobile-control keychain reset
+mobile-control add-media beach.jpg ada.vcf                            # photos, videos and contacts
+mobile-control content-size accessibility-large                       # large is the default
+mobile-control increase-contrast true                                 # or false
 ```
 
 ### Recordings and the journal

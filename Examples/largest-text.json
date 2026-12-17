@@ -1,0 +1,40 @@
+{
+  "version": 19,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "none",
+  "commands": [
+    {
+      "id": "largest-text",
+      "action": "contentSize",
+      "size": "accessibility-extra-extra-extra-large"
+    },
+    {
+      "id": "open-settings",
+      "action": "launch",
+      "bundleIdentifier": "com.apple.Preferences"
+    },
+    {
+      "id": "title",
+      "action": "wait",
+      "selector": {
+        "type": "staticText",
+        "label": "Settings"
+      }
+    },
+    {
+      "id": "tree",
+      "action": "tree"
+    },
+    {
+      "id": "shot",
+      "action": "screenshot"
+    }
+  ],
+  "finally": [
+    {
+      "id": "default-text",
+      "action": "contentSize",
+      "size": "large"
+    }
+  ]
+}

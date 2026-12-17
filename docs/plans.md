@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 18,
+  "version": 19,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -58,6 +58,23 @@ action's error names the actions.
   fails. They also play when a step cannot run at all, such as when the
   connection to the runner breaks. The report lists them
   in `finally`, and the run succeeds only when they do.
+
+### Language and region
+
+`launchArguments` set the app's language and region for one launch, on a
+device or a simulator, without changing the system's:
+
+```json
+{
+  "version": 19,
+  "bundleIdentifier": "com.example.app",
+  "initialState": "launch",
+  "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
+  "commands": [
+    {"action": "wait", "selector": {"label": "Paramètres"}}
+  ]
+}
+```
 
 ## Step options
 
@@ -165,6 +182,10 @@ mobile-control run login.json checkout.json --junit report.xml
 | `statusBar` | `time`, `batteryLevel`, `batteryState`, `wifiBars`, `cellularBars`, `operatorName`, or `clear` | Override a simulator's status bar, or clear the overrides |
 | `clipboard` | optional `text` | Set a simulator's clipboard, or without `text` read it |
 | `biometric` | `event` | Enroll a simulator in Face ID or Touch ID, or answer its prompt |
+| `keychain` | `reset: true` | Remove every item from a simulator's keychain |
+| `addMedia` | `paths` | Add photos, videos and contacts to a simulator's library |
+| `contentSize` | `size` | Set a simulator's preferred content size. Undo it in `finally` |
+| `increaseContrast` | `enabled` | Turn a simulator's Increase Contrast on or off. Undo it in `finally` |
 | `see` | `overlay`, and the reading fields | Read the screen with Apple Vision. See [Vision](vision.md) |
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |

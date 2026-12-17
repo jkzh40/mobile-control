@@ -554,6 +554,21 @@ public enum BiometricEvent: String, Codable, Sendable, CaseIterable {
     case enroll, unenroll, match, fail
 }
 
+/// A preferred content size category, by simctl's name for it. large is
+/// iOS's default.
+public enum ContentSize: String, Codable, Sendable, CaseIterable {
+    case extraSmall = "extra-small"
+    case small, medium, large
+    case extraLarge = "extra-large"
+    case extraExtraLarge = "extra-extra-large"
+    case extraExtraExtraLarge = "extra-extra-extra-large"
+    case accessibilityMedium = "accessibility-medium"
+    case accessibilityLarge = "accessibility-large"
+    case accessibilityExtraLarge = "accessibility-extra-large"
+    case accessibilityExtraExtraLarge = "accessibility-extra-extra-large"
+    case accessibilityExtraExtraExtraLarge = "accessibility-extra-extra-extra-large"
+}
+
 /// What a simulator's status bar shows instead of its state. A nil field
 /// keeps its own.
 public struct StatusBarOverride: Sendable, Equatable {

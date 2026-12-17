@@ -1,0 +1,89 @@
+{
+  "version": 19,
+  "bundleIdentifier": "com.apple.MobileAddressBook",
+  "initialState": "launch",
+  "commands": [
+    {
+      "id": "open-contact",
+      "action": "tap",
+      "selector": {
+        "type": "cell",
+        "label": "John Appleseed"
+      }
+    },
+    {
+      "id": "edit",
+      "action": "tap",
+      "selector": {
+        "label": "Edit"
+      }
+    },
+    {
+      "id": "add-photo",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "label": "Add Photo"
+      }
+    },
+    {
+      "id": "open-picker",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "label": "New Photo"
+      }
+    },
+    {
+      "id": "picker-loaded",
+      "action": "wait",
+      "selector": {
+        "type": "image",
+        "labelContains": "Photo, "
+      },
+      "timeout": 30
+    },
+    {
+      "id": "picker-without-photo",
+      "action": "assert",
+      "selector": {
+        "type": "image",
+        "labelContains": "November 05, 2019"
+      },
+      "timeout": 2,
+      "exists": false
+    },
+    {
+      "id": "before",
+      "action": "screenshot"
+    },
+    {
+      "id": "add-media",
+      "action": "addMedia",
+      "paths": [
+        "media/coastline.jpg"
+      ]
+    },
+    {
+      "id": "picker-with-photo",
+      "action": "wait",
+      "selector": {
+        "type": "image",
+        "labelContains": "November 05, 2019"
+      },
+      "timeout": 10
+    },
+    {
+      "id": "pick-photo",
+      "action": "tap",
+      "selector": {
+        "type": "image",
+        "labelContains": "November 05, 2019"
+      }
+    },
+    {
+      "id": "after",
+      "action": "screenshot"
+    }
+  ]
+}
