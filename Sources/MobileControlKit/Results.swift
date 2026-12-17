@@ -426,7 +426,8 @@ public struct LogLine: Codable, Sendable, Equatable {
 ///
 /// The runner reports the app's state after the step, and appExited when the
 /// app stopped without a terminate step since the previous step ended. The
-/// Mac adds the crash report and the log's new errors and faults.
+/// Mac adds the crash report, the log's new errors and faults, and the
+/// console's new lines.
 public struct StepResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable {
         case ok, failed
@@ -455,6 +456,11 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var logErrors: [LogLine]?
     /// Distinct log errors left out over the limit.
     public var logErrorsOmitted: Int?
+    /// The lines the app wrote to its console file since the previous
+    /// step, each after its time, when a launch with console started it.
+    public var console: [String]?
+    /// Earlier lines left out over the limit.
+    public var consoleOmitted: Int?
     /// What the screen showed after a failed step, as its failureContext says.
     public var context: FailureDetails?
     /// True on a step of the prologue that sets up the app for a run.

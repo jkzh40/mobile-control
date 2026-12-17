@@ -70,6 +70,7 @@ struct RunStepsArguments: ToolArguments {
     var initialState: InitialState?
     var launchArguments: [String]?
     var launchEnvironment: [String: String]?
+    var launchConsole: Bool?
     var waitsForIdle: Bool?
     var reportsChanges: Bool?
     var failureContext: FailureContext?
@@ -85,6 +86,7 @@ struct RunStepsArguments: ToolArguments {
         if let initialState { plan.initialState = initialState }
         if let launchArguments { plan.launchArguments = launchArguments }
         if let launchEnvironment { plan.launchEnvironment = launchEnvironment }
+        if let launchConsole { plan.launchConsole = launchConsole }
         if let waitsForIdle { plan.waitsForIdle = waitsForIdle }
         if let reportsChanges { plan.reportsChanges = reportsChanges }
         if let failureContext { plan.failureContext = failureContext }
@@ -92,7 +94,7 @@ struct RunStepsArguments: ToolArguments {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, bundleIdentifier, initialState, launchArguments, launchEnvironment, waitsForIdle
+        case device, bundleIdentifier, initialState, launchArguments, launchEnvironment, launchConsole, waitsForIdle
         case reportsChanges, failureContext, treeFormat, variables, secrets, steps
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))

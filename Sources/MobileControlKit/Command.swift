@@ -14,11 +14,18 @@ public struct Launch: Sendable, Equatable {
     public var bundleIdentifier: String
     public var arguments: [String]
     public var environment: [String: String]
+    /// The Mac launches the app with devicectl or simctl, which write its
+    /// standard output and standard error to the session's console file.
+    /// The runner then waits for the process and activates it.
+    public var console: Bool
 
-    public init(bundleIdentifier: String, arguments: [String] = [], environment: [String: String] = [:]) {
+    public init(
+        bundleIdentifier: String, arguments: [String] = [], environment: [String: String] = [:], console: Bool = false
+    ) {
         self.bundleIdentifier = bundleIdentifier
         self.arguments = arguments
         self.environment = environment
+        self.console = console
     }
 }
 
@@ -351,7 +358,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access, payload, clear, event
+        case path, variables, maxSwipes, service, access, payload, clear, event, console
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
@@ -360,7 +367,7 @@ extension Command: Codable {
     /// The keys each action reads besides `action`. A step's object holds
     /// these and no others.
     static let fields: [String: Set<Key>] = [
-        "launch": [.bundleIdentifier, .arguments, .environment], "activate": [.bundleIdentifier],
+        "launch": [.bundleIdentifier, .arguments, .environment, .console], "activate": [.bundleIdentifier],
         "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
         "waitGone": [.selector, .timeout], "exists": [.selector],
         "assert": [
@@ -448,7 +455,8 @@ extension Command: Codable {
                 Launch(
                     bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier),
                     arguments: try c.decodeIfPresent([String].self, forKey: .arguments) ?? [],
-                    environment: try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]))
+                    environment: try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:],
+                    console: try c.decodeIfPresent(Bool.self, forKey: .console) ?? false))
         case "activate": self = .activate(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "target": self = .target(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "terminate": self = .terminate
@@ -666,6 +674,7 @@ extension Command: Codable {
             try c.encode(launch.bundleIdentifier, forKey: .bundleIdentifier)
             try c.encode(launch.arguments, forKey: .arguments)
             try c.encode(launch.environment, forKey: .environment)
+            if launch.console { try c.encode(true, forKey: .console) }
         case .activate(let bundleIdentifier), .target(let bundleIdentifier), .uninstall(let bundleIdentifier):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
         case .install(let path): try c.encode(path, forKey: .path)

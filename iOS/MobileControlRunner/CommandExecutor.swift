@@ -305,6 +305,12 @@ final class CommandExecutor {
     /// elementTree is the snapshot an action on an element finds it in.
     private func perform(_ command: Command, elementTree: Snapshot?, redactsText: Bool) throws -> Output? {
         switch command {
+        case .launch(let launch) where launch.console:
+            // The Mac launched the process attached to its console, and
+            // activate attaches to it without a restart.
+            use(launch.bundleIdentifier).activate()
+            try awaitFront()
+            return nil
         case .launch(let launch):
             let app = use(launch.bundleIdentifier)
             app.launchArguments = launch.arguments

@@ -45,15 +45,9 @@ enum AppLog {
     /// The errors and faults written since the last read, and where the read
     /// stopped: after the last whole line.
     static func newErrors(_ bundleIdentifier: String, session: inout SessionRecord) throws -> [LogLine] {
-        let log = file(bundleIdentifier, session: session)
-        guard let handle = try? FileHandle(forReadingFrom: log) else { return [] }
-        defer { try? handle.close() }
-        let offset = session.logOffsets[bundleIdentifier] ?? 0
-        try handle.seek(toOffset: offset)
-        let data = try handle.readToEnd() ?? Data()
-        guard let lastNewline = data.lastIndex(of: 0x0A) else { return [] }
-        session.logOffsets[bundleIdentifier] = offset + UInt64(lastNewline - data.startIndex + 1)
-        return parse(data[data.startIndex...lastNewline]).filter { $0.level == "Error" || $0.level == "Fault" }
+        let data = try WholeLines.read(
+            file(bundleIdentifier, session: session), after: &session.logOffsets[bundleIdentifier])
+        return parse(data).filter { $0.level == "Error" || $0.level == "Fault" }
     }
 
     private struct Event: Decodable {

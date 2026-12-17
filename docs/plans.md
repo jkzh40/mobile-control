@@ -7,11 +7,12 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 13,
+  "version": 14,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
   "launchEnvironment": {},
+  "launchConsole": false,
   "waitsForIdle": true,
   "reportsChanges": false,
   "failureContext": "tree",
@@ -35,6 +36,10 @@ action's error names the actions.
 
 - `initialState`: `activate` keeps the running app. `launch` starts it fresh
   with the launch arguments and environment. `none` leaves it as it is.
+- `launchConsole: true` with `initialState: launch` writes the app's
+  standard output and standard error to the session's console file. See
+  [App consoles](sessions.md#app-consoles). A plan with it and another
+  `initialState` fails before it runs.
 - `waitsForIdle: false` stops XCTest waiting for the app to idle before and
   after each action, once the app has started. Use it while the app animates
   or renders, where each action would otherwise wait seconds. Each run sets
@@ -141,7 +146,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
 | `tree` | `maxDepth` | The accessibility tree |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
-| `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment` for launch) | Switch or restart the app later steps act on |
+| `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
 | `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
 | `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](system.md#system-navigation) |
@@ -347,8 +352,9 @@ scene of `waitScreen`.
 - Text no element holds, such as text drawn in a game, still shows.
 - `watch`, `record` and `frames` take no secrets.
 
-A run with a secret takes no `--video`. It fails before any step plays, with
-an error that names the secret. A recording keeps up to 60 frames a second,
+A run with a secret takes no `--video` and no launch with console. It fails
+before any step plays, with an error that names the secret. A console of an
+earlier launch that still runs fails it too. A recording keeps up to 60 frames a second,
 and a tree read per frame cannot keep up, so no mask covers each frame. This
 holds even when the value goes
 only into a secure field.
