@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import MobileControlKit
 import MobileVision
 import UniformTypeIdentifiers
@@ -8,19 +9,22 @@ extension ScreenSteps {
     /// Takes screenshots until one matches the baseline outside the masks,
     /// or the timeout passes. A missing baseline fails at once, and the
     /// screen becomes the baseline. A failure writes the screen as the
-    /// step's actual image, and the diff image when the sizes agree. When
+    /// step's actual image, and the diff image when the sizes agree. The
+    /// baseline records the masks it was written with, and the comparison
+    /// leaves out those and the current ones, so a mask that moved since
+    /// does not fail the step. When
     /// the run updates baselines, a failure rewrites the baseline instead,
     /// and the step passes.
     func assertScreen(_ assertion: ScreenAssertion) throws -> (output: Output, failure: String?) {
         let baselineFile = URL(fileURLWithPath: assertion.path)
         let baseline =
-            FileManager.default.fileExists(atPath: assertion.path) ? try ScreenImage.upright(at: baselineFile) : nil
+            FileManager.default.fileExists(atPath: assertion.path) ? try BaselineFile.read(baselineFile) : nil
         let deadline = Date().addingTimeInterval(assertion.timeout)
         var attempt: ScreenAttempt
         repeat {
             attempt = try screenAttempt(assertion, against: baseline)
         } while baseline != nil && attempt.failure != nil && Date() < deadline
-        var output = BaselineComparison(baseline: assertion.path, masked: attempt.masked)
+        var output = BaselineComparison(baseline: assertion.path, masked: attempt.masks.count)
         if let difference = attempt.difference {
             output.difference = difference.share
             output.differingPixels = difference.differingPixels
@@ -30,7 +34,7 @@ extension ScreenSteps {
         if baseline == nil || updatesBaselines {
             try FileManager.default.createDirectory(
                 at: baselineFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try ScreenImage.encoded(attempt.screen, as: .png).write(to: baselineFile)
+            try BaselineFile.encoded(attempt.screen, masks: attempt.masks).write(to: baselineFile)
             output.wroteBaseline = true
             if baseline != nil { return (.screenCompared(output), nil) }
             return (
@@ -53,7 +57,7 @@ extension ScreenSteps {
 
     /// One screenshot with the masks filled, and how it compares with the
     /// baseline.
-    private func screenAttempt(_ assertion: ScreenAssertion, against baseline: CGImage?) throws -> ScreenAttempt {
+    private func screenAttempt(_ assertion: ScreenAssertion, against baseline: BaselineFile?) throws -> ScreenAttempt {
         let result = try runner(Step(.screenshot))
         guard result.status == .ok, case .artifact(let artifact)? = result.output, let data = artifact.data else {
             throw MobileControlError.message("the screenshot failed: \(result.error ?? "no image")")
@@ -64,19 +68,19 @@ extension ScreenSteps {
         let screen = try ScreenImage.covering(image, masks)
         guard let baseline else {
             return ScreenAttempt(
-                screen: screen, masked: masks.count, difference: nil, failure: "no baseline at \(assertion.path)")
+                screen: screen, masks: masks, difference: nil, failure: "no baseline at \(assertion.path)")
         }
-        if let failure = Self.sizeMismatch(baseline: baseline, screen: screen) {
-            return ScreenAttempt(screen: screen, masked: masks.count, difference: nil, failure: failure)
+        if let failure = Self.sizeMismatch(baseline: baseline.image, screen: screen) {
+            return ScreenAttempt(screen: screen, masks: masks, difference: nil, failure: failure)
         }
-        let difference = try ScreenDifference.between(baseline, screen, masks: masks)
+        let difference = try ScreenDifference.between(baseline.image, screen, masks: masks + baseline.masks)
         let failure =
             difference.share > assertion.maximumDifference
             ? String(
                 format: "the screen differs from the baseline in %.2f%% of its pixels (%d of %d), above %.2f%%",
                 difference.share * 100, difference.differingPixels, difference.comparedPixels,
                 assertion.maximumDifference * 100) : nil
-        return ScreenAttempt(screen: screen, masked: masks.count, difference: difference, failure: failure)
+        return ScreenAttempt(screen: screen, masks: masks, difference: difference, failure: failure)
     }
 
     /// The masks' frames in the screenshot's pixels. The selectors' elements
@@ -118,7 +122,50 @@ extension ScreenSteps {
 private struct ScreenAttempt {
     /// The screenshot, upright, with the masks filled.
     let screen: CGImage
-    let masked: Int
+    /// The current masks' frames in the screenshot's pixels.
+    let masks: [Frame]
     let difference: ScreenDifference?
     let failure: String?
+}
+
+/// A baseline PNG and the masks filled in it, in its pixels. The PNG's
+/// description holds the masks.
+private struct BaselineFile {
+    private struct Masks: Codable {
+        let mobileControlMasks: [Frame]
+    }
+
+    let image: CGImage
+    let masks: [Frame]
+
+    static func read(_ url: URL) throws -> BaselineFile {
+        let image = try ScreenImage.upright(at: url)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let png = properties[kCGImagePropertyPNGDictionary] as? [CFString: Any],
+            let description = png[kCGImagePropertyPNGDescription] as? String
+        else { return BaselineFile(image: image, masks: []) }
+        do {
+            return BaselineFile(
+                image: image,
+                masks: try JSONDecoder().decode(Masks.self, from: Data(description.utf8)).mobileControlMasks)
+        } catch is DecodingError {
+            // A PNG that mobile-control did not write can carry its own description.
+            return BaselineFile(image: image, masks: [])
+        }
+    }
+
+    static func encoded(_ image: CGImage, masks: [Frame]) throws -> Data {
+        let description = String(decoding: try JSONEncoder().encode(Masks(mobileControlMasks: masks)), as: UTF8.self)
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil)
+        else { throw MobileControlError.message("cannot encode the baseline as PNG") }
+        CGImageDestinationAddImage(
+            destination, image,
+            [kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGDescription: description]] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            throw MobileControlError.message("cannot encode the baseline as PNG")
+        }
+        return output as Data
+    }
 }

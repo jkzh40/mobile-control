@@ -557,8 +557,10 @@ upright screenshot with a baseline PNG, pixel by pixel.
   the tree, or the one its `index` or `ref` names. `{"region": ...}` covers a
   region in `space`: points (the default), normalized or pixels. The status
   bar is not in the app's tree, so a region covers its clock. The step fills
-  the masks black, as it covers secrets, in the screen and the baseline, and
-  leaves their pixels out of the comparison.
+  the masks black in the screen, as it covers secrets, and leaves their
+  pixels out of the comparison. A baseline it writes records its masks in
+  the PNG's description. The comparison also leaves out those pixels, so a
+  masked element that moved or resized since does not fail the step.
 - A pixel differs when its red, green or blue differs by more than 10% of
   the range. The step fails when the share of pixels that differ, outside
   the masks, is above `maximumDifference` (0.1%). A text caret or a
@@ -578,8 +580,9 @@ upright screenshot with a baseline PNG, pixel by pixel.
   as the baseline. Check it, and run the plan again.
 - A baseline of another size or orientation fails the step with both sizes:
   `the baseline is 1668x2388 pixels (portrait), the screen 2388x1668 pixels (landscape)`.
-- `run --update-baselines` rewrites a baseline when its step would fail, and
-  the step passes with `wroteBaseline: true`.
+- `run --update-baselines` (`updateBaselines` in MCP `run_plan`) rewrites a
+  baseline when its step would fail, and the step passes with
+  `wroteBaseline: true`.
 - On a simulator, set the status bar with a `statusBar` step before the
   first `assertScreen`, and clear it in `finally`. On a device, mask the
   status bar.

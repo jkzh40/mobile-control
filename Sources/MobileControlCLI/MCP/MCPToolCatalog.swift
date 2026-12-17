@@ -171,6 +171,8 @@ enum MCPToolCatalog {
                 "variables": variablesProperty,
                 "secrets": secretsProperty,
                 "verbose": boolean("Return every step's result, as run_steps does."),
+                "updateBaselines": boolean(
+                    "Rewrite each assertScreen baseline that differs, as run --update-baselines does."),
             ], required: ["path"]),
         tool(
             "screenshot",

@@ -34,9 +34,10 @@ extension MCPTools {
 
     func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
         let plan = absolute(request.path)
-        let planned = try Plan.read(plan).run(
+        var planned = try Plan.read(plan).run(
             variables: try Self.values(request.variables, secrets: request.secrets),
             secrets: Set(request.secrets ?? []), file: plan)
+        planned.updatesBaselines = request.updateBaselines == true
         let report = try reportOf(planned, request.device)
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(

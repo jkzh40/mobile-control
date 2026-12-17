@@ -360,24 +360,27 @@ extension SessionTests {
 
     /// The baseline's lifecycle: a missing one is written and fails, the same
     /// screen passes, a change under an element's mask passes, a change
-    /// elsewhere fails with the actual and diff images, and an update
-    /// rewrites the baseline and passes.
+    /// elsewhere fails with the actual and diff images, an update rewrites
+    /// the baseline and passes, and a mask that moved since passes.
     func testAnAssertScreenWritesItsBaselineThenComparesOutsideTheMasks() throws {
         // At 2 pixels a point, the clock covers pixels 200 to 248, and the glyph in it.
         let screen = Locked(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 200, y: 200)))
-        let tree = ElementNode(
-            type: "application", identifier: "", label: "", title: "", value: nil, placeholder: nil, enabled: true,
-            selected: false, frame: Frame(x: 0, y: 0, width: 150, height: 150),
-            children: [
-                ElementNode(
-                    type: "other", identifier: "clock", label: "", title: "", value: nil, placeholder: nil,
-                    enabled: true, selected: false, frame: Frame(x: 100, y: 100, width: 24, height: 24), children: nil)
-            ])
+        func tree(clock: Frame) -> ElementNode {
+            ElementNode(
+                type: "application", identifier: "", label: "", title: "", value: nil, placeholder: nil, enabled: true,
+                selected: false, frame: Frame(x: 0, y: 0, width: 150, height: 150),
+                children: [
+                    ElementNode(
+                        type: "other", identifier: "clock", label: "", title: "", value: nil, placeholder: nil,
+                        enabled: true, selected: false, frame: clock, children: nil)
+                ])
+        }
+        let currentTree = Locked(tree(clock: Frame(x: 100, y: 100, width: 24, height: 24)))
         let runner = try FakeRunner { step in
             let output: Output? =
                 switch step.command {
                 case .screenshot: .artifact(Artifact(fileExtension: "png", data: screen.get(), scale: 2))
-                case .tree: .tree(tree)
+                case .tree: .tree(currentTree.get())
                 default: nil
                 }
             return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: output)
@@ -426,6 +429,9 @@ extension SessionTests {
         XCTAssertEqual(updated.status, .ok)
         XCTAssertEqual(try comparison(updated).wroteBaseline, true)
         XCTAssertEqual(try run().status, .ok)
+
+        currentTree.set(tree(clock: Frame(x: 0, y: 100, width: 30, height: 24)))
+        XCTAssertEqual(try run().status, .ok, "the clock's old frame, filled in the baseline, is left out")
     }
 
     private struct NoComparison: Error {}
