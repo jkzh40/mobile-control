@@ -53,7 +53,7 @@ public struct TreeTemplate: Sendable, Equatable {
         self.text = text
         var lines: [Line] = []
         var indents: [Int] = []
-        for (offset, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        for (offset, raw) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
             let number = offset + 1
             let indent = raw.prefix { $0 == " " }.count
             let content = raw.dropFirst(indent).trimmingCharacters(in: .whitespaces)
@@ -286,8 +286,8 @@ public struct TreeTemplate: Sendable, Equatable {
 /// Where an assertTree step's template comes from.
 public enum TreeTemplateSource: Sendable, Equatable {
     case template(TreeTemplate)
-    /// A file that the Mac reads just before the step plays, so that the
-    /// journal keeps the step as written.
+    /// A file that the Mac reads when the run starts, so that the journal
+    /// keeps the step as written.
     case path(String)
 }
 

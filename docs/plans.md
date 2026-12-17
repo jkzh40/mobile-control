@@ -509,7 +509,7 @@ the tree: what the screen must show, not a copy of it.
 
 - `template` holds the template's text. `path` names a file that holds it,
   which resolves against the plan file's directory. The Mac reads the file
-  as the step plays, and the journal keeps the step with its path. `${NAME}`
+  when the run starts, and the journal keeps the step with its path. `${NAME}`
   fills in `template` and `path`, but not in the file.
 - [Template lines](reports.md#tree-templates) are compact tree lines without
   refs and frames. Start from `tree --template`, or MCP `tree` with

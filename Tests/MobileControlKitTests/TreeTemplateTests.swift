@@ -58,6 +58,13 @@ final class TreeTemplateTests: XCTestCase {
         XCTAssertEqual(try unmatched("button #done\n cell"), 2)
     }
 
+    /// Swift reads "\r\n" as one character, so a file written on Windows
+    /// must split on it too.
+    func testCRLFLineEndingsSplitLines() throws {
+        XCTAssertNil(try unmatched("table #list\r\n cell \"Wi-Fi\"\r\n  switch\r\n"))
+        XCTAssertEqual(try unmatched("table #list\r\n cell \"Bluetooth\"\r\n  switch"), 3)
+    }
+
     /// Siblings match in tree order, and a later sibling lies outside the
     /// earlier one's element.
     func testSiblingsMatchInTreeOrder() throws {

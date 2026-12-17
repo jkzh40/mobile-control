@@ -17,7 +17,7 @@ enum MCPToolCatalog {
         or gesture whose coordinates came from a screenshot takes its path as "screenshot", so that it does not \
         act where the screen has moved since.
         6. Wait with waitStable or wait, not pause.
-        7. On a screen the tree does not describe, such as a game or a map, read it with see, and act and wait \
+        7. Where the tree misses a screen, such as a game or a map, read it with see, and act and wait \
         with a selector of text or an image: {"text": "Play"}, which finds it on a screenshot.
         8. Call journal for a summary of the session, with since set to the last call's next for what is new.
         9. To replay a flow, call journal with mark {"start": name} before it and {"stop": name} after it, then \
@@ -51,8 +51,8 @@ enum MCPToolCatalog {
         tool(
             "run_steps",
             """
-            Run steps on an app in order until one fails. A step is {"action": ..., fields}. An unknown \
-            field fails the call with the action's fields.
+            Run steps on an app until one fails. A step is {"action": ..., fields}. An unknown \
+            field fails, listing the action's fields.
             Each result has status, appState and output. An action also has changes: added, changed, moved and \
             removed elements. appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and elements near its selector.
@@ -61,31 +61,31 @@ enum MCPToolCatalog {
             press. "whenUnchanged": true also replays a tap, doubleTap or press that ran and changed nothing.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
-            whole-text regex), and within (an ancestor's selector). On a screen the tree does not describe, tap, \
+            whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, matched on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
             accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
             slider position 0 to 1). type (text, and selector with timeout 5 or none \
-            for the focused element; clear: true empties the field first). assert \
+            for the focused element; clear: true empties the field first, and text may be left out). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
-            or count) fails with the actual values. assertTree (template or path, timeout 0) fails \
-            unless the tree matches the template, as tree with template prints it, and names the first unmatched line.
+            or count) fails with the actual values. assertTree (template or path, timeout 0; lines \
+            as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
             or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
-            or the app until the element shows. tapAt (x, y). drag (x, y, endX, endY, \
+            or the app until the element shows and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
-            (touches: a list of {x, y, t} per finger). On these three, "screenshot" names the coordinates' screenshot: \
+            (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot: \
             the step fails if the screen changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
-            Wait: waitStable (quiet 0.3, timeout 5) until the tree holds still. pause (seconds).
+            Wait: waitStable (quiet 0.3, timeout 5) until the tree is still. pause (seconds).
             Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
             faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
             interval in s or distance in m). clearLocation.
             System, over the app in front: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
             notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps that label on the front alert, SpringBoard's or \
+            initialState none. alert (button, timeout 5) taps it on the front alert, SpringBoard's or \
             the app's.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
@@ -93,10 +93,10 @@ enum MCPToolCatalog {
             enroll, unenroll, match or fail): match and fail answer the prompt in front.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
             terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
-            and path on a device) reinstalls the app.
-            Read: screenshot returns an image. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
+            and path on a device) reinstalls the app to clear its data.
+            Read: screenshot (an image). tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields.
-            Plan: runPlan (path, variables) plays another plan's steps in place. ${NAME} in a \
+            Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
             step's strings comes from variables or the server's environment.
             """,
             [
