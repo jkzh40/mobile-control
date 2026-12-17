@@ -3,7 +3,8 @@ import MobileControlKit
 
 public struct JournalEntry: Codable, Sendable, Equatable {
     public enum Event: String, Codable, Sendable {
-        case sessionStarted, step, recordingStarted, recordingStopped, markStarted, markStopped, note, sessionStopped
+        case sessionStarted, step, recordingStarted, recordingStopped, markStarted, markStopped, note, inserted,
+            sessionStopped
     }
 
     /// Where an entry came from, when a person rather than mobile-control
@@ -45,6 +46,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// A note's text.
     public var note: String?
     public var source: Source?
+    /// The sequence numbers of the entries an insertion put among the
+    /// earlier ones.
+    public var inserted: [Int]?
 
     public init(time: Date = Date(), event: Event) {
         self.time = time
@@ -97,6 +101,12 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         return entry
     }
 
+    static func inserted(_ seqs: [Int]) -> JournalEntry {
+        var entry = JournalEntry(event: .inserted)
+        entry.inserted = seqs
+        return entry
+    }
+
     static func sessionStopped(logs: [String], logErrors: [LogLine]) -> JournalEntry {
         var entry = JournalEntry(event: .sessionStopped)
         entry.logs = logs.isEmpty ? nil : logs
@@ -107,22 +117,36 @@ public struct JournalEntry: Codable, Sendable, Equatable {
 
 extension JournalEntry {
     /// entries with inserted in time order: each after the last entry of
-    /// its time or earlier, and after the session's start. An inserted mark
-    /// that the entries before it do not allow, as JournalMark.check says,
-    /// becomes a note of its words, so that the marks stay ranges.
-    static func inserting(_ inserted: [JournalEntry], into entries: [JournalEntry]) -> [JournalEntry] {
+    /// its time or earlier, and after the session's start, and the indices
+    /// the inserted ones took. An inserted mark that leaves the marks before
+    /// or after it not nesting, as JournalMark.check says, becomes a note of
+    /// its words, so that the marks stay ranges.
+    static func inserting(_ inserted: [JournalEntry], into entries: [JournalEntry]) -> (
+        entries: [JournalEntry], indices: [Int]
+    ) {
         var merged = entries
-        for var entry in inserted.sorted(by: { $0.time < $1.time }) {
+        var indices: [Int] = []
+        for entry in inserted.sorted(by: { $0.time < $1.time }) {
             let start = merged.first?.event == .sessionStarted ? 1 : 0
             let position = max(merged.lastIndex { $0.time <= entry.time }.map { $0 + 1 } ?? 0, start)
-            if let name = entry.mark, let edge = JournalMark.Edge(entry.event),
-                JournalMark.problem(edge, name, in: Array(merged[..<position])) != nil
-            {
-                entry = .note("mark \(edge.rawValue) \(name)", time: entry.time, source: entry.source)
-            }
             merged.insert(entry, at: position)
+            if let name = entry.mark, let edge = JournalMark.Edge(entry.event), !JournalMark.nest(merged) {
+                merged[position] = .note("mark \(edge.rawValue) \(name)", time: entry.time, source: entry.source)
+            }
+            indices = indices.map { $0 >= position ? $0 + 1 : $0 } + [position]
         }
-        return merged
+        return (merged, indices.sorted())
+    }
+
+    /// The indices of entries that known does not have: entries is known
+    /// with entries inserted among it or appended to it.
+    public static func unseen(in entries: [JournalEntry], known: [JournalEntry]) -> [Int] {
+        var next = known.startIndex
+        return entries.indices.filter { index in
+            guard next < known.endIndex, entries[index] == known[next] else { return true }
+            next += 1
+            return false
+        }
     }
 }
 
@@ -192,7 +216,22 @@ public struct JournalMark: Equatable, Sendable {
     /// open, a stop of one that is not, or a stop of one that has a mark
     /// open inside it. Nil when they do.
     static func problem(_ edge: Edge, _ name: String, in entries: [JournalEntry]) -> String? {
-        let open = marks(entries).filter { $0.stop == nil }.map(\.name)
+        problem(edge, name, open: marks(entries).filter { $0.stop == nil }.map(\.name))
+    }
+
+    /// Whether every mark edge of entries is allowed by the ones before it.
+    static func nest(_ entries: [JournalEntry]) -> Bool {
+        var open: [String] = []
+        for entry in entries {
+            guard let name = entry.mark, let edge = Edge(entry.event) else { continue }
+            if problem(edge, name, open: open) != nil { return false }
+            if edge == .start { open.append(name) } else { open.removeLast() }
+        }
+        return true
+    }
+
+    /// Why edge cannot follow the marks open, innermost last.
+    private static func problem(_ edge: Edge, _ name: String, open: [String]) -> String? {
         switch edge {
         case .start:
             if open.contains(name) { return "the mark \(name) is open" }
@@ -268,13 +307,16 @@ public struct SessionJournal: Sendable {
     }
 
     /// Puts entries that happened earlier into the journal at their times,
-    /// as JournalEntry.inserting says. The entries after the first one
-    /// inserted move down, so their sequence numbers grow.
+    /// as JournalEntry.inserting says, and appends an inserted entry with
+    /// their sequence numbers, so that a reader past them learns of them.
+    /// The entries after the first one inserted move down, so their
+    /// sequence numbers grow.
     func insert(_ inserted: [JournalEntry]) throws {
         guard !inserted.isEmpty else { return }
         let locked = try LockedFile(file)
         let entries = try entries()
-        let merged = JournalEntry.inserting(inserted, into: entries)
+        let insertion = JournalEntry.inserting(inserted, into: entries)
+        let merged = insertion.entries + [.inserted(insertion.indices.map { $0 + 1 })]
         let first = entries.indices.first { entries[$0] != merged[$0] } ?? entries.count
         let lines = data(of: entries.count)
         let kept = lines.prefix(first).reduce(0) { $0 + $1.count + 1 }

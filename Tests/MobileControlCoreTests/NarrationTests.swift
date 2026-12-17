@@ -57,7 +57,8 @@ final class NarrationTests: XCTestCase {
                 .recording(.recordingStarted, file: URL(fileURLWithPath: "/tmp/run/recording.mp4"), time: start + 1),
                 JournalEntry(time: start + 5, event: .step),
                 .recording(.recordingStopped, file: URL(fileURLWithPath: "/tmp/run/recording.mp4"), time: start + 9),
-            ])
+            ]
+        ).entries
 
         XCTAssertEqual(entries.map(\.event), [.sessionStarted, .recordingStarted, .note, .step, .recordingStopped])
         XCTAssertEqual(entries[2].time, start + 3.2)
@@ -88,12 +89,60 @@ final class NarrationTests: XCTestCase {
 
         let entries = try journal.entries()
         XCTAssertEqual(
-            described(entries),
+            described(entries.dropLast()),
             [
                 "sessionStarted  @0.00", "step  @2.00", "markStarted login @3.00", "step  @4.00",
                 "markStopped login @5.00", "step  @6.00", "note mark stop checkout @7.00",
             ])
+        XCTAssertEqual(entries.last?.event, .inserted)
+        XCTAssertEqual(entries.last?.inserted, [3, 5, 7])
         XCTAssertEqual(try Data(contentsOf: file).split(separator: 0x0A).prefix(2), before)
         XCTAssertEqual(JournalMark.marks(entries), [JournalMark(name: "login", start: 3, stop: 5)])
+    }
+
+    /// A spoken mark must nest with the typed marks after it too, not only
+    /// with the ones before it.
+    func testASpokenMarkThatWouldOverlapALaterTypedMarkStaysANote() {
+        func typed(_ edge: JournalMark.Edge, _ name: String, _ second: Double) -> JournalEntry {
+            .mark(edge, name, time: start + second)
+        }
+        let session = JournalEntry(time: start, event: .sessionStarted)
+        let cases: [(typed: [JournalEntry], spoken: String)] = [
+            ([typed(.start, "a", 1), typed(.stop, "a", 10)], "b"),
+            ([typed(.start, "login", 8), typed(.stop, "login", 9)], "login"),
+        ]
+        for (marks, name) in cases {
+            let merged = JournalEntry.inserting(
+                [
+                    .mark(.start, name, time: start + 5, source: .voice),
+                    .mark(.stop, name, time: start + 12, source: .voice),
+                ],
+                into: [session] + marks
+            ).entries
+            XCTAssertTrue(JournalMark.nest(merged), "\(described(merged))")
+            XCTAssertEqual(merged.filter { $0.source == .voice }.map(\.event), [.note, .note], "\(described(merged))")
+        }
+    }
+
+    /// A follower that has read the journal sees the voice entries inserted
+    /// before the end, and does not see the entries it read again.
+    func testAFollowerSeesInsertedEntriesOnce() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let journal = SessionJournal(file: file)
+        var started = JournalEntry(time: start, event: .sessionStarted)
+        started.schema = JournalEntry.schema
+        try journal.append(started)
+        for second in [2.0, 4, 6] { try journal.append(JournalEntry(time: start + second, event: .step)) }
+        let known = try journal.entries()
+
+        try journal.insert([.note("The list jumped.", time: start + 3, source: .voice)])
+        try journal.append(JournalEntry(time: start + 8, event: .recordingStopped))
+
+        let entries = try journal.entries()
+        XCTAssertEqual(
+            JournalEntry.unseen(in: entries, known: known).map { "#\($0 + 1) \(entries[$0].event.rawValue)" },
+            ["#3 note", "#6 inserted", "#7 recordingStopped"])
+        XCTAssertTrue(JournalExport.summary(entries, since: 4).contains("inserted #3"))
     }
 }

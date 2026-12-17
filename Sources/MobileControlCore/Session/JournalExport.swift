@@ -259,6 +259,9 @@ public enum JournalExport {
                     line += " [recording #\(moment.seq) at " + String(format: "%.1f s]", moment.seconds)
                 }
                 notable.append(line)
+            case .inserted:
+                let seqs = (entry.inserted ?? []).map { "#\($0)" }.joined(separator: ", ")
+                notable.append("\(at(item)) inserted \(seqs)")
             case .sessionStarted, .sessionStopped:
                 break
             }

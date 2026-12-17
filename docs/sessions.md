@@ -85,7 +85,8 @@ Its id is the time it started, such as `20261201-130108-460`.
 - `--since N` summarizes only the entries after N, so an agent reads each
   entry once.
 - `--follow` prints each new entry as a JSON line with its `seq` until the
-  session stops. With `--since N` it starts after entry N.
+  session stops. With `--since N` it starts after entry N. It also prints
+  the voice entries a narration inserts among the entries it printed.
 - `journal mark start <name>` and `journal mark stop <name>` name the entries
   between them. Marks nest but do not partly overlap. A stop fails when the
   mark is not open or has a mark open inside it.
@@ -115,7 +116,9 @@ audio stays and no note is written.
   helps it hear the command.
 - The entries go into the journal at their times, among the steps. The
   entries after them move down, so a `--since` cursor from before the stop
-  can show an entry again.
+  can show an entry again. An `inserted` entry at the end lists the
+  inserted entries' sequence numbers, and the summary shows it, so a reader
+  past them learns of them.
 - `session stop` and `record stop` wait up to 300 s for the transcription.
   A longer one goes on, and its entries arrive when it ends.
 - Times are the Mac's. A recording's `recordingStarted` entry has the time

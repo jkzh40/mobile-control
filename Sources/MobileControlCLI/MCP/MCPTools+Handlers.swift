@@ -165,12 +165,12 @@ extension MCPTools {
             guard others.allSatisfy({ $0 == nil }), request.mark == nil || request.note == nil else {
                 return .text("mark and note each go with no argument other than device", isError: true)
             }
-            if let mark = request.mark {
-                let seq = try session.journal.mark(mark.edge, mark.name)
-                return .text("#\(seq) mark \(mark.edge.rawValue) \(mark.name)")
-            }
-            return .text("#\(try session.journal.note(request.note ?? "")) note")
         }
+        if let mark = request.mark {
+            let seq = try session.journal.mark(mark.edge, mark.name)
+            return .text("#\(seq) mark \(mark.edge.rawValue) \(mark.name)")
+        }
+        if let note = request.note { return .text("#\(try session.journal.note(note)) note") }
         let entries = try session.journal.entries()
         let range = try JournalRange(run: request.run, lastRun: request.lastRun ?? false, mark: request.marked)
         guard let path = request.exportPlan else {

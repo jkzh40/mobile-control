@@ -208,16 +208,18 @@ struct JournalCommand: ParsableCommand {
     private static let followInterval = 0.5
 
     /// Prints the entries after since, or from now, as they arrive, until
-    /// the session stops.
+    /// the session stops. Entries a narration inserts among the printed
+    /// ones print too, with their sequence numbers.
     private static func follow(_ journal: SessionJournal, since: Int?) throws {
-        var printed = try since ?? journal.entries().count
+        let entries = try journal.entries()
+        var known = Array(entries.prefix(since ?? entries.count))
         while true {
             let entries = try journal.entries()
-            for (index, entry) in entries.enumerated().dropFirst(printed) {
-                print(try SessionJournal.line(NumberedEntry(seq: index + 1, entry: entry)))
-                if entry.event == .sessionStopped { return }
+            for index in JournalEntry.unseen(in: entries, known: known) {
+                print(try SessionJournal.line(NumberedEntry(seq: index + 1, entry: entries[index])))
+                if entries[index].event == .sessionStopped { return }
             }
-            printed = max(printed, entries.count)
+            known = entries
             fflush(stdout)
             Thread.sleep(forTimeInterval: followInterval)
         }
