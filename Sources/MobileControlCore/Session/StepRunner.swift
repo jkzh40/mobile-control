@@ -429,7 +429,8 @@ public struct StepRunner: Sendable {
     static func timeout(for command: Command) -> TimeInterval {
         let waits: TimeInterval =
             switch command {
-            case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query):
+            case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query),
+                .accessibilityAction(let query, _):
                 query.timeout
             case .type(let query, _, _): query?.timeout ?? 0
             case .press(let query, let seconds): query.timeout + seconds
@@ -507,8 +508,8 @@ extension Command {
     /// screen, so that its failure is explained by what the screen shows.
     fileprivate var looksAtApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .swipe,
-            .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .alert:
+        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+            .accessibilityAction, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .alert:
             true
         default: false
         }

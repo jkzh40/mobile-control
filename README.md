@@ -106,7 +106,7 @@ mobile-control reset-app <bundle-id> [--path build/Example.app]
 ### Read the app
 
 ```sh
-mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--json]
+mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--actions] [--json]
 mobile-control element-at <bundle-id> 64 108 --space pixels  # what is at a point
 mobile-control exists <bundle-id> --type searchField
 mobile-control describe <bundle-id>
@@ -126,6 +126,7 @@ mobile-control type <bundle-id> "more text"                                     
 mobile-control type <bundle-id> "new text" --clear --id login.email                        # empties the field first
 mobile-control key <bundle-id> return                                                      # return, delete, tab or space
 mobile-control hide-keyboard <bundle-id>                                                   # iPad only: see below
+mobile-control accessibility-action <bundle-id> Delete --ref e12                           # an action tree --actions lists
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element
 mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]

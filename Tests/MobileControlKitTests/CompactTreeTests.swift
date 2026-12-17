@@ -50,6 +50,25 @@ final class CompactTreeTests: XCTestCase {
             ])
     }
 
+    /// A cell's children report its actions as their own, which would repeat
+    /// the list on every line of the row. A name with a space keeps its quotes.
+    func testActionsShowOnceForARowAndQuoteNamesWithSpaces() {
+        var row = node(
+            "e2", "cell", label: "Milk",
+            [node("e3", "button", label: "Circle"), node("e4", "button", label: "Info")])
+        row.actions = ["Delete", "Show Details"]
+        row.children?[0].actions = row.actions
+        row.children?[1].actions = ["Flag"]
+        XCTAssertEqual(
+            CompactTree.render(node("e1", "application", label: "App", [row])).lines,
+            [
+                #"e1 application "App" @1,2,30x40"#,
+                #" e2 cell "Milk" @1,2,30x40 actions=Delete,"Show Details""#,
+                #"  e3 button "Circle" @1,2,30x40"#,
+                #"  e4 button "Info" @1,2,30x40 actions=Flag"#,
+            ])
+    }
+
     func testFiltersKeepInteractiveElementsASubtreeOrAFewLines() {
         XCTAssertEqual(CompactTree.render(tree, filter: TreeFilter(interactiveOnly: true)).lines.count, 3)
         XCTAssertEqual(

@@ -11,8 +11,10 @@ e1 application "FliteDeckPro" @0,0,1032x1376
 ```
 
 A line holds the ref, the type, the label, `#` and the identifier, `=` and
-the value, the frame in points, and `disabled` or `selected`. A JSON object
-value shows with sorted keys. `--json` prints the whole tree with every
+the value, the frame in points, `disabled` or `selected`, and with
+`--actions`, `actions=` and the element's [accessibility
+actions](plans.md#accessibility-actions). A JSON object value shows with
+sorted keys. `--json` prints the whole tree with every
 attribute.
 
 An element shows when its frame is not empty and it has an identifier, a
@@ -20,6 +22,7 @@ label, a value or a placeholder, or takes input. These are left out or
 folded:
 
 - text or an image without an identifier that repeats its parent's label
+- actions that repeat the shown parent's, as a row's children report them
 - a keyboard, which shows as one line
 
 ## Refs

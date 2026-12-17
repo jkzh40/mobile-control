@@ -7,7 +7,7 @@ final class PlanTests: XCTestCase {
     /// missing field, not Foundation's coding key types.
     func testAMissingFieldNamesItsStepAndKey() {
         let json =
-            #"{"version": 14, "bundleIdentifier": "a", "commands": [{"action": "pause", "seconds": 1}, {"action": "launch"}]}"#
+            #"{"version": 15, "bundleIdentifier": "a", "commands": [{"action": "pause", "seconds": 1}, {"action": "launch"}]}"#
         XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8))) { error in
             XCTAssertEqual((error as? DecodingError)?.explanation, "commands.1: missing bundleIdentifier")
         }
@@ -17,7 +17,7 @@ final class PlanTests: XCTestCase {
     /// carries console, and a launch step's console survives the wire.
     func testLaunchConsoleReachesTheStartStepAndNeedsInitialStateLaunch() throws {
         let json = #"""
-            {"version": 14, "bundleIdentifier": "a", "initialState": "launch", "launchArguments": ["-x"],
+            {"version": 15, "bundleIdentifier": "a", "initialState": "launch", "launchArguments": ["-x"],
              "launchConsole": true, "commands": []}
             """#
         let plan = try JSONDecoder().decode(Plan.self, from: Data(json.utf8))
@@ -28,7 +28,7 @@ final class PlanTests: XCTestCase {
         XCTAssertEqual(
             try JSONDecoder().decode(Command.self, from: JSONEncoder().encode(Command.launch(start))), .launch(start))
 
-        let activate = #"{"version": 14, "bundleIdentifier": "a", "launchConsole": true, "commands": []}"#
+        let activate = #"{"version": 15, "bundleIdentifier": "a", "launchConsole": true, "commands": []}"#
         XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(activate.utf8))) { error in
             XCTAssertEqual(
                 (error as? DecodingError)?.explanation, "launchConsole: launchConsole needs initialState launch")
@@ -37,7 +37,7 @@ final class PlanTests: XCTestCase {
 
     /// The model learns the actions from this error when it guesses a name.
     func testAnUnknownActionListsTheActions() {
-        let json = #"{"version": 14, "bundleIdentifier": "a", "commands": [{"action": "click"}]}"#
+        let json = #"{"version": 15, "bundleIdentifier": "a", "commands": [{"action": "click"}]}"#
         XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8))) { error in
             let explanation = (error as? DecodingError)?.explanation ?? ""
             XCTAssertTrue(
@@ -49,7 +49,7 @@ final class PlanTests: XCTestCase {
     /// Plan files spell these keys. A renamed key would fail every plan that uses it.
     func testAPlanDecodesFromTheKeysItsFilesUse() throws {
         let json = """
-            {"version": 14, "bundleIdentifier": "com.example.app", "initialState": "launch",
+            {"version": 15, "bundleIdentifier": "com.example.app", "initialState": "launch",
              "launchArguments": ["-flag"], "waitsForIdle": false, "reportsChanges": true,
              "commands": [
                {"id": "submit", "action": "tap", "selector": {"type": "button", "identifier": "login.submit"}, "timeout": 7},
@@ -108,7 +108,7 @@ final class PlanTests: XCTestCase {
             .idleWaits(enabled: false), .wait(query), .waitGone(query), .exists(query.selector), .tap(query),
             .doubleTap(query), .press(query, seconds: 2), .type(query, text: "hi"),
             .type(nil, text: "focused"), .type(query, text: "new", clear: true), .type(nil, text: "", clear: true),
-            .key(.return), .hideKeyboard,
+            .key(.return), .hideKeyboard, .accessibilityAction(query, name: "Delete"),
             .swipe(.left, on: query.selector), .scrollTo(query.selector, direction: .down, maxSwipes: 3),
             .tapAt(Point(x: 0.5, y: 0.5), space: .normalized),
             .elementAt(Point(x: 10, y: 20), space: .pixels),
@@ -126,7 +126,7 @@ final class PlanTests: XCTestCase {
             .statusBar(nil), .clipboard("copied"), .clipboard(nil), .biometric(.enroll), .biometric(.fail),
             .openURL(URL(string: "https://example.com/a?b=1")!),
             .siri(text: "What time is it"), .appearance(.dark), .show(.controlCenter), .screenshot, .describe,
-            .tree(maxDepth: 4), .audit,
+            .tree(maxDepth: 4), .tree(maxDepth: nil, actions: true), .audit,
             .tap(ElementQuery(ElementSelector(ref: "e3"), timeout: 2)), .waitStable(quietSeconds: 0.2, timeout: 3),
             .orientation(.landscapeLeft), .location(try Coordinate(latitude: -33.9, longitude: 151.2)),
             .locationRoute(
@@ -147,7 +147,7 @@ final class PlanTests: XCTestCase {
     /// images and installed apps resolve against the plan's directory.
     func testScreenStepsDecodeWithDefaultsAndReferencesFromThePlansDirectory() throws {
         let json = """
-            {"version": 14, "bundleIdentifier": "a", "commands": [
+            {"version": 15, "bundleIdentifier": "a", "commands": [
               {"action": "see", "icons": true},
               {"action": "find", "reference": "icons/play.png", "region": {"x": 0, "y": 0, "width": 10, "height": 10}},
               {"action": "compare", "reference": "/abs/slot.png", "region": {"x": 0, "y": 0, "width": 4, "height": 4}},
@@ -237,7 +237,7 @@ final class PlanTests: XCTestCase {
     /// A misspelled key would otherwise fall back to a default: a tap on the
     /// app's first element, or an app left running instead of launched.
     func testAMisspelledKeyFailsAtEachLevel() {
-        let plan = #"{"version": 14, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
+        let plan = #"{"version": 15, "bundleIdentifier": "a", "commands": [], "initalState": "launch"}"#
         let step = #"{"action": "tap", "selector": {"identifier": "x"}, "timout": 30}"#
         let selector = #"{"action": "tap", "selector": {"identifer": "x"}}"#
         let foreign = #"{"action": "screenshot", "selector": {"identifier": "x"}}"#
@@ -268,7 +268,7 @@ final class PlanTests: XCTestCase {
     /// and a step that acts at no coordinate takes none.
     func testAScreenshotGoesWithCoordinatesAndResolvesFromThePlansDirectory() throws {
         let json = """
-            {"version": 14, "bundleIdentifier": "a", "commands": [
+            {"version": 15, "bundleIdentifier": "a", "commands": [
               {"action": "tapAt", "x": 1, "y": 2, "screenshot": "shots/home.png"}
             ]}
             """
@@ -297,7 +297,7 @@ final class PlanTests: XCTestCase {
         for (initialState, ids) in [("activate", ["x", "x"]), ("launch", ["launch"])] {
             let commands = ids.map { #"{"id": "\#($0)", "action": "screenshot"}"# }.joined(separator: ",")
             let json = #"""
-                {"version": 14, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
+                {"version": 15, "bundleIdentifier": "a", "initialState": "\#(initialState)", "commands": [\#(commands)]}
                 """#
             XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(json.utf8)), json)
         }
@@ -319,7 +319,7 @@ final class PlanTests: XCTestCase {
     /// repeat a command's.
     func testAFinallyStepWithACommandsIdFailsToDecode() {
         let clash = #"""
-            {"version": 14, "bundleIdentifier": "a", "commands": [{"id": "undo", "action": "clearLocation"}],
+            {"version": 15, "bundleIdentifier": "a", "commands": [{"id": "undo", "action": "clearLocation"}],
              "finally": [{"id": "undo", "action": "clearLocation"}]}
             """#
         XCTAssertThrowsError(try JSONDecoder().decode(Plan.self, from: Data(clash.utf8)))

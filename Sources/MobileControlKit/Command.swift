@@ -117,6 +117,10 @@ public enum Command: Sendable, Equatable {
     /// Taps the software keyboard's hide key, and fails unless a snapshot
     /// then shows no keyboard. Without a keyboard it does nothing.
     case hideKeyboard
+    /// Performs the element's accessibility custom action of this name, such
+    /// as a row's Delete, and fails with the element's actions when it has
+    /// none of that name.
+    case accessibilityAction(ElementQuery, name: String)
     case swipe(SwipeDirection, on: ElementSelector?)
     /// Swipes the selector's within element, or the app, until the
     /// selector's element shows inside it, at most maxSwipes times.
@@ -173,7 +177,9 @@ public enum Command: Sendable, Equatable {
     case show(SystemSurface)
     case screenshot
     case describe
-    case tree(maxDepth: Int?)
+    /// With actions, each element also has the names of its accessibility
+    /// custom actions, read one element at a time.
+    case tree(maxDepth: Int?, actions: Bool = false)
     case audit
     /// Reads a screenshot with Apple Vision, on the Mac. overlay writes the
     /// screenshot with a box over each element.
@@ -206,6 +212,7 @@ public enum Command: Sendable, Equatable {
         case .type: "type"
         case .key: "key"
         case .hideKeyboard: "hideKeyboard"
+        case .accessibilityAction: "accessibilityAction"
         case .swipe: "swipe"
         case .scrollTo: "scrollTo"
         case .tapAt: "tapAt"
@@ -283,8 +290,9 @@ public enum Command: Sendable, Equatable {
     /// screen is worth reporting.
     public var changesScreen: Bool {
         switch self {
-        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .swipe, .scrollTo,
-            .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance, .show:
+        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction,
+            .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance,
+            .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
@@ -358,7 +366,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access, payload, clear, event, console
+        case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
@@ -377,6 +385,7 @@ extension Command: Codable {
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text, .clear], "key": [.key], "hideKeyboard": [],
+        "accessibilityAction": [.selector, .timeout, .name],
         "swipe": [.direction, .selector],
         "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
@@ -390,7 +399,7 @@ extension Command: Codable {
         "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
         "clipboard": [.text], "biometric": [.event],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
-        "describe": [], "tree": [.maxDepth], "audit": [], "see": readingFields.union([.overlay]),
+        "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
             .text, .reference, .region, .space, .limit, .minimumScore, .minimumTemplateScore, .scaleMin, .scaleMax,
             .overlay,
@@ -495,6 +504,8 @@ extension Command: Codable {
                 clear: clear)
         case "key": self = .key(try c.decode(KeyName.self, forKey: .key))
         case "hideKeyboard": self = .hideKeyboard
+        case "accessibilityAction":
+            self = .accessibilityAction(try query(), name: try c.decode(String.self, forKey: .name))
         case "swipe":
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
@@ -611,7 +622,10 @@ extension Command: Codable {
         case "show": self = .show(try c.decode(SystemSurface.self, forKey: .surface))
         case "screenshot": self = .screenshot
         case "describe": self = .describe
-        case "tree": self = .tree(maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth))
+        case "tree":
+            self = .tree(
+                maxDepth: try c.decodeIfPresent(Int.self, forKey: .maxDepth),
+                actions: try c.decodeIfPresent(Bool.self, forKey: .actions) ?? false)
         case "audit": self = .audit
         case "see":
             self = .see(
@@ -703,6 +717,9 @@ extension Command: Codable {
             try c.encode(text, forKey: .text)
             if clear { try c.encode(true, forKey: .clear) }
         case .key(let key): try c.encode(key, forKey: .key)
+        case .accessibilityAction(let q, let name):
+            try query(q)
+            try c.encode(name, forKey: .name)
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)
@@ -741,7 +758,9 @@ extension Command: Codable {
             case .interval(let seconds): try c.encode(seconds, forKey: .interval)
             case .distance(let meters): try c.encode(meters, forKey: .distance)
             }
-        case .tree(let maxDepth): try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
+        case .tree(let maxDepth, let actions):
+            try c.encodeIfPresent(maxDepth, forKey: .maxDepth)
+            if actions { try c.encode(true, forKey: .actions) }
         case .button(let button): try c.encode(button, forKey: .button)
         case .alert(let button, let timeout):
             try c.encode(button, forKey: .button)
@@ -812,7 +831,7 @@ extension Command {
     public var selector: ElementSelector? {
         switch self {
         case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _),
-            .assert(let query, _):
+            .assert(let query, _), .accessibilityAction(let query, _):
             query.selector
         case .type(let query, _, _): query?.selector
         case .exists(let selector), .scrollTo(let selector, _, _): selector
@@ -832,6 +851,7 @@ extension Command {
         case .type(let q?, let text, let clear): return .type(query(q), text: text, clear: clear)
         case .exists: return .exists(selector)
         case .assert(let q, let expectation): return .assert(query(q), expectation)
+        case .accessibilityAction(let q, let name): return .accessibilityAction(query(q), name: name)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)
         case .scrollTo(_, let direction, let maxSwipes):
             return .scrollTo(selector, direction: direction, maxSwipes: maxSwipes)

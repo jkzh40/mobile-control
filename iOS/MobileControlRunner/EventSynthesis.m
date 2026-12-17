@@ -144,6 +144,24 @@ static Method MCQuiescenceWait(Class process, NSString *name, NSError **error) {
 
 @end
 
+@implementation MCCustomAction
+
+- (instancetype)initWithName:(NSString *)name identifier:(NSString *)identifier {
+    if ((self = [super init])) {
+        _name = name;
+        _identifier = identifier;
+    }
+    return self;
+}
+
+@end
+
+// The AX action that UIKit's accessibility runtime performs a custom action
+// for, found by the identifier it takes as its value: UIAccessibility's
+// -[NSObject _iosAccessibilityPerformAction:withValue:fencePort:] sends it
+// to _accessibilityPerformCustomActionWithIdentifier:.
+static const int MCPerformCustomActionAXAction = 2021;
+
 @implementation MCEventSynthesis
 
 + (nullable NSNumber *)interfaceOrientationOfApplication:(XCUIApplication *)application error:(NSError **)error {
@@ -420,6 +438,86 @@ static id<XCUIElementSnapshot> MCRequestSnapshot(id interface, id element, NSInt
     if (!root) return nil;
     MCPlaceFrames(root, application);
     return root;
+}
+
+// The attribute that holds an element's custom actions, XCTest's name for
+// AXRuntime's kAXXCAttributeCustomActions. Nil when this Xcode lacks it.
+static NSString *MCCustomActionsAttribute(void) {
+    NSString *__unsafe_unretained *attribute =
+        (NSString * __unsafe_unretained *)dlsym(RTLD_DEFAULT, "XC_kAXXCAttributeCustomActions");
+    return attribute ? *attribute : nil;
+}
+
+// The accessibility element that element, a node of a snapshot, stands for.
+static id MCAccessibilityElement(id<XCUIElementSnapshot> element, NSError **error) {
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    if (![(id)element respondsToSelector:elementSelector]) {
+        MCFail(error, @"this Xcode's XCElementSnapshot lacks accessibilityElement");
+        return nil;
+    }
+    return ((id(*)(id, SEL))objc_msgSend)(element, elementSelector);
+}
+
++ (nullable NSArray<MCCustomAction *> *)customActionsOfElement:(id<XCUIElementSnapshot>)element
+                                                         error:(NSError **)error {
+    SEL attributesSelector = NSSelectorFromString(@"attributesForElement:attributes:error:");
+    id interface = MCSnapshotInterface();
+    NSString *attribute = MCCustomActionsAttribute();
+    if (![interface respondsToSelector:attributesSelector] || !attribute) {
+        MCFail(error, @"this Xcode lacks the accessibility interface's attributesForElement:attributes:error: or "
+                      @"XCTAutomationSupport's XC_kAXXCAttributeCustomActions");
+        return nil;
+    }
+    id accessibilityElement = MCAccessibilityElement(element, error);
+    if (!accessibilityElement) return nil;
+    NSDictionary *values = ((id(*)(id, SEL, id, id, NSError **))objc_msgSend)(interface, attributesSelector,
+                                                                            accessibilityElement, @[ attribute ], error);
+    if (!values) return nil;
+    id list = values[attribute];
+    if (!list || list == NSNull.null) return @[];
+    if (![list isKindOfClass:NSArray.class]) {
+        MCFail(error, [NSString stringWithFormat:@"the element's custom actions are a %@, not a list", [list class]]);
+        return nil;
+    }
+    NSMutableArray<MCCustomAction *> *actions = [NSMutableArray array];
+    for (id entry in list) {
+        id name = [entry isKindOfClass:NSDictionary.class] ? entry[@"CustomActionName"] : nil;
+        id identifier = [entry isKindOfClass:NSDictionary.class] ? entry[@"CustomActionIdentifier"] : nil;
+        if (![name isKindOfClass:NSString.class] || ![identifier isKindOfClass:NSString.class]) {
+            MCFail(error, [NSString stringWithFormat:@"a custom action lacks CustomActionName or "
+                                                     @"CustomActionIdentifier: %@",
+                                                     entry]);
+            return nil;
+        }
+        [actions addObject:[[MCCustomAction alloc] initWithName:name identifier:identifier]];
+    }
+    return actions;
+}
+
++ (BOOL)performCustomAction:(MCCustomAction *)action
+                  onElement:(id<XCUIElementSnapshot>)element
+                      error:(NSError **)error {
+    SEL performSelector = NSSelectorFromString(@"performAction:onElement:value:error:");
+    SEL initSelector = NSSelectorFromString(@"initWithAXAction:");
+    Class actionClass = NSClassFromString(@"XCUIAccessibilityAction");
+    id interface = MCSnapshotInterface();
+    if (![interface respondsToSelector:performSelector] || ![actionClass instancesRespondToSelector:initSelector]) {
+        return MCFail(error, @"this Xcode lacks the accessibility interface's performAction:onElement:value:error: "
+                             @"or XCUIAccessibilityAction's initWithAXAction:");
+    }
+    id accessibilityElement = MCAccessibilityElement(element, error);
+    if (!accessibilityElement) return NO;
+    id axAction = ((id(*)(id, SEL, int))objc_msgSend)([actionClass alloc], initSelector, MCPerformCustomActionAXAction);
+    NSError *failure;
+    BOOL performed = ((BOOL(*)(id, SEL, id, id, id, NSError **))objc_msgSend)(
+        interface, performSelector, axAction, accessibilityElement, action.identifier, &failure);
+    if (performed) return YES;
+    if (error) {
+        *error = failure ?: [NSError errorWithDomain:MCErrorDomain code:1 userInfo:@{
+            NSLocalizedDescriptionKey : [NSString stringWithFormat:@"the app did not perform \"%@\"", action.name]
+        }];
+    }
+    return NO;
 }
 
 // The child indices from root down to the snapshot of element, nil when
