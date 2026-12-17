@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 15,
+  "version": 16,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -129,6 +129,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
 | `hideKeyboard` | — | Tap the iPad keyboard's hide key. See [Hiding the keyboard](#hiding-the-keyboard) |
 | `accessibilityAction` | `selector`, `name`, `timeout` (5) | Perform one of the element's accessibility actions, such as a row's Delete. See [Accessibility actions](#accessibility-actions) |
+| `adjust` | `selector`, `value` or `position`, `timeout` (5) | Scroll a picker wheel to the row `value`, or slide a slider to `position`, from 0 to 1. See [Picker wheels and sliders](#picker-wheels-and-sliders) |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
@@ -282,6 +283,41 @@ reveals. `accessibilityAction` performs one by name, without the gesture.
   the keyboard still takes its action. It waits for the app to idle before
   and after, as a tap does, and reports `changes` like any action. A
   journal exports it with the selector it resolved.
+
+## Picker wheels and sliders
+
+`adjust` sets a picker wheel to one of its rows, or a slider to a position
+from 0 to 1, and fails unless the element reaches it.
+
+```json
+{"action": "adjust", "selector": {"type": "pickerWheel", "index": 1}, "value": "25 min"}
+{"action": "adjust", "selector": {"type": "slider", "label": "Screen brightness"}, "position": 0.5}
+```
+
+- `value` is a row's text. It can differ from the value the tree shows:
+  Clock's alarm wheel shows `="7 o’clock"` for the row `7`. When no row has
+  the text, the step fails with the value the wheel reached and the rows.
+- A picker wheel has no identifier or label, so a selector names it by
+  `type` and `index`. A journal exports a step on a ref the same way.
+- A date picker in wheel style is a set of picker wheels, such as hour,
+  minute and AM or PM. Each takes its own `adjust`. A compact date picker
+  shows as buttons, such as `"Dec 17, 2026"` and `"1:00 PM"`. A tap on the
+  time shows its wheels. A tap on the date shows an inline calendar of
+  buttons, which `adjust` does not set: tap a day. Its month and year
+  button shows two wheels.
+- XCTest scrolls a wheel row by row with its accessibility actions. It took
+  0.2 s on an iPad Pro.
+- A slider moves with a finger on its thumb. Each slide turns 25 points away
+  from the target first, so that the slider follows the whole way back. A
+  slide moves the thumb a few points further than the finger: 9 to 15 points
+  on Settings' brightness slider. The step slides again, less the overshoot
+  it saw, until the position is within 0.005, at most four times. On an
+  iPad Pro, that took two slides and about 3.7 s. XCTest's own
+  `adjust(toNormalizedSliderPosition:)` drags fast once, and ended up to
+  0.15 away from the target.
+- The step fails when the selector matches neither a picker wheel nor a
+  slider, or the element does not reach the target. It reports `changes` like
+  any action, and its output is the element read after the step.
 
 ## Scrolling to an element
 

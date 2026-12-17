@@ -156,6 +156,18 @@ static Method MCQuiescenceWait(Class process, NSString *name, NSError **error) {
 
 @end
 
+@implementation MCSliderTrack
+
+- (instancetype)initWithMinimum:(CGPoint)minimum maximum:(CGPoint)maximum {
+    if ((self = [super init])) {
+        _minimum = minimum;
+        _maximum = maximum;
+    }
+    return self;
+}
+
+@end
+
 // The AX action that UIKit's accessibility runtime performs a custom action
 // for, found by the identifier it takes as its value: UIAccessibility's
 // -[NSObject _iosAccessibilityPerformAction:withValue:fencePort:] sends it
@@ -518,6 +530,52 @@ static id MCAccessibilityElement(id<XCUIElementSnapshot> element, NSError **erro
         }];
     }
     return NO;
+}
+
++ (nullable MCSliderTrack *)sliderTrackOfElement:(id<XCUIElementSnapshot>)element error:(NSError **)error {
+    SEL attributesSelector = NSSelectorFromString(@"attributesForElement:attributes:error:");
+    SEL transformSelector = NSSelectorFromString(@"hostingAndOrientationTransformedPoint:error:");
+    SEL pointSelector = NSSelectorFromString(@"point");
+    id interface = MCSnapshotInterface();
+    NSString *__unsafe_unretained *minimumName =
+        (NSString * __unsafe_unretained *)dlsym(RTLD_DEFAULT, "XC_kAXXCAttributeMinScrubberPosition");
+    NSString *__unsafe_unretained *maximumName =
+        (NSString * __unsafe_unretained *)dlsym(RTLD_DEFAULT, "XC_kAXXCAttributeMaxScrubberPosition");
+    if (![interface respondsToSelector:attributesSelector] || !minimumName || !maximumName ||
+        ![(id)element respondsToSelector:transformSelector]) {
+        MCFail(error, @"this Xcode lacks the accessibility interface's attributesForElement:attributes:error:, "
+                      @"XCTAutomationSupport's XC_kAXXCAttributeMinScrubberPosition or "
+                      @"XC_kAXXCAttributeMaxScrubberPosition, or XCElementSnapshot's "
+                      @"hostingAndOrientationTransformedPoint:error:");
+        return nil;
+    }
+    id accessibilityElement = MCAccessibilityElement(element, error);
+    if (!accessibilityElement) return nil;
+    NSDictionary *values = ((id(*)(id, SEL, id, id, NSError **))objc_msgSend)(
+        interface, attributesSelector, accessibilityElement, @[ *minimumName, *maximumName ], error);
+    if (!values) return nil;
+    CGPoint ends[2];
+    NSArray<NSString *> *names = @[ *minimumName, *maximumName ];
+    for (NSUInteger i = 0; i < 2; ++i) {
+        id value = values[names[i]];
+        CGPoint point;
+        if (![value isKindOfClass:NSDictionary.class] ||
+            !CGPointMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)value, &point)) {
+            MCFail(error, [NSString stringWithFormat:@"the slider reports no %@: %@", names[i], value]);
+            return nil;
+        }
+        id transformed =
+            ((id(*)(id, SEL, CGPoint, NSError **))objc_msgSend)(element, transformSelector, point, error);
+        if (!transformed) return nil;
+        if (![transformed respondsToSelector:pointSelector]) {
+            MCFail(error, [NSString stringWithFormat:@"hostingAndOrientationTransformedPoint:error: gave a %@, "
+                                                     @"which has no point",
+                                                     [transformed class]]);
+            return nil;
+        }
+        ends[i] = ((CGPoint(*)(id, SEL))objc_msgSend)(transformed, pointSelector);
+    }
+    return [[MCSliderTrack alloc] initWithMinimum:ends[0] maximum:ends[1]];
 }
 
 // The child indices from root down to the snapshot of element, nil when

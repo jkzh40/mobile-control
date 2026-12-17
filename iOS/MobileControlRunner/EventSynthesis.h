@@ -1,8 +1,8 @@
 // Private XCTest calls: touch paths played as one synthesized event, text
 // typed as one redacted event, XCTest's debug log turned off, the idle waits
 // around each action bounded or turned off, the app's process identifier,
-// the apps in front, the element at a point, an element's accessibility custom actions, and screen
-// captures with an encoding and the interface orientation.
+// the apps in front, the element at a point, an element's accessibility custom actions, a slider's
+// track, and screen captures with an encoding and the interface orientation.
 // They use undocumented classes, selectors and functions of XCTest's
 // frameworks (Xcode 26 and 27), found by name at run time.
 
@@ -47,6 +47,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) NSString *name;
 // What the app's accessibility runtime finds the action by when it performs it.
 @property(nonatomic, readonly) NSString *identifier;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+// Where a slider's thumb centre is at the slider's minimum and at its
+// maximum, in screen points as synthesized events take them.
+@interface MCSliderTrack : NSObject
+@property(nonatomic, readonly) CGPoint minimum;
+@property(nonatomic, readonly) CGPoint maximum;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
@@ -113,6 +121,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)performCustomAction:(MCCustomAction *)action
                   onElement:(id<XCUIElementSnapshot>)element
                       error:(NSError **)error;
+// The track of the slider that element, a node of a snapshot, stands for,
+// read from the app as XCUIElement's adjustToNormalizedSliderPosition: reads
+// it.
++ (nullable MCSliderTrack *)sliderTrackOfElement:(id<XCUIElementSnapshot>)element error:(NSError **)error;
 // The pids of the apps the accessibility system reports in front. XCTest's
 // state of an app it activated earlier keeps reporting it in front after
 // another app comes forward, until a query touches it.

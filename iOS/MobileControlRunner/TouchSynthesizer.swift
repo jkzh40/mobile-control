@@ -108,6 +108,28 @@ final class TouchSynthesizer {
         try MCEventSynthesis.waitForIdle(of: app, preEvent: false)
     }
 
+    /// The press before a slide moves, and the rest before it lifts, so
+    /// that the finger lifts without a fling.
+    static let slideRestSeconds = 0.1
+
+    /// Presses at the first of points, in screen points, moves through the
+    /// others at speed points a second, rests and lifts, between XCTest's
+    /// idle waits.
+    func slide(through points: [CGPoint], speed: Double) throws {
+        var t = Self.slideRestSeconds
+        var samples = [MCTouchSample(point: points[0], offset: 0), MCTouchSample(point: points[0], offset: t)]
+        for (from, to) in zip(points, points.dropFirst()) {
+            t += hypot(to.x - from.x, to.y - from.y) / speed
+            samples.append(MCTouchSample(point: to, offset: t))
+        }
+        samples.append(MCTouchSample(point: points[points.count - 1], offset: t + Self.slideRestSeconds))
+        let orientation = try MCEventSynthesis.interfaceOrientation(of: app).intValue
+        try MCEventSynthesis.waitForIdle(of: app, preEvent: true)
+        try MCEventSynthesis.synthesizeTouchPaths(
+            [Self.holdingStill(samples)], name: "slide", interfaceOrientation: orientation)
+        try MCEventSynthesis.waitForIdle(of: app, preEvent: false)
+    }
+
     func play(_ gesture: Gesture) throws {
         try synthesize(gesture.touches, space: gesture.space, appFrame: app.frame, name: "gesture")
     }

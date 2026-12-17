@@ -1,0 +1,73 @@
+{
+  "version": 16,
+  "bundleIdentifier": "com.apple.mobiletimer",
+  "initialState": "launch",
+  "commands": [
+    {
+      "id": "timers",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "label": "Timers"
+      }
+    },
+    {
+      "id": "minutes",
+      "action": "adjust",
+      "selector": {
+        "type": "pickerWheel",
+        "index": 1
+      },
+      "value": "25 min"
+    },
+    {
+      "id": "seconds",
+      "action": "adjust",
+      "selector": {
+        "type": "pickerWheel",
+        "index": 2
+      },
+      "value": "30 sec"
+    },
+    {
+      "id": "timer-shows",
+      "action": "assert",
+      "selector": {
+        "type": "pickerWheel",
+        "index": 1
+      },
+      "value": "25 min"
+    },
+    {
+      "id": "settings",
+      "action": "launch",
+      "bundleIdentifier": "com.apple.Preferences"
+    },
+    {
+      "id": "display",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.displayAndBrightness"
+      }
+    },
+    {
+      "id": "brightness",
+      "action": "adjust",
+      "selector": {
+        "type": "slider",
+        "label": "Screen brightness"
+      },
+      "position": 0.5
+    },
+    {
+      "id": "brightness-shows",
+      "action": "assert",
+      "selector": {
+        "type": "slider",
+        "label": "Screen brightness"
+      },
+      "value": "50%"
+    }
+  ]
+}

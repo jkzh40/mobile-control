@@ -467,6 +467,46 @@ struct AccessibilityActionCommand: ParsableCommand {
     }
 }
 
+struct AdjustCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "adjust", abstract: "Scroll a picker wheel to a value, or move a slider to a position.",
+        discussion: """
+            Give --to for a pickerWheel or --position for a slider. The command fails when the element is \
+            neither, or does not reach the value or position, and names what it reached. A date picker in wheel \
+            style is one pickerWheel per column.
+            """)
+
+    @OptionGroup var target: TargetOptions
+
+    @Option(name: .customLong("to"), help: "The text of the row the picker wheel scrolls to.")
+    var value: String?
+
+    @Option(help: "The slider's position, from 0 to 1.")
+    var position: Double?
+
+    @OptionGroup var selection: SelectorOptions
+    @OptionGroup var execution: ExecutionOptions
+
+    func validate() throws {
+        guard (value == nil) != (position == nil) else {
+            throw ValidationError("give --to for a picker wheel or --position for a slider")
+        }
+        if let position, !(0...1).contains(position) { throw ValidationError("--position must be from 0 to 1") }
+    }
+
+    func run() throws {
+        let adjustment: Adjustment
+        if let value {
+            adjustment = .value(value)
+        } else if let position {
+            adjustment = .position(position)
+        } else {
+            preconditionFailure("validate requires --to or --position")
+        }
+        try execution.run(target.steps(try screenChecked(.adjust(try selection.query(), adjustment))))
+    }
+}
+
 struct WaitCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "wait", abstract: "Wait for an element to exist, or with --gone, to stop existing.")

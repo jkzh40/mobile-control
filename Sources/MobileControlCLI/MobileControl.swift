@@ -13,7 +13,7 @@ struct MobileControl: ParsableCommand {
             BuildCommand.self, SessionCommand.self, RunCommand.self, StepsCommand.self, TreeCommand.self,
             TapCommand.self,
             TapAtCommand.self, ElementAtCommand.self, TypeCommand.self, KeyCommand.self, HideKeyboardCommand.self,
-            AccessibilityActionCommand.self,
+            AccessibilityActionCommand.self, AdjustCommand.self,
             WaitCommand.self,
             ExistsCommand.self,
             PressCommand.self, HomeCommand.self, ButtonCommand.self, OpenURLCommand.self, SiriCommand.self,
