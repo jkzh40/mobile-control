@@ -438,6 +438,8 @@ final class CommandExecutor {
         case .hideKeyboard:
             try hideKeyboard()
             return nil
+        case .accessibilityAction(let query, let name):
+            return try performing(name, on: query, in: elementTree)
         case .swipe(let direction, let selector):
             let app = try current()
             let element = try selector.map { try ElementFinder(app: app).existing(located(ElementQuery($0))) } ?? app
@@ -504,8 +506,9 @@ final class CommandExecutor {
                     scale: screen.scale))
         case .describe:
             return .artifact(Artifact(fileExtension: "txt", data: Data(try current().debugDescription.utf8)))
-        case .tree(let maxDepth):
-            return .tree(try snapshot(maxDepth: maxDepth))
+        case .tree(let maxDepth, let actions):
+            let snapshot = try capture(maxDepth: maxDepth)
+            return .tree(actions ? try withActions(snapshot.tree, of: snapshot.elements) : snapshot.tree)
         case .audit:
             try current().performAccessibilityAudit()
             return nil
@@ -603,6 +606,58 @@ final class CommandExecutor {
             Thread.sleep(forTimeInterval: 0.1)
             tree = try snapshot()
         }
+    }
+
+    /// Performs the custom action named name on the selector's element, once
+    /// a snapshot shows the element within the query's timeout. The action
+    /// needs no point on the screen, so neither another element over the
+    /// element nor the keyboard stops it.
+    private func performing(_ name: String, on query: ElementQuery, in snapshot: Snapshot?) throws -> Output {
+        let deadline = Date().addingTimeInterval(query.timeout)
+        var shown = try snapshot ?? timedCapture()
+        while true {
+            if let node = query.selector.match(in: shown.tree), let path = shown.tree.indexPath(to: node) {
+                if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: shown.tree) }
+                let element = shown.elements.descendant(at: path)
+                let actions = try MCEventSynthesis.customActions(ofElement: element)
+                guard let action = actions.first(where: { $0.name == name }) else {
+                    let line = CompactTree.line(node)
+                    throw RunnerError(
+                        actions.isEmpty
+                            ? "\(line) has no accessibility actions"
+                            : "\(line) has no accessibility action \"\(name)\". Its actions: "
+                                + CompactTree.actionList(actions.map(\.name)))
+                }
+                let app = try current()
+                try MCEventSynthesis.waitForIdle(of: app, preEvent: true)
+                try MCEventSynthesis.perform(action, onElement: element)
+                try MCEventSynthesis.waitForIdle(of: app, preEvent: false)
+                return .element(ElementSnapshot(node))
+            }
+            guard Date() < deadline else {
+                throw RunnerError("no element \(query.selector.description) within \(query.timeout) s")
+            }
+            Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
+            shown = try timedCapture()
+        }
+    }
+
+    /// The tree with each element's custom action names, read from the app
+    /// one element at a time, 2 to 3 ms each on an iPad Pro.
+    private func withActions(_ node: ElementNode, of element: any XCUIElementSnapshot) throws -> ElementNode {
+        var node = node
+        let names: [String]
+        do {
+            names = try MCEventSynthesis.customActions(ofElement: element).map(\.name)
+        } catch let error where Self.isInvalidElement(error) {
+            // The element left the screen after the snapshot.
+            names = []
+        }
+        node.actions = names.isEmpty ? nil : names
+        node.children = try node.children.map { children in
+            try zip(children, element.children).map { try withActions($0, of: $1) }
+        }
+        return node
     }
 
     private func synthesizer() throws -> TouchSynthesizer {
@@ -821,8 +876,9 @@ extension Command {
     /// which needs the app in front.
     var readsApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .swipe,
-            .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .describe, .tree, .audit:
+        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+            .accessibilityAction, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .describe, .tree,
+            .audit:
             true
         case .launch, .activate, .target, .terminate, .idleWaits, .pause, .orientation, .location, .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,
@@ -835,7 +891,9 @@ extension Command {
     /// The element an action on an element acts on.
     var elementQuery: ElementQuery? {
         switch self {
-        case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _, _): query
+        case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _, _),
+            .accessibilityAction(let query, _):
+            query
         default: nil
         }
     }

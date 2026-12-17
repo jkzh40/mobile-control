@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 14,
+  "version": 15,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -128,6 +128,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
 | `hideKeyboard` | — | Tap the iPad keyboard's hide key. See [Hiding the keyboard](#hiding-the-keyboard) |
+| `accessibilityAction` | `selector`, `name`, `timeout` (5) | Perform one of the element's accessibility actions, such as a row's Delete. See [Accessibility actions](#accessibility-actions) |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
 | `tapAt` | `x`, `y`, `space` | Tap a coordinate |
@@ -144,7 +145,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `uninstall` | `bundleIdentifier` | Remove an app and its data |
 | `resetApp` | `bundleIdentifier`, optional `path` | Uninstall the app and install it again |
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
-| `tree` | `maxDepth` | The accessibility tree |
+| `tree` | `maxDepth`, `actions` (false) | The accessibility tree. `actions: true` adds each element's accessibility actions |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
 | `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
@@ -253,6 +254,34 @@ The keyboard covers the lower part of the screen after a `type`.
   down on the search results hid the keyboard, because Settings hides it
   on scroll, but a swipe also scrolls, and an app that does not hide the
   keyboard on scroll keeps it.
+
+## Accessibility actions
+
+Some elements offer accessibility custom actions, which VoiceOver lists in
+its rotor: a Reminders or Mail row's Delete and Flag, which a swipe
+reveals. `accessibilityAction` performs one by name, without the gesture.
+
+```json
+{"action": "tree", "actions": true}
+{"action": "accessibilityAction", "selector": {"type": "cell", "labelContains": "Milk"}, "name": "Delete"}
+```
+
+- A tree with `actions: true` ends a line with the element's actions, as
+  `actions=Indent,Delete,Flag,"Show Details"`. A name with a space, a comma
+  or a quote keeps its quotes. A child that repeats its shown parent's
+  actions leaves them out: a row's children report the row's actions as
+  their own. The JSON tree has `actions` on every element that has any.
+- The tree reads the actions one element at a time, 2 to 3 ms an element
+  on an iPad Pro. A tree of 250 elements took 0.65 s instead of 0.17 s. A
+  snapshot that asks for the actions took more than 40 s for 401 elements,
+  so other trees and the snapshots behind `changes` leave them out.
+- The step waits up to `timeout` for a snapshot that shows the element. It
+  reads the element's actions and fails, without acting, when none has
+  `name`. The error lists the element's actions.
+- It needs no point on the screen, so an element under another element or
+  the keyboard still takes its action. It waits for the app to idle before
+  and after, as a tap does, and reports `changes` like any action. A
+  journal exports it with the selector it resolved.
 
 ## Scrolling to an element
 

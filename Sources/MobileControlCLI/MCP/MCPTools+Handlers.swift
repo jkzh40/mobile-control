@@ -6,7 +6,8 @@ import MobileVision
 /// The tools that shape their own replies.
 extension MCPTools {
     func tree(_ request: TreeArguments) throws -> ToolResult {
-        let steps = Plan.steps([.tree(maxDepth: request.maxDepth)], on: request.bundleIdentifier)
+        let steps = Plan.steps(
+            [.tree(maxDepth: request.maxDepth, actions: request.actions ?? false)], on: request.bundleIdentifier)
         let report = try reportOf(steps, request.device)
         guard report.succeeded, case .tree(let tree)? = report.results.last?.output else {
             return try .json(report.compacted(), isError: true)

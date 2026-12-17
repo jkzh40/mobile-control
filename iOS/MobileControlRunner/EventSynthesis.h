@@ -1,8 +1,8 @@
 // Private XCTest calls: touch paths played as one synthesized event, text
 // typed as one redacted event, XCTest's debug log turned off, the idle waits
 // around each action bounded or turned off, the app's process identifier,
-// the apps in front, the element at a point, and screen captures with an encoding and the interface
-// orientation.
+// the apps in front, the element at a point, an element's accessibility custom actions, and screen
+// captures with an encoding and the interface orientation.
 // They use undocumented classes, selectors and functions of XCTest's
 // frameworks (Xcode 26 and 27), found by name at run time.
 
@@ -39,6 +39,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithPath:(nullable NSArray<NSNumber *> *)path
                      element:(nullable id<XCUIElementSnapshot>)element
                 inAnotherApp:(BOOL)inAnotherApp NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+// One of an element's accessibility custom actions, such as a row's Delete.
+@interface MCCustomAction : NSObject
+@property(nonatomic, readonly) NSString *name;
+// What the app's accessibility runtime finds the action by when it performs it.
+@property(nonatomic, readonly) NSString *identifier;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
@@ -95,6 +103,16 @@ NS_ASSUME_NONNULL_BEGIN
                           inSnapshot:(id<XCUIElementSnapshot>)snapshot
                          lookOutside:(BOOL)lookOutside
                                error:(NSError **)error;
+// The accessibility custom actions of the element that element, a node of
+// a snapshot, stands for, read from the app for it alone. A snapshot that
+// asks for them took more than 40 s on a tree of 401 elements.
++ (nullable NSArray<MCCustomAction *> *)customActionsOfElement:(id<XCUIElementSnapshot>)element
+                                                         error:(NSError **)error;
+// Performs action on the element that element stands for, as VoiceOver
+// does. Returns once the app answers, before what the action starts ends.
++ (BOOL)performCustomAction:(MCCustomAction *)action
+                  onElement:(id<XCUIElementSnapshot>)element
+                      error:(NSError **)error;
 // The pids of the apps the accessibility system reports in front. XCTest's
 // state of an app it activated earlier keeps reporting it in front after
 // another app comes forward, until a query touches it.

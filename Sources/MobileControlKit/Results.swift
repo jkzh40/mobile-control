@@ -46,11 +46,16 @@ public struct ElementNode: Codable, Sendable, Equatable {
     public var enabled: Bool
     public var selected: Bool
     public var frame: Frame
+    /// The names of the element's accessibility custom actions, which
+    /// accessibilityAction performs. Nil when the tree did not read them or
+    /// the element has none.
+    public var actions: [String]?
     public var children: [ElementNode]?
 
     public init(
         type: String, identifier: String, label: String, title: String, value: String?, placeholder: String?,
-        enabled: Bool, selected: Bool, frame: Frame, children: [ElementNode]?, ref: String? = nil
+        enabled: Bool, selected: Bool, frame: Frame, actions: [String]? = nil, children: [ElementNode]?,
+        ref: String? = nil
     ) {
         self.ref = ref
         self.type = type
@@ -62,6 +67,7 @@ public struct ElementNode: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.selected = selected
         self.frame = frame
+        self.actions = actions
         self.children = children
     }
 }

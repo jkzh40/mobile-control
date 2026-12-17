@@ -60,7 +60,9 @@ The output is shaped for a model.
 ### `tree`
 
 Returns the compact text with refs, filtered by `interactive`, `root` and
-`maxElements`. `format: "json"` returns every attribute.
+`maxElements`. `actions: true` adds each element's [accessibility
+actions](plans.md#accessibility-actions). `format: "json"` returns every
+attribute.
 
 ### `run_steps`
 
