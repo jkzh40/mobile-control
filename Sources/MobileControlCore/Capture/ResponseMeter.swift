@@ -7,10 +7,15 @@ public enum ResponseTiming {
     public struct Frame: Sendable {
         /// The device's uptime when the frame's capture finished.
         public let time: Double
+        /// The stream's count of captures at this frame, unsent ones included.
+        public let capture: Int
+        public let captureSeconds: Double
         public let signature: FrameSignature
 
-        public init(time: Double, signature: FrameSignature) {
+        public init(time: Double, capture: Int, captureSeconds: Double, signature: FrameSignature) {
             self.time = time
+            self.capture = capture
+            self.captureSeconds = captureSeconds
             self.signature = signature
         }
     }
@@ -32,16 +37,17 @@ public enum ResponseTiming {
         }
         let seen = frames[...max(before, frames.prefix { $0.time <= now }.endIndex - 1)]
         let timedOut = now - touch >= timeout
+        // The rate counts captures from the frame before the touch, so a
+        // response in one frame has one too.
         func measurement(_ span: ArraySlice<Frame>?, settled: Double?) -> ResponseMeasurement {
-            let rate = span.flatMap { span -> Double? in
-                guard let first = span.first, let last = span.last, span.count > 1, last.time > first.time else {
-                    return nil
-                }
-                return Double(span.count - 1) / (last.time - first.time)
+            let rate = span?.last.flatMap { last -> Double? in
+                guard last.time > seen[before].time else { return nil }
+                return Double(last.capture - seen[before].capture) / (last.time - seen[before].time)
             }
             return ResponseMeasurement(
                 response: span?.first.map { $0.time - touch }, settled: settled.map { $0 - touch }, quiet: quiet,
-                timeout: timeout, frames: span?.count ?? 0, framesPerSecond: rate)
+                timeout: timeout, frames: span?.count ?? 0, framesPerSecond: rate,
+                captureSeconds: span?.map(\.captureSeconds).max())
         }
         let baseline = seen[before].signature
         guard
@@ -146,7 +152,10 @@ final class ResponseMeter: @unchecked Sendable {
             return
         }
         condition.withLock {
-            frames.append(ResponseTiming.Frame(time: frame.header.time, signature: signature))
+            frames.append(
+                ResponseTiming.Frame(
+                    time: frame.header.time, capture: frame.header.capture,
+                    captureSeconds: frame.header.captureSeconds, signature: signature))
             offset = min(offset, frame.arrival - frame.header.time)
             condition.broadcast()
         }

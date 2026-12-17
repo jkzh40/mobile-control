@@ -638,18 +638,26 @@ sees it. Its `seconds` cannot: they include XCTest's waits.
 The result's `measurement` holds:
 
 - `response`: seconds from the touch to the first frame that differs from
-  the last frame before it. Nil when no frame differed within `timeout`.
+  the last frame before it. `null` when no frame differed within `timeout`.
 - `settled`: seconds from the touch to the frame after which the screen held
   still for `quiet` seconds (0.3). A change after that quiet time, such as
-  content that loads later, does not count. Nil without a response, or when
-  the screen still changed at `timeout`.
+  content that loads later, does not count. `null` without a response, or
+  when the screen still changed at `timeout`.
 - `frames`: the frames from the response to the settled frame, both
-  included. `framesPerSecond`: the capture rate they reached.
+  included.
+- `framesPerSecond`: the capture rate the stream reached from the frame
+  before the touch to the last of those frames. The runner counts every
+  capture, also the identical ones it does not send, so a response in one
+  frame has a rate too. Absent without a response.
+- `captureSeconds`: the longest capture of those frames. Absent without a
+  response.
 
 A frame differs as [`watch`](vision.md) decides, so JPEG noise and a blinking
-caret do not count. A frame's time is when its capture finished. One frame
-interval bounds precision: about 17 ms at 60 fps. That compares builds, but
-it does not count single dropped frames. The touch time includes the
+caret do not count. A frame's time is when its capture finished, and its
+pixels come from some time during the capture. So `response` and `settled`
+can run late by one capture interval plus `captureSeconds`: on an iPad Pro,
+about 17 ms plus 16 ms at 60 fps. That compares builds, but it does not
+count single dropped frames. The touch time includes the
 synthesized event's trip through XCTest, and a tap selects on lift, 0.05 s
 after the press.
 
@@ -665,7 +673,8 @@ after the press.
   until the screen settles: about 0.25 s more per measured tap in Settings
   on an iPad Pro.
 - `run --junit` writes the measurement in the testcase's `system-out`:
-  `response 0.213 s, settled 0.387 s (quiet 0.3 s), 11 frames at 58 fps`.
+  `response 0.213 s, settled 0.387 s (quiet 0.3 s), 11 frames captured at
+  58 fps, in up to 18 ms each`.
 
 [Examples/measure-settings.json](../Examples/measure-settings.json) measures
 taps in Settings.

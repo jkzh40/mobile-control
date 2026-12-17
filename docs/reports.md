@@ -201,7 +201,8 @@ leave `timing` out, and the journal keeps it.
 
 How quickly the screen answered the touch of a step with `measure`, or of
 a run with `--measure`: `response` and `settled` in seconds from the touch,
-`quiet`, `timeout`, `frames` and `framesPerSecond`. See
+`quiet`, `timeout`, `frames`, `framesPerSecond` and `captureSeconds`. A
+still screen gives `"response": null`. See
 [Response times](plans.md#response-times).
 
 ### `attempts`
