@@ -52,7 +52,7 @@ enum MCPToolCatalog {
             "run_steps",
             """
             Run steps on an app in order until one fails. A step is {"action": ..., fields}. An unknown \
-            field fails the call and lists the action's fields.
+            field fails the call with the action's fields.
             Each result has status, appState and output. An action also has changes: added lines, changed attributes \
             by ref, moved groups, removed refs. appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and the elements closest to its selector.
@@ -65,19 +65,19 @@ enum MCPToolCatalog {
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, matched on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
-            accessibilityAction (also name, from tree with actions). adjust (also value for a pickerWheel, or \
-            position 0 to 1 for a slider). type (text, and selector with timeout 5 or none \
-            for the focused element; clear: true empties the field first). assert \
+            accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
+            slider position 0 to 1). type (text, and selector with timeout 5 or none \
+            for the focused element; clear: true empties the field first, and text may be left out). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
             or count) fails with the actual values.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
-            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element, \
-            or the app, until the element shows. tapAt (x, y). drag (x, y, endX, endY, \
+            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
+            or the app until the element shows and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
-            (touches: each finger a list of {x, y, t}). On these three, "screenshot" names the screenshot the coordinates \
-            came from: the step fails if the screen changed there. space: points (default), \
-            normalized from 0 to 1, or pixels of a full screenshot, which gesture does not take.
-            Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
+            (touches: a list of {x, y, t} per finger). On these three, "screenshot" names the coordinates' screenshot: \
+            the step fails without touching where the screen changed since. space: points (default), \
+            normalized 0 to 1, or pixels of a full screenshot (not for gesture).
+            Wait: waitStable (quiet 0.3, timeout 5) until the tree holds still. pause (seconds).
             Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
             faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
             interval in s or distance in m). clearLocation.
@@ -91,12 +91,12 @@ enum MCPToolCatalog {
             cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
             enroll, unenroll, match or fail): match and fail answer the prompt in front.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
-            terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). resetApp (bundleIdentifier, \
-            and path on a device) reinstalls the app.
+            terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
+            and path on a device) reinstalls the app to clear its data.
             Read: screenshot returns an image. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
-            see, find, compare and waitScreen take the fields of their tools.
-            Plan: runPlan (path, variables) plays another plan file's start step and commands in place. ${NAME} in a \
-            step's strings takes its value from variables or the server's environment.
+            see, find, compare and waitScreen take their tools' fields.
+            Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
+            step's strings comes from variables or the server's environment.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
