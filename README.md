@@ -123,6 +123,7 @@ mobile-control tap <bundle-id> --text General                                   
 mobile-control tap-at <bundle-id> 0.5 0.5 --space normalized [--from-screenshot shot.png]  # fails if the screen moved there
 mobile-control type <bundle-id> "person@example.com" --type textField --id login.email
 mobile-control type <bundle-id> "more text"                                                # into the focused element
+mobile-control type <bundle-id> "new text" --clear --id login.email                        # empties the field first
 mobile-control key <bundle-id> return                                                      # return, delete, tab or space
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element

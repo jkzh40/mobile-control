@@ -108,7 +108,7 @@ public struct PlanRun: Sendable {
     }
 
     func typesSecret(_ step: Step) -> Bool {
-        guard case .type(_, let text) = step.command else { return false }
+        guard case .type(_, let text, _) = step.command else { return false }
         return redacting(text) != text
     }
 

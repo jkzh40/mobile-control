@@ -104,8 +104,8 @@ public enum Command: Sendable, Equatable {
     case doubleTap(ElementQuery)
     case press(ElementQuery, seconds: Double)
     /// Types into the element after tapping it, or into the focused element
-    /// when there is no query.
-    case type(ElementQuery?, text: String)
+    /// when there is no query. With clear, it first empties the field.
+    case type(ElementQuery?, text: String, clear: Bool = false)
     case key(KeyName)
     case swipe(SwipeDirection, on: ElementSelector?)
     /// Swipes the selector's within element, or the app, until the
@@ -365,7 +365,7 @@ extension Command: Codable {
         ],
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
-        "type": [.selector, .timeout, .text], "key": [.key], "swipe": [.direction, .selector],
+        "type": [.selector, .timeout, .text, .clear], "key": [.key], "swipe": [.direction, .selector],
         "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
         "drag": [.x, .y, .endX, .endY, .space, .pressSeconds, .velocity, .holdSeconds],
@@ -473,8 +473,13 @@ extension Command: Codable {
                 throw DecodingError.dataCorruptedError(
                     forKey: .timeout, in: c, debugDescription: "a type step without a selector has no timeout")
             }
+            let clear = try c.decodeIfPresent(Bool.self, forKey: .clear) ?? false
             self = .type(
-                c.contains(.selector) ? try query() : nil, text: try c.decode(String.self, forKey: .text))
+                c.contains(.selector) ? try query() : nil,
+                text: clear
+                    ? try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+                    : try c.decode(String.self, forKey: .text),
+                clear: clear)
         case "key": self = .key(try c.decode(KeyName.self, forKey: .key))
         case "swipe":
             self = .swipe(
@@ -678,9 +683,10 @@ extension Command: Codable {
         case .press(let q, let seconds):
             try query(q)
             try c.encode(seconds, forKey: .seconds)
-        case .type(let q, let text):
+        case .type(let q, let text, let clear):
             if let q { try query(q) }
             try c.encode(text, forKey: .text)
+            if clear { try c.encode(true, forKey: .clear) }
         case .key(let key): try c.encode(key, forKey: .key)
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
@@ -793,7 +799,7 @@ extension Command {
         case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _),
             .assert(let query, _):
             query.selector
-        case .type(let query, _): query?.selector
+        case .type(let query, _, _): query?.selector
         case .exists(let selector), .scrollTo(let selector, _, _): selector
         case .swipe(_, let selector): selector
         default: nil
@@ -808,7 +814,7 @@ extension Command {
         case .tap(let q): return .tap(query(q))
         case .doubleTap(let q): return .doubleTap(query(q))
         case .press(let q, let seconds): return .press(query(q), seconds: seconds)
-        case .type(let q?, let text): return .type(query(q), text: text)
+        case .type(let q?, let text, let clear): return .type(query(q), text: text, clear: clear)
         case .exists: return .exists(selector)
         case .assert(let q, let expectation): return .assert(query(q), expectation)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)

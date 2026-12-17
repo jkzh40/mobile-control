@@ -344,7 +344,7 @@ public struct StepRunner: Sendable {
             switch command {
             case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query):
                 query.timeout
-            case .type(let query, _): query?.timeout ?? 0
+            case .type(let query, _, _): query?.timeout ?? 0
             case .press(let query, let seconds): query.timeout + seconds
             case .pause(let seconds): seconds
             case .waitStable(_, let timeout): timeout

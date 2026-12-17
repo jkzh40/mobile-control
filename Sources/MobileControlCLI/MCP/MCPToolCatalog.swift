@@ -65,7 +65,8 @@ enum MCPToolCatalog {
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, matched on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
-            type (text, and selector with timeout 5, or neither for the focused element). assert (selector, timeout 0, \
+            type (text, and selector with timeout 5, or neither for the focused element; clear: true empties the \
+            field first, and text may then be left out). assert (selector, timeout 0, \
             and exists, value, label, valueContains, labelContains, enabled, selected, hittable or count) fails with \
             the actual values.
             Touch: key (key: return, delete, tab or space). swipe (direction up, down, left or right, optional \

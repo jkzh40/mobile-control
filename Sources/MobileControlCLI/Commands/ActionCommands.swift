@@ -221,13 +221,23 @@ struct TypeCommand: ParsableCommand {
 
     @OptionGroup var target: TargetOptions
 
-    @Argument(help: "The text to type.")
-    var text: String
+    @Argument(help: "The text to type. With --clear, it may be left out to only empty the field.")
+    var text: String?
+
+    @Flag(help: "Delete what the field holds before typing.")
+    var clear = false
 
     @OptionGroup var selection: SelectorOptions
     @OptionGroup var execution: ExecutionOptions
 
-    func run() throws { try execution.run(target.steps(try screenChecked(.type(selection.optionalQuery, text: text)))) }
+    func validate() throws {
+        guard text != nil || clear else { throw ValidationError("give the text to type, or --clear") }
+    }
+
+    func run() throws {
+        let command = Command.type(selection.optionalQuery, text: text ?? "", clear: clear)
+        try execution.run(target.steps(try screenChecked(command)))
+    }
 }
 
 private func screenChecked(_ command: Command) throws -> Command {
