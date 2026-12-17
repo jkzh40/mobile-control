@@ -24,10 +24,10 @@ public struct PlanRun: Sendable {
     /// then of every finally step. Index is the step's position in steps,
     /// then finally. attempt plays a step once. A step plays again as its
     /// retry says, while replay gives a reason. An optional step that still
-    /// fails is skipped, unless its app exited. finish completes the result of the last attempt. When attempt
-    /// or finish throws, the finally steps still play before the first error
-    /// propagates, so that a broken connection does not leave a location or
-    /// an appearance set. When stopRequested returns a signal before a step,
+    /// fails is skipped, unless its app exited. finish completes the result
+    /// of the last attempt. When attempt or finish throws, the finally steps
+    /// still play before the first error propagates, so that a broken
+    /// connection does not leave a location or an appearance set. When stopRequested returns a signal before a step,
     /// or before a retry, no more steps play: the finally steps play, then
     /// play throws RunStopped.
     func play(

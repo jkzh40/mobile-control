@@ -150,7 +150,8 @@ leave `timing` out, and the journal keeps it.
 ### `attempts`
 
 The errors of earlier attempts, for a step that retried, and "the tap ran
-and changed nothing" for each play a `whenUnchanged` retry repeated. See
+and changed nothing" for each play a `whenUnchanged` retry repeated. The
+step's `seconds` and `timing` cover only its last play. See
 [Plans](plans.md#step-options).
 
 ### `performed`
