@@ -93,6 +93,21 @@ extension ElementNode {
 }
 
 extension ElementNode {
+    /// This element and each one down the child indices of path. Nil when an
+    /// index leaves the tree.
+    public func nodes(along path: [Int]) -> [ElementNode]? {
+        var current = self
+        var nodes = [self]
+        for index in path {
+            guard let children = current.children, children.indices.contains(index) else { return nil }
+            current = children[index]
+            nodes.append(current)
+        }
+        return nodes
+    }
+}
+
+extension ElementNode {
     /// The keyboard whose frame holds point, when target is not one of its
     /// own elements. A tap there lands on a key instead of target.
     public func keyboard(covering point: Point, apartFrom target: ElementNode) -> ElementNode? {

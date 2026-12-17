@@ -107,7 +107,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
 | `exists` | `selector` | Report the element now |
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
-| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, or text or an image on the screen |
+| `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, is enabled and nothing covers its centre, or text or an image on the screen. See [How actions find elements](reports.md#how-actions-find-elements) |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |

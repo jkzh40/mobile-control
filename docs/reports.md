@@ -60,12 +60,21 @@ buttons that the snapshot types as buttons.
   skips XCTest's interruption check and app lookups, about 0.5 s per tap on
   a device. A system alert in front takes such a tap: answer it with
   [`alert`](system.md#alerts-and-permissions).
-- A tap at a frame's centre does not check that the element takes hits. An
-  overlay above it takes the tap.
-- The keyboard is the exception. A step whose element's centre lies under the
-  keyboard, and is not a keyboard key, fails without tapping. Such a tap
-  would press a key, or on iPadOS 27.2.1 land between keys and succeed
-  without effect.
+- Before a tap at a frame's centre, the step checks that a tap there
+  reaches the element. The accessibility hit test at the centre must find
+  the element or one of its descendants, and the element must be enabled.
+  Otherwise the step takes a new snapshot every 0.1 s until its `timeout`,
+  then fails without tapping. The error names the element at the centre as
+  its tree line, or the element is disabled. An element of another app's
+  process shows as `another app's` and its line. The hit
+  test took 3 to 4 ms on an iPad Pro.
+- An element that XCUITest's query found, when the snapshot did not show it,
+  goes through XCUITest's own tap without this check.
+- A step whose element's centre lies under the keyboard, and is not a
+  keyboard key, fails at once without tapping. Such a tap would press a
+  key, or on iPadOS 27.2.1 land between keys and succeed without effect.
+- To check that a disabled element is disabled, use `assert` with
+  `enabled: false`. A tap on it fails.
 - A step that reads the app's elements or frame fails at once when the app is
   not in front. This covers every element action, `tree`, `describe` and
   `audit`. On iPadOS 27.2.1, XCTest did not answer such a step within 60 s.

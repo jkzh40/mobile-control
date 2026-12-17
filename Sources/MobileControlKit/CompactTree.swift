@@ -314,6 +314,9 @@ public enum CompactTree {
             || !(node.value ?? "").isEmpty || !(node.placeholder ?? "").isEmpty
     }
 
+    /// The element's line, whether or not a tree would show it.
+    public static func line(_ node: ElementNode) -> String { entry(node, depth: 0).line }
+
     static func entry(_ node: ElementNode, depth: Int) -> Entry {
         let label = label(node)
         var value: String?
