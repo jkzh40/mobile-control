@@ -197,6 +197,13 @@ leave `timing` out, and the journal keeps it.
 | `context` | Mac | The failure context |
 | `diagnostics` | Mac | The app's log and crash reports |
 
+### `measurement`
+
+How quickly the screen answered the touch of a step with `measure`, or of
+a run with `--measure`: `response` and `settled` in seconds from the touch,
+`quiet`, `timeout`, `frames` and `framesPerSecond`. See
+[Response times](plans.md#response-times).
+
 ### `attempts`
 
 The errors of earlier attempts, for a step that retried, and "the tap ran

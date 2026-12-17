@@ -75,6 +75,10 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   PNG. Its first run writes the baseline and fails. Mask the status bar and
   anything live with `mask`, and rewrite baselines with `run
   --update-baselines`.
+- Time how quickly the screen answers a tap with `"measure": true` on the
+  step, or `run --measure`. The result's `measurement` gives `response` and
+  `settled` in seconds from the touch. `"maximumResponse": 0.25` fails a
+  slower step. A step's `seconds` include XCTest's waits.
 - Check a whole screen with one `assertTree` step, not many `assert` steps.
   `tree <bundle-id> --template` prints a starting template. Delete the lines
   that may change, and write `/regex/` for a label that varies.

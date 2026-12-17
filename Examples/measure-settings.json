@@ -1,0 +1,14 @@
+{
+  "version": 20,
+  "bundleIdentifier": "com.apple.Preferences",
+  "commands": [
+    {"action": "tap", "selector": {"type": "button", "identifier": "com.apple.settings.accessibility"}},
+    {
+      "id": "general",
+      "action": "tap",
+      "selector": {"type": "button", "identifier": "com.apple.settings.general"},
+      "maximumResponse": 0.5
+    },
+    {"id": "about", "action": "tap", "selector": {"type": "button", "label": "About"}, "measure": true}
+  ]
+}

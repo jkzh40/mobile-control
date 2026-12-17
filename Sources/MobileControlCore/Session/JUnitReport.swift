@@ -42,7 +42,9 @@ public enum JUnitReport {
                 #"      <failure message="\#(escaped(error))" type="\#(escaped(result.action))">"#
                     + "\(escaped(detail))</failure>")
         }
-        let out = files(of: result) + (result.logErrors ?? []).map { "log \($0.level): \($0.message)" }
+        let out =
+            [result.measurement?.summary].compactMap { $0 } + files(of: result)
+            + (result.logErrors ?? []).map { "log \($0.level): \($0.message)" }
         if !out.isEmpty { lines.append("      <system-out>\(escaped(out.joined(separator: "\n")))</system-out>") }
         lines.append("    </testcase>")
         return lines

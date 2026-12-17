@@ -10,11 +10,14 @@ import XCTest
 final class TouchSynthesizer {
     private let app: XCUIApplication
     private let screen: ScreenCapture
+    /// Takes the device's uptime as each touch is synthesized.
+    private let touched: (TimeInterval) -> Void
     private var corners: (orientation: Int, appFrame: CGRect, origin: CGPoint, right: CGPoint, down: CGPoint)?
 
-    init(app: XCUIApplication, screen: ScreenCapture) {
+    init(app: XCUIApplication, screen: ScreenCapture, touched: @escaping (TimeInterval) -> Void) {
         self.app = app
         self.screen = screen
+        self.touched = touched
     }
 
     func coordinate(_ point: MobileControlKit.Point, space: CoordinateSpace) throws -> XCUICoordinate {
@@ -133,6 +136,7 @@ final class TouchSynthesizer {
         }
         samples.append(MCTouchSample(point: points[points.count - 1], offset: t + Self.slideRestSeconds))
         try MCEventSynthesis.waitForIdle(of: app, preEvent: true)
+        touched(ProcessInfo.processInfo.systemUptime)
         try MCEventSynthesis.synthesizeTouchPaths(
             [Self.holdingStill(samples)], name: "slide", interfaceOrientation: orientation)
         try MCEventSynthesis.waitForIdle(of: app, preEvent: false)
@@ -159,6 +163,7 @@ final class TouchSynthesizer {
                         offset: sample.t)
                 })
         }
+        touched(ProcessInfo.processInfo.systemUptime)
         try MCEventSynthesis.synthesizeTouchPaths(paths, name: name, interfaceOrientation: orientation)
     }
 

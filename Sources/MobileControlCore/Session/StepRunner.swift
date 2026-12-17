@@ -53,6 +53,12 @@ public struct StepRunner: Sendable {
                     seconds: 0, error: "\(error)", output: nil)
             }
             app = step.command.bundleIdentifier ?? app
+            guard step.measures || (planned.measures && Step.measureActions.contains(step.command.action)) else {
+                return try play(index, step)
+            }
+            return try measured(step, session: session) { try play(index, step) }
+        }
+        func play(_ index: Int, _ step: Step) throws -> StepResult {
             if let missing = try Self.missingApp(step, session: &session) { return missing }
             if let app {
                 Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
@@ -86,6 +92,7 @@ public struct StepRunner: Sendable {
         }
         func finish(_ index: Int, _ written: Step, _ result: StepResult) throws -> StepResult {
             var result = result
+            result.touchedAt = nil
             let name = names[index]
             if result.status == .failed, case .success(let step) = filled[index], let mode = step.failureContext,
                 mode != .none, step.command.looksAtApp, result.appState == .runningForeground,
@@ -156,6 +163,53 @@ public struct StepRunner: Sendable {
             throw MobileControlError.message("\(path): \(error.message)")
         }
         return filled
+    }
+
+    /// The result of play, a step that touches the screen, with the
+    /// screen's response to the touch from the frames that the session
+    /// streams meanwhile. A step that asks to be measured fails when its
+    /// touch went through XCTest, which the runner does not stamp. One that
+    /// --measure marks is then left unmeasured.
+    private func measured(_ step: Step, session: SessionRecord, _ play: () throws -> StepResult) throws
+        -> StepResult
+    {
+        func failing(_ result: StepResult, _ error: String) -> StepResult {
+            var result = result
+            result.status = .failed
+            result.error = error
+            result.performed = true
+            return result
+        }
+        let meter: ResponseMeter
+        do {
+            meter = try ResponseMeter(session: session)
+        } catch {
+            return StepResult(
+                id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+                error: "cannot measure the step: \(error.localizedDescription)", output: nil)
+        }
+        var result = try play()
+        guard result.status == .ok else {
+            meter.stop()
+            return result
+        }
+        guard let touched = result.touchedAt else {
+            meter.stop()
+            guard step.measures else { return result }
+            return failing(
+                result,
+                "the step's touch went through XCTest, which the runner does not stamp, so its response is not measured"
+            )
+        }
+        do {
+            result.measurement = try meter.measure(touchedAt: touched)
+        } catch {
+            return failing(result, "the step ran, but its response cannot be measured: \(error.localizedDescription)")
+        }
+        if let maximum = step.maximumResponse, let failure = result.measurement?.failure(maximumResponse: maximum) {
+            return failing(result, failure)
+        }
+        return result
     }
 
     /// Ends the app's running process through the runner, then launches it
@@ -389,6 +443,7 @@ public struct StepRunner: Sendable {
         result.appState = last?.appState
         result.appExited = last?.appExited
         result.changes = action?.changes
+        result.touchedAt = action?.touchedAt
         if result.status == .failed { result.performed = action?.performed }
         return result
     }

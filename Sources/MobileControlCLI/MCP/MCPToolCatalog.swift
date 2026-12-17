@@ -152,6 +152,11 @@ enum MCPToolCatalog {
                                 "enum": .array(ContentSize.allCases.map { .string($0.rawValue) }),
                                 "description": .string("contentSize's category. large is the default."),
                             ]),
+                            "measure": boolean(
+                                "True on a tap, doubleTap, press, tapAt or gesture reports measurement: response and "
+                                    + "settled, seconds from the touch to the screen's first change and to its rest."),
+                            "maximumResponse": number(
+                                "Fails a measured step whose response is slower, in seconds. Implies measure."),
                             "retry": .object([
                                 "type": .string("object"),
                                 "description": .string(
@@ -179,6 +184,9 @@ enum MCPToolCatalog {
                 "verbose": boolean("Return every step's result, as run_steps does."),
                 "updateBaselines": boolean(
                     "Rewrite each assertScreen baseline that differs, as run --update-baselines does."),
+                "measure": boolean(
+                    "Measure the screen's response to each tap, doubleTap, press, tapAt and gesture, as run "
+                        + "--measure does."),
             ], required: ["path"]),
         tool(
             "screenshot",

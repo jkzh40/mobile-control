@@ -210,6 +210,7 @@ journal at its time, and "mark start login" a mark. See
 ```sh
 mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]  # - reads standard input
 mobile-control run plan.json --update-baselines  # rewrite the assertScreen baselines that differ
+mobile-control run plan.json --measure           # time the screen's response to each tap
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 

@@ -13,6 +13,9 @@ public struct PlanRun: Sendable {
     /// Whether an assertScreen whose screen differs from its baseline
     /// writes the screen as the baseline, and passes.
     public var updatesBaselines = false
+    /// Whether every step that touches the screen at a stamped time is
+    /// measured, as a step with measure is.
+    public var measures = false
 
     public init(
         steps: [Step], finally: [Step] = [], variables: [String: String]? = nil, secrets: Set<String> = []

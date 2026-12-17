@@ -129,10 +129,12 @@ public enum JournalExport {
                     Step(.waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout)))
             }
             let retry = Retry.actions.contains(command.action) ? step.retry : nil
+            let measured = Step.measureActions.contains(command.action)
             commands.append(
                 Step(
                     command, reportsChanges: retry?.whenUnchanged == true ? true : nil, optional: step.optional,
-                    retry: retry))
+                    retry: retry, measure: measured && step.measure,
+                    maximumResponse: measured ? step.maximumResponse : nil))
             settledChange = command.changesScreen && result.changes?.settled == true
             if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
                 export.skipped.append(

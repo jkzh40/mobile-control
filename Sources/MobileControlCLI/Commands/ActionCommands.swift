@@ -13,7 +13,8 @@ struct RunCommand: ParsableCommand {
             references then resolve from here. ${NAME} in the plans' strings takes the value of --var \
             NAME=value, or else of the environment. A result shows the value of a --secret NAME as ${NAME}. \
             With --update-baselines, an assertScreen step whose screen differs from its baseline writes the \
-            screen as the baseline and passes.
+            screen as the baseline and passes. With --measure, each tap, doubleTap, press, tapAt and gesture \
+            reports the screen's response to its touch, as a step with measure does.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -24,6 +25,9 @@ struct RunCommand: ParsableCommand {
 
     @Flag(help: "Rewrite the baseline of each assertScreen step whose screen differs from it.")
     var updateBaselines = false
+
+    @Flag(help: "Measure the screen's response to each step that touches it.")
+    var measure = false
 
     @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
@@ -44,6 +48,7 @@ struct RunCommand: ParsableCommand {
                 : try Plan.read(absolute(plan)).run(
                     variables: values, secrets: Set(variables.secrets), file: absolute(plan))
             run.updatesBaselines = updateBaselines
+            run.measures = measure
             return run
         }
         let reports = try execution.execute(runs, names: plans)

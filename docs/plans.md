@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 19,
+  "version": 20,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -66,7 +66,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 19,
+  "version": 20,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -108,6 +108,10 @@ device or a simulator, without changing the system's:
 - `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
   screenshot its coordinates came from. See
   [Coordinates from a screenshot](#coordinates-from-a-screenshot).
+- `"measure": true` on a `tap`, `doubleTap`, `press`, `tapAt` or `gesture`
+  times the screen's response to its touch. `"maximumResponse": 0.25` also
+  fails the step when the response is slower. See
+  [Response times](#response-times).
 
 ## Running plans
 
@@ -124,11 +128,13 @@ mobile-control run login.json checkout.json --junit report.xml
   1. A failed step has a `failure` with its error, earlier attempts and
      context tree.
   2. A skipped step has `skipped`.
-  3. Each testcase's `system-out` lists the step's files, context screenshot,
-     crash report and log errors.
+  3. Each testcase's `system-out` lists the step's measurement, files,
+     context screenshot, crash report and log errors.
   4. The suite's `system-out` lists the run's directory and videos.
 - `--update-baselines` rewrites the baseline of each `assertScreen` step
   whose screen differs from it. See [Screen baselines](#screen-baselines).
+- `--measure` measures each `tap`, `doubleTap`, `press`, `tapAt` and
+  `gesture`, as `"measure": true` does. See [Response times](#response-times).
 - Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
   next step. The current step finishes, the finally steps play, a session the
   run started stops, and the process ends with the signal. A second signal
@@ -612,3 +618,54 @@ upright screenshot with a baseline PNG, pixel by pixel.
 
 [Examples/settings-screen.json](../Examples/settings-screen.json) checks
 Settings' General screen.
+
+## Response times
+
+A measured step reports how quickly the screen answered its touch, as a user
+sees it. Its `seconds` cannot: they include XCTest's waits.
+
+```json
+{"action": "tap", "selector": {"identifier": "com.apple.settings.general"}, "measure": true, "maximumResponse": 0.25}
+```
+
+1. The Mac starts the session's frames stream before the step and waits for
+   its first frame, which shows the screen before the touch.
+2. The runner stamps the step's first synthesized touch with the device's
+   uptime, the clock of each frame's capture time.
+3. Once the step succeeds, the Mac follows the frames until the screen
+   settles, or for 5 s after the touch.
+
+The result's `measurement` holds:
+
+- `response`: seconds from the touch to the first frame that differs from
+  the last frame before it. Nil when no frame differed within `timeout`.
+- `settled`: seconds from the touch to the frame after which the screen held
+  still for `quiet` seconds (0.3). A change after that quiet time, such as
+  content that loads later, does not count. Nil without a response, or when
+  the screen still changed at `timeout`.
+- `frames`: the frames from the response to the settled frame, both
+  included. `framesPerSecond`: the capture rate they reached.
+
+A frame differs as [`watch`](vision.md) decides, so JPEG noise and a blinking
+caret do not count. A frame's time is when its capture finished. One frame
+interval bounds precision: about 17 ms at 60 fps. That compares builds, but
+it does not count single dropped frames. The touch time includes the
+synthesized event's trip through XCTest, and a tap selects on lift, 0.05 s
+after the press.
+
+- The times count from the touch on the device's clock, so idle waits do
+  not change them. They only lengthen the step's `seconds`.
+- A step that fails reports no measurement. The step fails when the frames
+  do not start, the stream ends, or its touch went through XCTest, which the
+  runner does not stamp: an element action that XCUITest's query had to
+  find. `--measure` leaves such a step unmeasured instead.
+- `maximumResponse` fails the step when `response` is above it or nil:
+  `the screen responded in 0.175 s, above maximumResponse 0.05 s`.
+- Streaming costs the device captures during the step, and the run waits
+  until the screen settles: about 0.25 s more per measured tap in Settings
+  on an iPad Pro.
+- `run --junit` writes the measurement in the testcase's `system-out`:
+  `response 0.213 s, settled 0.387 s (quiet 0.3 s), 11 frames at 58 fps`.
+
+[Examples/measure-settings.json](../Examples/measure-settings.json) measures
+taps in Settings.
