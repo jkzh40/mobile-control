@@ -204,10 +204,9 @@ focused field before it types. Without `text`, it only empties the field.
 - The runner presses Command-A and delete. Deletes from the cursor would
   leave the text after it: a tap puts the cursor where it lands, in UIKit
   and SwiftUI fields alike.
-- A field that shows its placeholder counts as empty, and the step types
-  at once.
-- The step fails when the field still holds text, and the error shows the
-  value. A secure field shows one dot per character.
+- The step fails when the field still holds text after the keys, and the
+  error shows the value. A secure field shows one dot per character. A
+  field that shows its placeholder counts as empty.
 - With a secret in `text`, the runner turns off XCTest's debug log before
   it reads the field.
 

@@ -491,12 +491,12 @@ final class CommandExecutor {
 
     /// Command-A selects the whole text wherever the tap left the cursor.
     /// Command-Down Arrow, which would move the cursor to the end for
-    /// deletes, does nothing in a SwiftUI TextField.
+    /// deletes, does nothing in a SwiftUI TextField. The keys go even to a
+    /// field that reads as empty, since its text may equal its placeholder.
     private func emptyFocusedField(in app: XCUIApplication, redacted: Bool) throws {
         // The field may already hold the secret, such as from an earlier run, and XCTest logs the value it reads.
         if redacted { try MCEventSynthesis.silenceDebugLog() }
         let field = try focusedElement(in: app)
-        guard !Self.text(of: field).isEmpty else { return }
         app.typeKey("a", modifierFlags: .command)
         app.typeText(XCUIKeyboardKey.delete.rawValue)
         let left = Self.text(of: field)
