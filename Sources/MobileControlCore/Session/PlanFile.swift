@@ -22,10 +22,9 @@ public struct PlanRun: Sendable {
 
     /// The results of the steps up to and including the first that fails,
     /// then of every finally step. Index is the step's position in steps,
-    /// then finally. attempt plays a step once. A step that fails plays again
-    /// as its retry says, while its action did not run and its app did not
-    /// exit. An optional step that still fails is skipped, unless its app
-    /// exited. finish completes the result of the last attempt. When attempt
+    /// then finally. attempt plays a step once. A step plays again as its
+    /// retry says, while replay gives a reason. An optional step that still
+    /// fails is skipped, unless its app exited. finish completes the result of the last attempt. When attempt
     /// or finish throws, the finally steps still play before the first error
     /// propagates, so that a broken connection does not leave a location or
     /// an appearance set. When stopRequested returns a signal before a step,
@@ -39,11 +38,11 @@ public struct PlanRun: Sendable {
         func play(_ index: Int, _ step: Step) throws -> StepResult {
             var result = try attempt(index, step)
             var errors: [String] = []
-            while result.status == .failed, result.performed != true, result.appExited != true,
-                errors.count < step.retry?.times ?? 0, stopRequested() == nil
+            while let retry = step.retry, errors.count < retry.times, let reason = Self.replay(step, after: result),
+                stopRequested() == nil
             {
-                errors.append(result.error ?? "\(step.command.action) failed")
-                Thread.sleep(forTimeInterval: step.retry?.delay ?? 0)
+                errors.append(reason)
+                Thread.sleep(forTimeInterval: retry.delay)
                 result = try attempt(index, step)
             }
             if !errors.isEmpty { result.attempts = errors }
@@ -80,6 +79,20 @@ public struct PlanRun: Sendable {
         }
         if let failure { throw failure }
         return (results, cleanup)
+    }
+
+    /// Why a step with a retry plays again after result, or nil when it does
+    /// not: its action did not run, or with whenUnchanged, it ran and changed
+    /// nothing. A step whose app exited does not play again.
+    static func replay(_ step: Step, after result: StepResult) -> String? {
+        guard let retry = step.retry, result.appExited != true else { return nil }
+        if result.status == .failed, result.performed != true {
+            return result.error ?? "\(step.command.action) failed"
+        }
+        if retry.whenUnchanged, result.status == .ok, let changes = result.changes, changes.settled, changes.isEmpty {
+            return "the \(step.command.action) ran and changed nothing"
+        }
+        return nil
     }
 
     func playing(_ step: Step) throws -> Step {
@@ -132,13 +145,15 @@ extension Plan {
     /// The run of the plan's steps, with each runPlan step replaced by the
     /// steps of the plan it calls, filled from variables. file is the plan's
     /// own, nil for standard input or steps given inline. Throws before any
-    /// step runs when a plan runs itself, when two steps share an id, or
-    /// when a step names a variable that variables does not hold.
+    /// step runs when a plan runs itself, when two steps share an id, when a
+    /// step retries whenUnchanged without its changes, or when a step names
+    /// a variable that variables does not hold.
     public func run(variables: [String: String], secrets: Set<String> = [], file: URL? = nil) throws -> PlanRun {
         let steps = try Self.expanding(self.steps, calledFrom: file.map { [$0.standardizedFileURL.path] } ?? [])
         let finally = finallySteps
         do {
             try Self.checkIds(steps + finally)
+            try Self.checkRetries(steps + finally)
         } catch let error as CommandError {
             throw MobileControlError.message(error.message)
         }

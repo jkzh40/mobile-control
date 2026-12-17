@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 12,
+  "version": 13,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -72,6 +72,17 @@ action's error names the actions.
   `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
   Others do not, since a partial `type`, `gesture` or `drag` changes the
   screen and a repeat would type or move twice.
+- `"retry": {"times": 2, "whenUnchanged": true}` on a `tap`, `doubleTap` or
+  `press` also plays the step again when its action ran and its
+  [`changes`](reports.md#changes) settled with nothing added, changed or
+  removed. The app ignored the tap, as Settings on an iPad does during a
+  rotation. The step needs its changes: a plan whose step does not report
+  them fails before it runs. `attempts` lists each play without changes,
+  and the last play's result stands, so a step that never changes the
+  screen still succeeds. A tap whose effect does not show in the tree
+  within the settle window, such as one that starts a network request,
+  taps twice. [Examples/tap-after-rotation.json](../Examples/tap-after-rotation.json)
+  taps during a rotation.
 - `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
   screenshot its coordinates came from. See
   [Coordinates from a screenshot](#coordinates-from-a-screenshot).

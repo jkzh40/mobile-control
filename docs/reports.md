@@ -149,7 +149,8 @@ leave `timing` out, and the journal keeps it.
 
 ### `attempts`
 
-The errors of earlier attempts, for a step that retried. See
+The errors of earlier attempts, for a step that retried, and "the tap ran
+and changed nothing" for each play a `whenUnchanged` retry repeated. See
 [Plans](plans.md#step-options).
 
 ### `performed`
