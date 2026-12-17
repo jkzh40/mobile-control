@@ -107,8 +107,6 @@ struct RunStepsArguments: ToolArguments {
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 
-/// Without bundleIdentifier, the screenshot captures whichever app is in front
-/// and starts none.
 struct ScreenshotArguments: ToolArguments {
     var device: String?
     var bundleIdentifier: String?
