@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "bundleIdentifier": "com.apple.Preferences",
   "initialState": "activate",
   "commands": [

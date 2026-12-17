@@ -51,7 +51,7 @@ struct RunCommand: ParsableCommand {
 
 struct StepsCommand: ParsableCommand {
     static let actionsWithoutShortcut: Set<String> = [
-        "activate", "assert", "doubleTap", "gesture", "idleWaits", "launch", "pause", "runPlan", "target",
+        "activate", "assert", "assertTree", "doubleTap", "gesture", "idleWaits", "launch", "pause", "runPlan", "target",
         "terminate",
     ]
 
@@ -92,7 +92,8 @@ struct TreeCommand: ParsableCommand {
             Prints one line per element worth reading: its ref, type, "label", #identifier, ="value", \
             @x,y,widthxheight in points, and disabled or selected. With --actions, a line ends with \
             actions= and the element's accessibility actions, which accessibility-action performs. Pass a ref \
-            to --ref on tap, type, press and the other element commands.
+            to --ref on tap, type, press and the other element commands. --template prints the lines as an \
+            assertTree step's template: without refs and frames, with whole labels and values.
             """)
 
     @OptionGroup var target: TargetOptions
@@ -116,6 +117,13 @@ struct TreeCommand: ParsableCommand {
     @Flag(help: "Print the run's JSON report with the whole tree.")
     var json = false
 
+    @Flag(help: "Print the tree as an assertTree template: without refs and frames, with whole texts.")
+    var template = false
+
+    func validate() throws {
+        if template, json { throw ValidationError("--template and --json exclude each other") }
+    }
+
     func run() throws {
         let report = try execution.execute(target.steps(.tree(maxDepth: maxDepth, actions: actions)))
         guard !json, report.succeeded, case .tree(let tree)? = report.results.last?.output else {
@@ -127,7 +135,7 @@ struct TreeCommand: ParsableCommand {
         if let root, CompactTree.find(root, in: tree) == nil {
             throw MobileControlError.message("the tree has no element \(root)")
         }
-        print(CompactTree.text(tree, filter: filter))
+        print(template ? TreeTemplate.text(tree, filter: filter) : CompactTree.text(tree, filter: filter))
     }
 }
 

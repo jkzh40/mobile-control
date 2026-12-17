@@ -53,9 +53,9 @@ enum MCPToolCatalog {
             """
             Run steps on an app in order until one fails. A step is {"action": ..., fields}. An unknown \
             field fails the call with the action's fields.
-            Each result has status, appState and output. An action also has changes: added lines, changed attributes \
-            by ref, moved groups, removed refs. appExited, crash and logErrors report a crash and new log errors. A \
-            failed step has context: the interactive tree and the elements closest to its selector.
+            Each result has status, appState and output. An action also has changes: added, changed, moved and \
+            removed elements. appExited, crash and logErrors report a crash and new log errors. A \
+            failed step has context: the interactive tree and elements near its selector.
             Any step: "id" names its result. "optional": true reports a failure as skipped and goes on. "retry": \
             {"times", "delay" 0.5} replays a failed step whose action did not run, for reads, tap, doubleTap and \
             press. "whenUnchanged": true also replays a tap, doubleTap or press that ran and changed nothing.
@@ -67,15 +67,16 @@ enum MCPToolCatalog {
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
             accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
             slider position 0 to 1). type (text, and selector with timeout 5 or none \
-            for the focused element; clear: true empties the field first, and text may be left out). assert \
+            for the focused element; clear: true empties the field first). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
-            or count) fails with the actual values.
+            or count) fails with the actual values. assertTree (template or path, timeout 0) fails \
+            unless the tree matches the template, as tree with template prints it, and names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
             or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
-            or the app until the element shows and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            or the app until the element shows. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
             (touches: a list of {x, y, t} per finger). On these three, "screenshot" names the coordinates' screenshot: \
-            the step fails without touching where the screen changed since. space: points (default), \
+            the step fails if the screen changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
             Wait: waitStable (quiet 0.3, timeout 5) until the tree holds still. pause (seconds).
             Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
@@ -92,10 +93,10 @@ enum MCPToolCatalog {
             enroll, unenroll, match or fail): match and fail answer the prompt in front.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
             terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
-            and path on a device) reinstalls the app to clear its data.
+            and path on a device) reinstalls the app.
             Read: screenshot returns an image. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields.
-            Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
+            Plan: runPlan (path, variables) plays another plan's steps in place. ${NAME} in a \
             step's strings comes from variables or the server's environment.
             """,
             [
@@ -208,6 +209,8 @@ enum MCPToolCatalog {
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
                     "description": .string("json returns every element with all its attributes, many times larger."),
                 ]),
+                "template": boolean(
+                    "Return the lines as an assertTree step's template: without refs and frames, with whole texts."),
             ], required: ["bundleIdentifier"], readOnly: true),
         tool(
             "element_at",
