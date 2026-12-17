@@ -30,6 +30,10 @@ The frames go into the app's interface orientation through
 per `windowContextID` and `displayID`, with the app's `currentProcess` as the
 `dataSource` and the app as the `application`.
 
+An action's target is read again alone through the same request, for its
+snapshot's `accessibilityElement`, with `maxDepth` 0 in the interface's
+`defaultParameters`. Its frame goes through the same transform.
+
 An Xcode without these APIs takes XCTest's own snapshot instead. It is 30 to
 80% slower, and SpringBoard's frames stay in the portrait layout in
 landscape.

@@ -375,9 +375,12 @@ static id MCSnapshotInterface(void) {
 }
 
 // A snapshot of element and its descendants with the tree's attributes, from
-// an interface MCSnapshotInterface gave.
-static id<XCUIElementSnapshot> MCRequestSnapshot(id interface, id element, NSError **error) {
-    NSDictionary *parameters = ((id(*)(id, SEL))objc_msgSend)(interface, NSSelectorFromString(@"defaultParameters"));
+// an interface MCSnapshotInterface gave. A maxDepth of 0 leaves the
+// descendants out, and a negative one keeps the interface's default depth.
+static id<XCUIElementSnapshot> MCRequestSnapshot(id interface, id element, NSInteger maxDepth, NSError **error) {
+    NSMutableDictionary *parameters =
+        [((id(*)(id, SEL))objc_msgSend)(interface, NSSelectorFromString(@"defaultParameters")) mutableCopy];
+    if (maxDepth >= 0) parameters[@"maxDepth"] = @(maxDepth);
     id result = ((id(*)(id, SEL, id, id, id, NSError **))objc_msgSend)(
         interface, NSSelectorFromString(@"requestSnapshotForElement:attributes:parameters:error:"), element,
         MCSnapshotAttributes(), parameters, error);
@@ -400,7 +403,20 @@ static id<XCUIElementSnapshot> MCRequestSnapshot(id interface, id element, NSErr
         MCFail(error, @"the app has no accessibility element: it is not running");
         return nil;
     }
-    id root = MCRequestSnapshot(interface, element, error);
+    id root = MCRequestSnapshot(interface, element, -1, error);
+    if (!root) return nil;
+    MCPlaceFrames(root, application);
+    return root;
+}
+
++ (nullable id<XCUIElementSnapshot>)snapshotOfElement:(id<XCUIElementSnapshot>)element
+                                        inApplication:(XCUIApplication *)application
+                                                error:(NSError **)error {
+    SEL elementSelector = NSSelectorFromString(@"accessibilityElement");
+    id interface = MCSnapshotInterface();
+    if (!interface || ![(id)element respondsToSelector:elementSelector] || !MCCanPlaceFrames(application)) return nil;
+    id accessibilityElement = ((id(*)(id, SEL))objc_msgSend)(element, elementSelector);
+    id root = MCRequestSnapshot(interface, accessibilityElement, 0, error);
     if (!root) return nil;
     MCPlaceFrames(root, application);
     return root;
@@ -427,6 +443,7 @@ static NSArray<NSNumber *> *MCPathOfElement(id<XCUIElementSnapshot> root, id ele
 
 + (nullable MCHit *)hitAtScreenPoint:(CGPoint)point
                           inSnapshot:(id<XCUIElementSnapshot>)snapshot
+                         lookOutside:(BOOL)lookOutside
                                error:(NSError **)error {
     // XCAXClient_iOS's accessibilityElementForElementAtPoint:error: asserts
     // that it runs only on macOS. hitTestElement:withPoint:error: ignores
@@ -459,7 +476,8 @@ static NSArray<NSNumber *> *MCPathOfElement(id<XCUIElementSnapshot> root, id ele
     }
     NSArray<NSNumber *> *path = MCPathOfElement(snapshot, hit);
     if (path) return [[MCHit alloc] initWithPath:path element:nil inAnotherApp:NO];
-    id element = MCRequestSnapshot(interface, hit, error);
+    if (!lookOutside) return [[MCHit alloc] initWithPath:nil element:nil inAnotherApp:NO];
+    id element = MCRequestSnapshot(interface, hit, -1, error);
     if (!element) return nil;
     // XCTest's own hit test finds such an element's place through its
     // parents too: an app can leave an element out of its parent's children.

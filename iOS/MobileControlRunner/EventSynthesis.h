@@ -80,10 +80,20 @@ NS_ASSUME_NONNULL_BEGIN
 // landscape.
 + (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application
                                                  error:(NSError **)error __attribute__((swift_error(nonnull_error)));
+// A snapshot of the element that element, a node of an earlier snapshot of
+// the app, stands for, without its descendants. It reads the element's
+// attributes again, and places its frame as snapshotOfApplication does.
+// Nil, with no error, when this Xcode lacks the request or the transform.
++ (nullable id<XCUIElementSnapshot>)snapshotOfElement:(id<XCUIElementSnapshot>)element
+                                        inApplication:(XCUIApplication *)application
+                                                error:(NSError **)error __attribute__((swift_error(nonnull_error)));
 // Finds the element at point, in screen points as synthesized events take
 // them, with the accessibility system's hit test, and its place in snapshot.
+// Without lookOutside, a hit the snapshot lacks has no path and no element,
+// and the method skips reading that element and its ancestors.
 + (nullable MCHit *)hitAtScreenPoint:(CGPoint)point
                           inSnapshot:(id<XCUIElementSnapshot>)snapshot
+                         lookOutside:(BOOL)lookOutside
                                error:(NSError **)error;
 // The pids of the apps the accessibility system reports in front. XCTest's
 // state of an app it activated earlier keeps reporting it in front after
