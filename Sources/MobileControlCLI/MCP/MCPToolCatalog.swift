@@ -354,11 +354,12 @@ enum MCPToolCatalog {
         tool(
             "journal",
             """
-            Summarize the device's session: failures, crashes, marks, runs, the most frequent log errors and the \
-            last steps. Each entry shows its sequence number, and the summary ends with next, the cursor for since. \
+            Summarize the device's session: failures, crashes, marks, notes, runs, the most frequent log errors and \
+            the last steps. Each entry shows its sequence number, and the summary ends with next, the cursor for since. \
             exportPlan writes the steps whose action ran as a plan that replays them, without read-only steps and \
             prologue steps that repeat the app's state. run, lastRun or marked limits it to one run or mark. \
-            mark starts or stops a named range of the journal, and does nothing else.
+            mark starts or stops a named range of the journal, and does nothing else. note adds a note at the \
+            current time, and does nothing else.
             """,
             [
                 "device": deviceProperty, "exportPlan": string("A path for the plan."),
@@ -373,6 +374,7 @@ enum MCPToolCatalog {
                     "description": .string(
                         "{\"start\": name} or {\"stop\": name}. Marks nest, and do not overlap partly."),
                 ]),
+                "note": string("A note's text: why this moment matters. Plans exported from the journal leave it out."),
             ]),
     ]
 

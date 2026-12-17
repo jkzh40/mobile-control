@@ -209,9 +209,10 @@ public enum JournalExport {
 
     /// The entries after the first since, in short: the session's device
     /// and start when since is 0, the step count, every failure, crash,
-    /// recording and mark, the runs, the most frequent log errors, and the
-    /// last steps other than the prologues that succeeded. Each event shows
-    /// its sequence number. The last line is the cursor of the next call.
+    /// recording, mark and note, with a note's second in its recording, the
+    /// runs, the most frequent log errors, and the last steps other than the
+    /// prologues that succeeded. Each event shows its sequence number. The
+    /// last line is the cursor of the next call.
     public static func summary(
         _ entries: [JournalEntry], since: Int = 0, lastSteps: Int = defaultLastSteps, logErrors: Int = 10
     ) -> String {
@@ -251,7 +252,13 @@ public enum JournalExport {
             case .recordingStarted, .recordingStopped:
                 notable.append("\(at(item)) \(entry.event.rawValue) \(entry.file ?? "")")
             case .markStarted, .markStopped:
-                notable.append("\(at(item)) \(entry.event.rawValue) \(entry.mark ?? "")")
+                notable.append("\(at(item)) \(entry.event.rawValue) \(entry.mark ?? "")" + voiced(entry))
+            case .note:
+                var line = "\(at(item)) note\(voiced(entry)) \(entry.note ?? "")"
+                if let moment = recordingMoment(at: item.seq - 1, in: entries) {
+                    line += " [recording #\(moment.seq) at " + String(format: "%.1f s]", moment.seconds)
+                }
+                notable.append(line)
             case .sessionStarted, .sessionStopped:
                 break
             }
@@ -288,6 +295,22 @@ public enum JournalExport {
         }
         lines += ["", "next: \(max(since, entries.count))"]
         return lines.joined(separator: "\n")
+    }
+
+    private static func voiced(_ entry: JournalEntry) -> String {
+        entry.source == .voice ? " (voice)" : ""
+    }
+
+    /// The sequence number of the recordingStarted entry of the recording
+    /// that runs at the entry at position, and the entry's seconds from the
+    /// recording's start, which clip takes.
+    static func recordingMoment(at position: Int, in entries: [JournalEntry]) -> (seq: Int, seconds: Double)? {
+        guard
+            let start = entries[..<position].lastIndex(where: {
+                $0.event == .recordingStarted || $0.event == .recordingStopped
+            }), entries[start].event == .recordingStarted
+        else { return nil }
+        return (start + 1, entries[position].time.timeIntervalSince(entries[start].time))
     }
 
     private static func describe(_ entry: JournalEntry) -> String {

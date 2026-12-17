@@ -3,12 +3,19 @@ import MobileControlKit
 
 public struct JournalEntry: Codable, Sendable, Equatable {
     public enum Event: String, Codable, Sendable {
-        case sessionStarted, step, recordingStarted, recordingStopped, markStarted, markStopped, sessionStopped
+        case sessionStarted, step, recordingStarted, recordingStopped, markStarted, markStopped, note, sessionStopped
+    }
+
+    /// Where an entry came from, when a person rather than mobile-control
+    /// or a command wrote it.
+    public enum Source: String, Codable, Sendable {
+        /// Spoken during a narration, at the entry's time.
+        case voice
     }
 
     /// The journal's schema, which a session's start records. A journal
     /// without one has schema 1.
-    public static let schema = 2
+    public static let schema = 3
 
     public var time: Date
     public var event: Event
@@ -35,6 +42,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     public var logErrors: [LogLine]?
     /// The name of the mark that starts or stops.
     public var mark: String?
+    /// A note's text.
+    public var note: String?
+    public var source: Source?
 
     public init(time: Date = Date(), event: Event) {
         self.time = time
@@ -65,9 +75,25 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         return entry
     }
 
-    static func recording(_ event: Event, file: URL) -> JournalEntry {
-        var entry = JournalEntry(event: event)
+    static func recording(_ event: Event, file: URL, time: Date = Date()) -> JournalEntry {
+        var entry = JournalEntry(time: time, event: event)
         entry.file = file.path
+        return entry
+    }
+
+    static func note(_ text: String, time: Date = Date(), source: Source? = nil) -> JournalEntry {
+        var entry = JournalEntry(time: time, event: .note)
+        entry.note = text
+        entry.source = source
+        return entry
+    }
+
+    static func mark(_ edge: JournalMark.Edge, _ name: String, time: Date = Date(), source: Source? = nil)
+        -> JournalEntry
+    {
+        var entry = JournalEntry(time: time, event: edge == .start ? .markStarted : .markStopped)
+        entry.mark = name
+        entry.source = source
         return entry
     }
 
@@ -76,6 +102,27 @@ public struct JournalEntry: Codable, Sendable, Equatable {
         entry.logs = logs.isEmpty ? nil : logs
         entry.logErrors = logErrors.isEmpty ? nil : logErrors
         return entry
+    }
+}
+
+extension JournalEntry {
+    /// entries with inserted in time order: each after the last entry of
+    /// its time or earlier, and after the session's start. An inserted mark
+    /// that the entries before it do not allow, as JournalMark.check says,
+    /// becomes a note of its words, so that the marks stay ranges.
+    static func inserting(_ inserted: [JournalEntry], into entries: [JournalEntry]) -> [JournalEntry] {
+        var merged = entries
+        for var entry in inserted.sorted(by: { $0.time < $1.time }) {
+            let start = merged.first?.event == .sessionStarted ? 1 : 0
+            let position = max(merged.lastIndex { $0.time <= entry.time }.map { $0 + 1 } ?? 0, start)
+            if let name = entry.mark, let edge = JournalMark.Edge(entry.event),
+                JournalMark.problem(edge, name, in: Array(merged[..<position])) != nil
+            {
+                entry = .note("mark \(edge.rawValue) \(name)", time: entry.time, source: entry.source)
+            }
+            merged.insert(entry, at: position)
+        }
+        return merged
     }
 }
 
@@ -103,7 +150,17 @@ public struct NumberedEntry: Encodable, Sendable {
 /// the entry before its stop, or to the end while it is open. Marks nest,
 /// and do not overlap partly.
 public struct JournalMark: Equatable, Sendable {
-    public enum Edge: String, CaseIterable, Sendable { case start, stop }
+    public enum Edge: String, CaseIterable, Sendable {
+        case start, stop
+
+        init?(_ event: JournalEntry.Event) {
+            switch event {
+            case .markStarted: self = .start
+            case .markStopped: self = .stop
+            default: return nil
+            }
+        }
+    }
 
     public var name: String
     /// The sequence numbers of the start and stop entries.
@@ -126,20 +183,26 @@ public struct JournalMark: Equatable, Sendable {
         return marks
     }
 
-    /// Throws when entries do not let edge be appended: a start of a mark
-    /// that is open, a stop of one that is not, or a stop of one that has a
-    /// mark open inside it.
+    /// Throws when entries do not let edge be appended, as problem says.
     static func check(_ edge: Edge, _ name: String, in entries: [JournalEntry]) throws {
+        if let problem = problem(edge, name, in: entries) { throw MobileControlError.message(problem) }
+    }
+
+    /// Why entries do not let edge be appended: a start of a mark that is
+    /// open, a stop of one that is not, or a stop of one that has a mark
+    /// open inside it. Nil when they do.
+    static func problem(_ edge: Edge, _ name: String, in entries: [JournalEntry]) -> String? {
         let open = marks(entries).filter { $0.stop == nil }.map(\.name)
         switch edge {
         case .start:
-            if open.contains(name) { throw MobileControlError.message("the mark \(name) is open") }
+            if open.contains(name) { return "the mark \(name) is open" }
         case .stop:
-            guard open.contains(name) else { throw MobileControlError.message("no mark \(name) is open") }
+            guard open.contains(name) else { return "no mark \(name) is open" }
             if let inner = open.last, inner != name {
-                throw MobileControlError.message("stop the mark \(inner) first: marks nest and do not overlap")
+                return "stop the mark \(inner) first: marks nest and do not overlap"
             }
         }
+        return nil
     }
 }
 
@@ -190,10 +253,41 @@ public struct SessionJournal: Sendable {
         let locked = try LockedFile(file)
         let entries = try entries()
         try JournalMark.check(edge, name, in: entries)
-        var entry = JournalEntry(event: edge == .start ? .markStarted : .markStopped)
-        entry.mark = name
-        try locked.append(Self.line(entry))
+        try locked.append(Self.line(.mark(edge, name)))
         return entries.count + 1
+    }
+
+    /// Appends a note. Returns its sequence number.
+    public func note(_ text: String) throws -> Int {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw MobileControlError.message("a note needs text") }
+        let locked = try LockedFile(file)
+        let count = try entries().count
+        try locked.append(Self.line(.note(text)))
+        return count + 1
+    }
+
+    /// Puts entries that happened earlier into the journal at their times,
+    /// as JournalEntry.inserting says. The entries after the first one
+    /// inserted move down, so their sequence numbers grow.
+    func insert(_ inserted: [JournalEntry]) throws {
+        guard !inserted.isEmpty else { return }
+        let locked = try LockedFile(file)
+        let entries = try entries()
+        let merged = JournalEntry.inserting(inserted, into: entries)
+        let first = entries.indices.first { entries[$0] != merged[$0] } ?? entries.count
+        let lines = data(of: entries.count)
+        let kept = lines.prefix(first).reduce(0) { $0 + $1.count + 1 }
+        guard ftruncate(locked.descriptor, off_t(kept)) == 0 else {
+            throw MobileControlError.message("cannot truncate \(file.path): \(String(cString: strerror(errno)))")
+        }
+        try locked.append(merged[first...].reduce(into: Data()) { $0.append(try Self.line($1)) })
+    }
+
+    /// The journal's first count lines, without their newlines.
+    private func data(of count: Int) -> [Data] {
+        guard let data = FileManager.default.contents(atPath: file.path) else { return [] }
+        return data.split(separator: 0x0A, omittingEmptySubsequences: false).prefix(count).map { Data($0) }
     }
 
     static var encoder: JSONEncoder {

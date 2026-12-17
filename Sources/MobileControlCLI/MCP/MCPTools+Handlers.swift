@@ -157,16 +157,19 @@ extension MCPTools {
         guard let session = try automation.session() else {
             return .text("\(automation.device.name) has no session", isError: true)
         }
-        if let mark = request.mark {
+        if request.mark != nil || request.note != nil {
             let others: [Any?] = [
                 request.exportPlan, request.run, request.lastRun, request.marked, request.keepReads, request.since,
                 request.lastSteps,
             ]
-            guard others.allSatisfy({ $0 == nil }) else {
-                return .text("mark goes with no argument other than device", isError: true)
+            guard others.allSatisfy({ $0 == nil }), request.mark == nil || request.note == nil else {
+                return .text("mark and note each go with no argument other than device", isError: true)
             }
-            let seq = try session.journal.mark(mark.edge, mark.name)
-            return .text("#\(seq) mark \(mark.edge.rawValue) \(mark.name)")
+            if let mark = request.mark {
+                let seq = try session.journal.mark(mark.edge, mark.name)
+                return .text("#\(seq) mark \(mark.edge.rawValue) \(mark.name)")
+            }
+            return .text("#\(try session.journal.note(request.note ?? "")) note")
         }
         let entries = try session.journal.entries()
         let range = try JournalRange(run: request.run, lastRun: request.lastRun ?? false, mark: request.marked)

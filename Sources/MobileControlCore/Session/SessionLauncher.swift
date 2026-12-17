@@ -13,6 +13,9 @@ public struct SessionOptions: Sendable {
     /// Whether a command started the session for itself and the commands
     /// after it. Nobody stops it: it ends after its idle timeout.
     public var lingers: Bool
+    /// The narrate worker's command, which records the Mac's microphone
+    /// until the session stops. Nil for no narration.
+    public var narrator: [String]?
 
     /// The idle timeout of a session a command starts for itself: long
     /// enough for a script's next command, short enough to free the device
@@ -121,16 +124,27 @@ public struct SessionLauncher: Sendable {
         }
         try store.save(record)
         try record.journal.append(.sessionStarted(device: device, directory: directory))
+        if let narrator = options.narrator {
+            do {
+                record.narration = try Narrator.start(narrator, into: directory.appending(path: "narration.m4a"))
+            } catch {
+                try stop(record)
+                throw error
+            }
+            try store.save(record)
+        }
         return record
     }
 
-    /// Ends the session, its log streams and consoles, and writes the device log of
-    /// each app the session acted on. Returns what the session left. A
-    /// runner that does not answer stop, or an xcodebuild that does not end
-    /// after it, is ended with signals.
+    /// Ends the session, its narration, log streams and consoles, and writes
+    /// the device log of each app the session acted on. The narration's
+    /// entries go into the journal before the stop's. Returns what the
+    /// session left. A runner that does not answer stop, or an xcodebuild
+    /// that does not end after it, is ended with signals.
     @discardableResult
     public func stop(_ record: SessionRecord) throws -> StoppedSession {
         defer { store.remove(record.device.identifier) }
+        if let narration = record.narration { Narrator.requestStop(narration) }
         SessionStore.stopProcesses(of: record)
         var logs: [URL] = []
         if let recorder = record.deviceLogRecorder {
@@ -158,6 +172,7 @@ public struct SessionLauncher: Sendable {
             }
         }
         let logErrors = LogLine.folded(try logs.flatMap { AppLog.errors(try Data(contentsOf: $0)) })
+        if let narration = record.narration { Narrator.wait(for: narration) }
         try record.journal.append(.sessionStopped(logs: logs.map(\.path), logErrors: logErrors))
         return StoppedSession(directory: record.directory.path, logs: logs.map(\.path))
     }

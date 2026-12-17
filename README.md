@@ -96,7 +96,7 @@ indented on a terminal and compact otherwise.
 mobile-control devices [query] [--available-only] [--json]
 mobile-control activate-device [--device <name or UDID>]  # boot a simulator, or check a device is unlocked
 mobile-control apps [query] [--device <name or UDID>] [--json]
-mobile-control session start [--device-log] [--idle-timeout 1800] | stop | status
+mobile-control session start [--device-log] [--narrate] [--idle-timeout 1800] | stop | status
 mobile-control build [--device <name or UDID>]            # build and sign the runner now
 mobile-control install build/Example.app                  # or an .ipa
 mobile-control uninstall <bundle-id>
@@ -192,12 +192,18 @@ mobile-control increase-contrast true                                 # or false
 ### Recordings and the journal
 
 ```sh
-mobile-control record start [--quality 0.6] [--fps 60] | stop  # the screen, on demand
-mobile-control clip recording.mp4 12.5 20                      # seconds 12.5 to 20 of a recording
-mobile-control journal [--since N] [--follow]                  # the session in short, or new entries
+mobile-control record start [--quality 0.6] [--fps 60] [--narrate] | stop  # the screen, on demand
+mobile-control clip recording.mp4 12.5 20                                  # seconds 12.5 to 20 of a recording
+mobile-control journal [--since N] [--follow]                              # the session in short, or new entries
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
-mobile-control journal mark start login | mark stop login      # name a range of the journal
+mobile-control journal mark start login | mark stop login                  # name a range of the journal
+mobile-control journal note "the list jumped here"                         # why this moment matters
 ```
+
+`session start --narrate` and `record start --narrate` record the Mac's
+microphone. When they stop, each spoken sentence becomes a note in the
+journal at its time, and "mark start login" a mark. See
+[Narration](docs/sessions.md#narration).
 
 ### Plans
 

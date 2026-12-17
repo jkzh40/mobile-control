@@ -21,6 +21,8 @@ public final class StreamRecorder: @unchecked Sendable {
     public static let firstFrameTimeout: TimeInterval = 15
 
     public let file: URL
+    /// The Mac's time at the video's start: when its first frame arrived.
+    public private(set) var started = Date()
     private var stream: FrameStream?
     private let queue = DispatchQueue(label: "mobile-control.recorder")
     private let backlog = Locked(0)
@@ -38,6 +40,7 @@ public final class StreamRecorder: @unchecked Sendable {
         var failure: String?
         var lastTime: Double?
         var lastArrival: TimeInterval?
+        var firstArrival: TimeInterval?
     }
 
     public struct Summary: Codable, Sendable {
@@ -69,6 +72,9 @@ public final class StreamRecorder: @unchecked Sendable {
         if let failure = state.get().failure {
             stream?.stop()
             throw MobileControlError.message("cannot record: \(failure)")
+        }
+        if let arrival = state.get().firstArrival {
+            started = Date(timeIntervalSinceNow: arrival - ProcessInfo.processInfo.systemUptime)
         }
     }
 
@@ -108,7 +114,10 @@ public final class StreamRecorder: @unchecked Sendable {
             defer { backlog.modify { $0 -= 1 } }
             guard state.get().failure == nil else { return }
             do {
-                if pipeline == nil { pipeline = try Pipeline(file: file, first: frame) }
+                if pipeline == nil {
+                    pipeline = try Pipeline(file: file, first: frame)
+                    state.modify { $0.firstArrival = frame.arrival }
+                }
                 // A still screen sends no next frame, so the first one waits
                 // for the encoder as long as the start does.
                 let wait =
