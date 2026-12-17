@@ -178,7 +178,7 @@ step's `seconds` and `timing` cover only its last play. See
 ### `performed`
 
 True on a failed step whose action ran, such as a tap whose changes cannot be
-read.
+read, or an `adjust` that moved its element and missed the target.
 
 ### `context`
 

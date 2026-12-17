@@ -51,7 +51,9 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 // Where a slider's thumb centre is at the slider's minimum and at its
-// maximum, in screen points as synthesized events take them.
+// maximum, in the app's points in its interface orientation, as the tree's
+// frames are. Synthesized events take screen points, which differ in
+// landscape.
 @interface MCSliderTrack : NSObject
 @property(nonatomic, readonly) CGPoint minimum;
 @property(nonatomic, readonly) CGPoint maximum;

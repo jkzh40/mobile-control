@@ -45,6 +45,9 @@ final class CommandExecutor {
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
+    /// Whether the running step's action has touched the app, though it
+    /// may throw after: adjust after a slide, or after XCTest scrolled a wheel.
+    private var acted = false
     /// Seconds of the running step's lookups inside its action, which count
     /// as lookup: the hit tests at the element's centre, and XCUITest's
     /// queries for an element the snapshot did not show.
@@ -97,6 +100,7 @@ final class CommandExecutor {
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
         var baseline = lastEntries
         resolvedSelector = nil
+        acted = false
         lookupSeconds = 0
         var timing = StepTiming()
         issues.begin()
@@ -161,7 +165,7 @@ final class CommandExecutor {
         } else {
             self.watched = nil
         }
-        if ran, result.status == .failed { result.performed = true }
+        if ran || acted, result.status == .failed { result.performed = true }
         result.timing = timing
         result.seconds = Date().timeIntervalSince(started)
         return result
@@ -701,10 +705,10 @@ final class CommandExecutor {
     /// sliderTolerance, at most sliderSlides times. Each slide moves the
     /// finger as far as the position is off, less the overshoot of the slide
     /// before. XCTest reads the slider's position, and the slider reports
-    /// its track.
+    /// its track in the app's points, as the tree's frames are.
     private func slide(
         _ element: XCUIElement, of node: ElementNode, at accessibilityElement: any XCUIElementSnapshot,
-        to position: Double
+        in appFrame: CGRect, to position: Double
     ) throws {
         let ends = try MCEventSynthesis.sliderTrack(ofElement: accessibilityElement)
         let track = SliderTrack(
@@ -729,7 +733,9 @@ final class CommandExecutor {
             let direction: Double = position > reached ? 1 : -1
             let points = (position - reached) * track.length - overshoot * direction
             let path = track.fingerPath(from: reached, toward: position, moving: points, lead: Self.sliderLead)
-            try touches.slide(through: path.map { CGPoint(x: $0.x, y: $0.y) }, speed: Self.sliderSpeed)
+            try touches.slide(
+                through: path.map { CGPoint(x: $0.x, y: $0.y) }, in: appFrame, speed: Self.sliderSpeed)
+            acted = true
             let before = reached
             reached = Double(element.normalizedSliderPosition)
             slides.append(reached)
@@ -750,6 +756,7 @@ final class CommandExecutor {
                 throw RunnerError("adjust with value sets a pickerWheel, and \(line) is not one")
             }
             let recorded = issues.count
+            acted = true
             element.adjust(toPickerWheelValue: value)
             if issues.count > recorded {
                 let reached = try reread(accessibilityElement)?.value
@@ -761,7 +768,7 @@ final class CommandExecutor {
             guard node.type == ElementTypeName.slider.rawValue else {
                 throw RunnerError("adjust with position sets a slider, and \(line) is not one")
             }
-            try slide(element, of: node, at: accessibilityElement, to: position)
+            try slide(element, of: node, at: accessibilityElement, in: snapshot.tree.frame.cgRect, to: position)
         }
         guard var after = try reread(accessibilityElement) else {
             throw RunnerError("\(line) cannot be read after adjust")

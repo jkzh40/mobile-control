@@ -44,6 +44,18 @@
       "bundleIdentifier": "com.apple.Preferences"
     },
     {
+      "id": "find-display",
+      "action": "scrollTo",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.displayAndBrightness",
+        "within": {
+          "type": "collectionView",
+          "identifier": "com.apple.settings.sidebar.collectionView"
+        }
+      }
+    },
+    {
       "id": "display",
       "action": "tap",
       "selector": {

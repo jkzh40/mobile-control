@@ -314,7 +314,7 @@ from 0 to 1, and fails unless the element reaches it.
   it saw, until the position is within 0.005, at most four times. On an
   iPad Pro, that took two slides and about 3.7 s. XCTest's own
   `adjust(toNormalizedSliderPosition:)` drags fast once, and ended up to
-  0.15 away from the target.
+  0.15 away from the target. A slide works in portrait and in landscape.
 - The step fails when the selector matches neither a picker wheel nor a
   slider, or the element does not reach the target. It reports `changes` like
   any action, and its output is the element read after the step.
