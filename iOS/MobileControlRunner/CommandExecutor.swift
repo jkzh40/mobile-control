@@ -527,7 +527,8 @@ final class CommandExecutor {
         func keys() -> String { keyboard.namedKeys.map(CompactTree.line).joined(separator: "; ") }
         guard let key = keyboard.hideKey else {
             throw RunnerError(
-                "the keyboard has no \"\(ElementNode.hideKeyboardLabel)\" key, as on an iPhone. Its keys: \(keys())")
+                "the keyboard has no key labelled \"\(ElementNode.hideKeyboardLabel)\". An iPhone keyboard has none, and the label is matched in English. Its keys: \(keys())"
+            )
         }
         let touches = try synthesizer()
         guard let centre = touches.centre(of: key.frame, in: tree.frame) else {
@@ -538,7 +539,7 @@ final class CommandExecutor {
         while tree.keyboard != nil {
             guard Date() < deadline else {
                 throw RunnerError(
-                    "the keyboard still shows \(Self.keyboardHideWait) s after a tap on its hide key. Its keys: \(keys())"
+                    "the keyboard still shows \(Int(Self.keyboardHideWait)) s after a tap on its hide key. Its keys: \(keys())"
                 )
             }
             Thread.sleep(forTimeInterval: 0.1)

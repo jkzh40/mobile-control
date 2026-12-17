@@ -222,7 +222,8 @@ The keyboard covers the lower part of the screen after a `type`.
 
 - It taps the key labelled `Hide keyboard`, which the iPad keyboard has at
   its lower right. XCTest's private `dismissKeyboard` finds the key by the
-  same label. The field keeps its text.
+  same label. The field keeps its text. The label is matched in English,
+  so the step may fail on a device in another language.
 - It succeeds once a snapshot shows no keyboard, within 2 s of the tap.
   Without a keyboard it succeeds at once and does nothing.
 - An iPhone keyboard has no hide key, so the step fails there. The error

@@ -77,6 +77,8 @@ buttons that the snapshot types as buttons.
 - A step whose element's centre lies under the keyboard, and is not a
   keyboard key, fails at once without tapping. Such a tap would press a
   key, or on iPadOS 27.2.1 land between keys and succeed without effect.
+  Hide the keyboard first with
+  [`hideKeyboard`](plans.md#hiding-the-keyboard).
 - To check that a disabled element is disabled, use `assert` with
   `enabled: false`. A tap on it fails.
 - A step that reads the app's elements or frame fails at once when the app is
