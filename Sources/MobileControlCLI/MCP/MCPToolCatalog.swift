@@ -168,7 +168,11 @@ enum MCPToolCatalog {
             """
             Capture the screen as a JPEG, 1024 px on the long edge unless maxSize says otherwise. Crop it to a ref \
             or a region. Use it for what tree does not show: images, colour, rendered content. The full PNG stays \
-            in the session directory.
+            in the session directory, and the reply names it as screenshot. The reply also gives the JPEG's width \
+            and height in pixels, the screen's size in points, and origin and pointsPerPixel. The JPEG's pixel (px, \
+            py) is at the point (origin.x + px × pointsPerPixel, origin.y + py × pointsPerPixel). Convert with \
+            them before tapAt in points, or find the element with element_at. Of an uncropped JPEG, px / width and \
+            py / height are normalized coordinates.
             """,
             [
                 "device": deviceProperty,

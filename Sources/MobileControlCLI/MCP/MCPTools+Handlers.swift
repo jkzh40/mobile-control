@@ -58,9 +58,22 @@ extension MCPTools {
         let report = try reportOf(try request.steps(crop), request.device)
         guard report.succeeded else { return try .json(report, isError: true) }
         let (path, image) = try crop.image(from: report)
-        var result = ToolResult.text(path)
-        result.addImage(image, mimeType: "image/jpeg")
+        var result = try ToolResult.json(ScreenshotReply(screenshot: path, mapping: image.mapping))
+        result.addImage(image.data, mimeType: "image/jpeg")
         return result
+    }
+
+    private struct ScreenshotReply: Encodable {
+        let screenshot: String
+        let mapping: ImageMapping
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(screenshot, forKey: .screenshot)
+            try mapping.encode(to: encoder)
+        }
+
+        enum CodingKeys: String, CodingKey { case screenshot }
     }
 
     /// The most frames watch returns as images: each costs the model far more

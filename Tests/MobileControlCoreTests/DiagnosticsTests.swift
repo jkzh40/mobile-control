@@ -227,9 +227,29 @@ final class DiagnosticsTests: XCTestCase {
                     output: .artifact(Artifact(fileExtension: "png", path: file.path, scale: 2))),
             ], videos: [])
 
-        let cropped = try size(of: crop.image(from: report).image)
+        let cropped = try size(of: crop.image(from: report).image.data)
         XCTAssertEqual(cropped.width, 100)
         XCTAssertEqual(cropped.height, 50)
+    }
+
+    /// Fails when the mapping a model reads off a scaled or cropped screenshot
+    /// stops leading back to the screen's points.
+    func testAnEncodedScreenshotMapsItsPixelsToPoints() throws {
+        let png = try image(width: 400, height: 200)
+        let scaled = try ModelImage.encode(png: png, crop: nil, scale: 2, longEdge: 100, as: .jpeg).mapping
+        XCTAssertEqual(
+            scaled,
+            ImageMapping(
+                width: 100, height: 50, screen: .init(width: 200, height: 100), origin: Point(x: 0, y: 0),
+                pointsPerPixel: 2))
+        let cropped = try ModelImage.encode(
+            png: png, crop: Frame(x: 10, y: 20, width: 100, height: 50), scale: 2, longEdge: 50, as: .jpeg
+        ).mapping
+        XCTAssertEqual(
+            cropped,
+            ImageMapping(
+                width: 50, height: 25, screen: .init(width: 200, height: 100), origin: Point(x: 10, y: 20),
+                pointsPerPixel: 2))
     }
 
     private func image(width: Int, height: Int) throws -> Data {
