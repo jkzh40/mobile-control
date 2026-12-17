@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "commands": [
@@ -19,7 +19,8 @@
         "type": "textField",
         "identifier": "login.email"
       },
-      "text": "${EMAIL}"
+      "text": "${EMAIL}",
+      "clear": true
     },
     {
       "id": "enter-password",
@@ -28,7 +29,8 @@
         "type": "secureTextField",
         "identifier": "login.password"
       },
-      "text": "${PASSWORD}"
+      "text": "${PASSWORD}",
+      "clear": true
     },
     {
       "id": "submit",

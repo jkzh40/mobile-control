@@ -351,20 +351,24 @@ final class CommandExecutor {
             return try acting(
                 on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, seconds: seconds) },
                 on: { $0.press(forDuration: seconds) })
-        case .type(let query?, let text):
+        case .type(let query?, let text, let clear):
             let app = try current()
             return try acting(
                 on: query, in: elementTree,
                 at: {
                     try $0.tap(at: $1, in: $2)
+                    if clear { try emptyFocusedField(in: app, redacted: redactsText) }
                     try type(text, into: app, redacted: redactsText)
                 },
                 on: {
                     $0.tap()
-                    if redactsText { try typeRedacted(text, into: app) } else { $0.typeText(text) }
+                    if clear { try emptyFocusedField(in: app, redacted: redactsText) }
+                    if redactsText { try typeRedacted(text, into: app) } else if !text.isEmpty { $0.typeText(text) }
                 })
-        case .type(nil, let text):
-            try type(text, into: try current(), redacted: redactsText)
+        case .type(nil, let text, let clear):
+            let app = try current()
+            if clear { try emptyFocusedField(in: app, redacted: redactsText) }
+            try type(text, into: app, redacted: redactsText)
             return nil
         case .key(let key):
             try current().typeText(key.text)
@@ -461,20 +465,50 @@ final class CommandExecutor {
     }
 
     private func type(_ text: String, into app: XCUIApplication, redacted: Bool) throws {
-        if redacted { try typeRedacted(text, into: app) } else { app.typeText(text) }
+        if redacted { try typeRedacted(text, into: app) } else if !text.isEmpty { app.typeText(text) }
     }
 
     /// XCTest's typeText checks focus before it types. The redacted event
-    /// does not, and without focus it types nowhere and succeeds. The wait
-    /// covers a keyboard that is still coming up after the tap.
+    /// does not, and without focus it types nowhere and succeeds.
     private func typeRedacted(_ text: String, into app: XCUIApplication) throws {
         try MCEventSynthesis.silenceDebugLog()
-        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
-        guard focused.firstMatch.waitForExistence(timeout: 2) else {
-            throw RunnerError("no element has keyboard focus to type into")
-        }
+        _ = try focusedElement(in: app)
         try MCEventSynthesis.synthesizeRedactedText(
             text, interfaceOrientation: try MCEventSynthesis.interfaceOrientation(of: app).intValue)
+    }
+
+    /// The wait covers a keyboard that is still coming up after a tap. It
+    /// takes 1 s on a device even when the element exists, so a check
+    /// that it exists comes first.
+    private func focusedElement(in app: XCUIApplication) throws -> XCUIElement {
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true"))
+            .firstMatch
+        guard focused.exists || focused.waitForExistence(timeout: 2) else {
+            throw RunnerError("no element has keyboard focus to type into")
+        }
+        return focused
+    }
+
+    /// Command-A selects the whole text wherever the tap left the cursor.
+    /// Command-Down Arrow, which would move the cursor to the end for
+    /// deletes, does nothing in a SwiftUI TextField.
+    private func emptyFocusedField(in app: XCUIApplication, redacted: Bool) throws {
+        // The field may already hold the secret, such as from an earlier run, and XCTest logs the value it reads.
+        if redacted { try MCEventSynthesis.silenceDebugLog() }
+        let field = try focusedElement(in: app)
+        guard !Self.text(of: field).isEmpty else { return }
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        let left = Self.text(of: field)
+        guard left.isEmpty else {
+            throw RunnerError("the field still holds \"\(left)\" after Select All and delete")
+        }
+    }
+
+    /// An empty field's value is its placeholder.
+    private static func text(of field: XCUIElement) -> String {
+        let value = field.value as? String ?? ""
+        return value == field.placeholderValue ? "" : value
     }
 
     private func synthesizer() throws -> TouchSynthesizer {
@@ -668,7 +702,7 @@ extension Command {
 
     var actsOnElement: Bool {
         switch self {
-        case .tap, .doubleTap, .press, .type(_?, _): true
+        case .tap, .doubleTap, .press, .type(_?, _, _): true
         default: false
         }
     }

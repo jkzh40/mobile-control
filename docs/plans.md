@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 10,
+  "version": 11,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -109,7 +109,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, is enabled and nothing covers its centre, or text or an image on the screen. See [How actions find elements](reports.md#how-actions-find-elements) |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
-| `type` | `text`, optional `selector` and `timeout` | Tap the element and type, or type into the focused element |
+| `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
 | `key` | `key` | Press return, delete, tab or space on the focused element's keyboard |
 | `swipe` | `direction`, optional `selector` | Swipe up, down, left or right |
 | `scrollTo` | `selector`, `direction` (up), `maxSwipes` (10) | Swipe until the element shows. See [Scrolling to an element](#scrolling-to-an-element) |
@@ -190,6 +190,26 @@ then an identifier, then a label.
 - The shortcuts take `--id`, `--id-prefix`, `--label`, `--label-contains`,
   `--label-matches`, `--value`, `--value-contains` and `--value-matches`.
   `--within-type`, `--within-id` and `--within-label` build `within`.
+
+## Emptying a field
+
+`type` adds to what the field holds. With `clear: true` it empties the
+focused field before it types. Without `text`, it only empties the field.
+
+```json
+{"action": "type", "selector": {"identifier": "Name"}, "text": "New name", "clear": true}
+{"action": "type", "clear": true}
+```
+
+- The runner presses Command-A and delete. Deletes from the cursor would
+  leave the text after it: a tap puts the cursor where it lands, in UIKit
+  and SwiftUI fields alike.
+- A field that shows its placeholder counts as empty, and the step types
+  at once.
+- The step fails when the field still holds text, and the error shows the
+  value. A secure field shows one dot per character.
+- With a secret in `text`, the runner turns off XCTest's debug log before
+  it reads the field.
 
 ## Scrolling to an element
 
@@ -300,6 +320,7 @@ does not log. From that step to the end of the session, the runner turns off
 XCTest's debug log, which shows the value of each element XCTest reads. So
 the session's `xcodebuild.log` and `Session.xcresult` do not record the
 value. The step needs the keyboard focus within 2 s and fails without it.
+A `type` step with `clear: true` needs it too.
 
 ## Plans that run plans
 
