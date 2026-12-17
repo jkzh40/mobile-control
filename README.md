@@ -20,7 +20,8 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
 - **Replayable plans.** The session journal exports a plan that `run` plays
   back, with variables, secrets and JUnit reports.
 - **Taps that check the screen.** A tap at coordinates from a stale
-  screenshot fails, and so does a tap on an element under the keyboard.
+  screenshot fails. So does a tap on an element that another element
+  covers, the keyboard included, or that is disabled.
 - **One Swift binary** with no Node, Appium, go-ios or telemetry.
 
 Median of 10 runs in Settings on an 11-inch iPad Pro (M2), iPadOS 27.2.1,

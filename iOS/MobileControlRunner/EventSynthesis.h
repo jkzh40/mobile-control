@@ -1,7 +1,7 @@
 // Private XCTest calls: touch paths played as one synthesized event, text
 // typed as one redacted event, XCTest's debug log turned off, the idle waits
 // around each action bounded or turned off, the app's process identifier,
-// the apps in front, and screen captures with an encoding and the interface
+// the apps in front, the element at a point, and screen captures with an encoding and the interface
 // orientation.
 // They use undocumented classes, selectors and functions of XCTest's
 // frameworks (Xcode 26 and 27), found by name at run time.
@@ -20,6 +20,25 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) CGPoint point;
 @property(nonatomic, readonly) NSTimeInterval offset;
 - (instancetype)initWithPoint:(CGPoint)point offset:(NSTimeInterval)offset;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+// The element the system's accessibility hit test finds at a point.
+@interface MCHit : NSObject
+// The child index of each element from the snapshot's root down to the
+// element at the point. When the snapshot does not hold that element, the
+// path leads to its nearest ancestor that the snapshot holds. Nil when no
+// ancestor is in the snapshot.
+@property(nonatomic, readonly, nullable) NSArray<NSNumber *> *path;
+// Whether the element belongs to another app's process, such as SpringBoard's.
+@property(nonatomic, readonly) BOOL inAnotherApp;
+// The element and its descendants, when the snapshot does not hold it. Its
+// frames are as the system reports them, not turned to the app's interface
+// orientation.
+@property(nonatomic, readonly, nullable) id<XCUIElementSnapshot> element;
+- (instancetype)initWithPath:(nullable NSArray<NSNumber *> *)path
+                     element:(nullable id<XCUIElementSnapshot>)element
+                inAnotherApp:(BOOL)inAnotherApp NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
@@ -61,6 +80,11 @@ NS_ASSUME_NONNULL_BEGIN
 // landscape.
 + (nullable id<XCUIElementSnapshot>)snapshotOfApplication:(XCUIApplication *)application
                                                  error:(NSError **)error __attribute__((swift_error(nonnull_error)));
+// Finds the element at point, in screen points as synthesized events take
+// them, with the accessibility system's hit test, and its place in snapshot.
++ (nullable MCHit *)hitAtScreenPoint:(CGPoint)point
+                          inSnapshot:(id<XCUIElementSnapshot>)snapshot
+                               error:(NSError **)error;
 // The pids of the apps the accessibility system reports in front. XCTest's
 // state of an app it activated earlier keeps reporting it in front after
 // another app comes forward, until a query touches it.

@@ -51,6 +51,26 @@ final class HitTestTests: XCTestCase {
         XCTAssertNil(app.keyboard(covering: Point(x: 50, y: 30), apartFrom: field))
     }
 
+    func testATapReachesTheElementThroughItselfADescendantOrAContainerBelowTheWindow() {
+        let magnifier = node("magnifier", Frame(x: 0, y: 0, width: 10, height: 10))
+        let field = node("field", Frame(x: 0, y: 0, width: 50, height: 10), [magnifier])
+        let row = node("row", Frame(x: 0, y: 5, width: 50, height: 20))
+        var window = node("window", Frame(x: 0, y: 0, width: 100, height: 100), [field, row])
+        window.type = "window"
+        let app = node("app", Frame(x: 0, y: 0, width: 100, height: 100), [window])
+
+        XCTAssertNil(magnifier.tapObstacle(hit: [app, window, field, magnifier]))
+        XCTAssertNil(field.tapObstacle(hit: [app, window, field, magnifier]))
+        XCTAssertNil(magnifier.tapObstacle(hit: [app, window, field]))
+        XCTAssertEqual(row.tapObstacle(hit: [app, window, field]), .covered(field))
+        XCTAssertEqual(row.tapObstacle(hit: [app, window]), .covered(window))
+        XCTAssertEqual(window.tapObstacle(hit: [app]), .covered(app))
+
+        var disabled = row
+        disabled.enabled = false
+        XCTAssertEqual(disabled.tapObstacle(hit: [app, window, disabled]), .disabled)
+    }
+
     func testAPointOutsideFindsNothingAndTheResultHasNoChildren() {
         XCTAssertEqual(window.path(to: Point(x: 150, y: 15)), [])
         XCTAssertTrue(window.path(to: Point(x: 5, y: 15)).allSatisfy { $0.children == nil })

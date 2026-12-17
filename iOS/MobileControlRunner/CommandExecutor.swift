@@ -40,9 +40,15 @@ final class CommandExecutor {
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
-    /// Seconds of the running step's XCUITest queries for an element the
-    /// snapshot did not show, which count as lookup, not action.
-    private var queriedSeconds = 0.0
+    /// Seconds of the running step's lookups inside its action, which count
+    /// as lookup: the hit tests at the element's centre, and XCUITest's
+    /// queries for an element the snapshot did not show.
+    private var lookupSeconds = 0.0
+    /// The wait between snapshots while an element action waits for another
+    /// element to leave its element's centre, or for its element to be
+    /// enabled. A toast or a closing sheet covers the centre for a moment.
+    /// assert waits as long between its snapshots.
+    static let obstacleRetryWait: TimeInterval = 0.1
 
     init(issues: IssueLog, screen: ScreenCapture) {
         self.issues = issues
@@ -68,7 +74,7 @@ final class CommandExecutor {
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
         var baseline = lastEntries
         resolvedSelector = nil
-        queriedSeconds = 0
+        lookupSeconds = 0
         var timing = StepTiming()
         issues.begin()
         var result: StepResult
@@ -77,7 +83,7 @@ final class CommandExecutor {
             if step.command.readsApp { try requireForeground() }
             // An action on an element finds it in a snapshot, which is also
             // the baseline of its changes.
-            let elementTree = step.command.actsOnElement ? try snapshot() : nil
+            let elementTree = step.command.actsOnElement ? try capture() : nil
             if reportsChanges, elementTree != nil {
                 baseline = lastEntries
             } else if reportsChanges, baseline == nil, try process()?.state.isForeground == true {
@@ -87,8 +93,8 @@ final class CommandExecutor {
             let performing = Date()
             let read = performing.timeIntervalSince(started)
             defer {
-                timing.lookup = read + queriedSeconds
-                timing.action = Date().timeIntervalSince(performing) - queriedSeconds
+                timing.lookup = read + lookupSeconds
+                timing.action = Date().timeIntervalSince(performing) - lookupSeconds
             }
             let output = try perform(step.command, elementTree: elementTree, redactsText: redactsText)
             ran = true
@@ -229,17 +235,26 @@ final class CommandExecutor {
 
     // MARK: - Snapshots
 
+    /// A snapshot of the app as XCTest gives it, and as a tree with the
+    /// session's refs, node for node.
+    private struct Snapshot {
+        let tree: ElementNode
+        let elements: any XCUIElementSnapshot
+    }
+
     /// A snapshot of the app with the session's refs. A full one becomes the
     /// baseline of later changes.
-    private func snapshot(maxDepth: Int? = nil) throws -> ElementNode {
+    private func snapshot(maxDepth: Int? = nil) throws -> ElementNode { try capture(maxDepth: maxDepth).tree }
+
+    private func capture(maxDepth: Int? = nil) throws -> Snapshot {
         let app = try current()
-        let snapshot = try MCEventSynthesis.snapshot(of: app) ?? app.snapshot()
-        let tree = refs.assign(ElementFinder.node(of: snapshot, depth: 0, maxDepth: maxDepth))
+        let elements = try MCEventSynthesis.snapshot(of: app) ?? app.snapshot()
+        let tree = refs.assign(ElementFinder.node(of: elements, depth: 0, maxDepth: maxDepth))
         if maxDepth == nil {
             lastTree = tree
             lastEntries = CompactTree.entries(tree).entries
         }
-        return tree
+        return Snapshot(tree: tree, elements: elements)
     }
 
     /// Snapshots until the compact-tree entries hold for quiet seconds and
@@ -284,7 +299,7 @@ final class CommandExecutor {
     // MARK: - Commands
 
     /// elementTree is the snapshot an action on an element finds it in.
-    private func perform(_ command: Command, elementTree: ElementNode?, redactsText: Bool) throws -> Output? {
+    private func perform(_ command: Command, elementTree: Snapshot?, redactsText: Bool) throws -> Output? {
         switch command {
         case .launch(let launch):
             let app = use(launch.bundleIdentifier)
@@ -549,39 +564,89 @@ final class CommandExecutor {
         }
     }
 
-    /// Acts at the centre of the selector's element when tree, a fresh
-    /// snapshot, shows it inside the app, and otherwise on the element
-    /// XCUITest finds, which waits for it and scrolls to it. XCUITest's query
-    /// can miss an element the snapshot shows: on iOS 27 it types some
-    /// SwiftUI buttons as other. Fails without acting when the keyboard
-    /// covers the centre, where the tap would press a key.
+    /// Acts at the centre of the selector's element when snapshot, a fresh
+    /// one, shows it inside the app, and otherwise on the element XCUITest
+    /// finds, which waits for it and scrolls to it. XCUITest's query can miss
+    /// an element the snapshot shows: on iOS 27 it types some SwiftUI buttons
+    /// as other. Fails without acting when the keyboard covers the centre,
+    /// where the tap would press a key. When another element covers the
+    /// centre or the element is disabled, it takes snapshots until the query's
+    /// timeout, and then fails without acting.
     private func acting(
-        on query: ElementQuery, in tree: ElementNode?, at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void,
-        on element: (XCUIElement) throws -> Void
+        on query: ElementQuery, in snapshot: Snapshot?,
+        at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void, on element: (XCUIElement) throws -> Void
     ) throws -> Output {
         let touches = try synthesizer()
-        if let tree, let node = query.selector.match(in: tree),
-            let centre = touches.centre(of: node.frame, in: tree.frame)
+        let deadline = Date().addingTimeInterval(query.timeout)
+        var snapshot = snapshot
+        while let current = snapshot, let node = query.selector.match(in: current.tree),
+            let centre = touches.centre(of: node.frame, in: current.tree.frame)
         {
+            let tree = current.tree
             if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+            let name = [node.ref, node.type].compactMap { $0 }.joined(separator: " ")
             if let keyboard = tree.keyboard(covering: node.frame.center, apartFrom: node) {
-                let name = [node.ref, node.type].compactMap { $0 }.joined(separator: " ")
                 let keyboardName = keyboard.ref.map { "the keyboard \($0)" } ?? "the keyboard"
                 throw RunnerError(
                     "the centre of \(name) is under \(keyboardName), so a tap would press a key: dismiss the "
                         + "keyboard or scroll the element above it first")
             }
-            try point(touches, centre, tree.frame.cgRect)
-            return .element(ElementSnapshot(node))
+            let checking = Date()
+            guard let obstacle = try obstacle(to: node, at: centre, in: current) else {
+                lookupSeconds += Date().timeIntervalSince(checking)
+                try point(touches, centre, tree.frame.cgRect)
+                return .element(ElementSnapshot(node))
+            }
+            guard Date() < deadline else {
+                let after = query.timeout > 0 ? " after \(query.timeout) s" : ""
+                switch obstacle {
+                case .disabled:
+                    throw RunnerError("\(name) is disabled\(after)")
+                case .covered(let line):
+                    throw RunnerError("the centre of \(name) is under \(line)\(after), which would take the tap")
+                }
+            }
+            Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
+            snapshot = try capture()
+            lookupSeconds += Date().timeIntervalSince(checking)
         }
         let querying = Date()
         let found: XCUIElement
         do {
-            defer { queriedSeconds += Date().timeIntervalSince(querying) }
-            found = try ElementFinder(app: current()).existing(located(query))
+            defer { lookupSeconds += Date().timeIntervalSince(querying) }
+            let tenths = (max(0, deadline.timeIntervalSince(querying)) * 10).rounded() / 10
+            let remaining = ElementQuery(query.selector, timeout: tenths)
+            found = try ElementFinder(app: current()).existing(located(remaining))
         }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
+    }
+
+    private enum Obstacle {
+        case disabled
+        /// Another element at the centre, as its tree line.
+        case covered(String)
+    }
+
+    /// What keeps a tap at centre, a fraction of the app's frame, from
+    /// reaching node, by the accessibility hit test at centre.
+    private func obstacle(to node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Obstacle? {
+        let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
+        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements)
+        let outside = hit.element.map { CompactTree.line(ElementFinder.node(of: $0, depth: 0, maxDepth: 0)) }
+        guard let path = hit.path else {
+            let line = outside ?? "an element"
+            return .covered(hit.inAnotherApp ? "another app's \(line)" : "\(line) outside the app's tree")
+        }
+        guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
+            throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
+        }
+        switch node.tapObstacle(hit: chain) {
+        case nil: return nil
+        case .disabled: return .disabled
+        case .covered(let nearest):
+            return .covered(outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest))
+        }
     }
 }
 

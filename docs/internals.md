@@ -1,6 +1,6 @@
 # Private XCTest APIs
 
-The runner uses undocumented parts of XCTest's frameworks in eleven places. It
+The runner uses undocumented parts of XCTest's frameworks in twelve places. It
 finds them by name at run time in `EventSynthesis.m`. An Xcode that changes
 one fails the step with an error naming what is missing.
 
@@ -14,6 +14,7 @@ one fails the step with an error naming what is missing.
 | Telling that the app exited | `XCUIApplication`'s `processID` |
 | Telling that the app is in front before a step reads its elements, and after `launch` and `activate` | `XCUIDevice`'s `accessibilityInterface` and its `activeApplications` |
 | Naming the apps in front when a step cannot read its app | The accessibility interface's `attributesForElement:attributes:error:` for the label attribute that `XCElementSnapshot`'s `axAttributesForElementSnapshotKeyPaths:isMacOS:` gives |
+| The check that a tap at an element's centre reaches it | The accessibility interface's `hitTestElement:withPoint:error:`, which ignores its element and asks the test daemon. `accessibilityElementForElementAtPoint:error:` asserts that it runs only on macOS. `XCElementSnapshot`'s `accessibilityElement` places the hit in the snapshot. An element the snapshot lacks is placed through its `parent` attribute, as XCTest's own hit test does |
 | Screen capture | `XCTRunnerDaemonSession`'s `requestScreenshotWithRequest:withReply:` with an `XCTScreenshotRequest` and an `XCTImageEncoding`, its `getInterfaceOrientationWithReply:`, and `XCUIScreen`'s `displayID` |
 
 ## Snapshots
