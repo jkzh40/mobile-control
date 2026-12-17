@@ -11,6 +11,18 @@ import XCTest
 final class CommandExecutor {
     /// The most changed lines a step reports.
     static let changesLimit = 120
+    /// The longest launch and activate wait for the system to report the app
+    /// in front after XCTest returns. XCTest's activate returns before then,
+    /// and a step that read the app right after it failed as not in front.
+    /// The wait ends without failing: the next step that reads the app names
+    /// what is in front.
+    static let frontWait: TimeInterval = 5
+    /// The wait between looks for SpringBoard's alert while launch and
+    /// activate wait for the front. A system alert keeps the app from the
+    /// front, and the wait then ends at the first look that finds it. Each
+    /// look queries SpringBoard. On an iPad Pro the wait took up to 0.4 s
+    /// without an alert, so the first look comes after that.
+    static let frontAlertLook: TimeInterval = 1
 
     private let issues: IssueLog
     private let screen: ScreenCapture
@@ -128,25 +140,67 @@ final class CommandExecutor {
     // MARK: - App state
 
     /// The current app's state and pid. An app XCTest still reports as
-    /// running whose process is gone is not running.
+    /// running whose process is gone is not running. XCTest's state lags
+    /// the system's in both directions: it stays runningForeground after
+    /// another app or an alert comes forward, and stays runningBackground
+    /// for a moment after activate. The system's apps in front decide.
     private func process() throws -> (state: AppState, pid: Int32)? {
         guard let app else { return nil }
         let pid = try MCEventSynthesis.processIdentifier(of: app.app).int32Value
         let state = AppState(app.app.state)
-        return (state.isRunning && !Self.isAlive(pid) ? .notRunning : state, pid)
+        guard Self.isAlive(pid) else { return (state.isRunning ? .notRunning : state, pid) }
+        if try MCEventSynthesis.activeProcessIdentifiers().contains(NSNumber(value: pid)) {
+            return (.runningForeground, pid)
+        }
+        return (state.isForeground ? .runningBackground : state, pid)
     }
 
     /// Fails when the current app is not in front. XCTest's queries and
     /// snapshots of such an app do not answer: on an iPad, iPadOS 27.2.1, a
     /// tree of one in the background or suspended took more than 60 s.
-    /// XCTest's state of an app it activated earlier stays runningForeground
-    /// after another app comes forward, so the system's apps in front decide.
     private func requireForeground() throws {
-        let active = try MCEventSynthesis.activeProcessIdentifiers().map(\.int32Value)
-        guard let app, let process = try process(), process.pid > 0, !active.contains(process.pid) else { return }
-        throw RunnerError(
-            "\(app.bundleIdentifier) is not in front (\(process.state.rawValue)), and this step reads its elements: "
-                + "activate it first")
+        guard let app, let process = try process(), process.pid > 0, !process.state.isForeground else { return }
+        let front: String
+        if let alert = system.springBoardAlert() {
+            front =
+                "SpringBoard's alert \"\(alert.label)\" covers it, with the buttons "
+                + "\(SystemNavigator.buttonLabels(of: alert)): answer it with alert"
+        } else {
+            front = try frontApps() + " in front: activate it first"
+        }
+        throw RunnerError("\(app.bundleIdentifier) is not in front, and this step reads its elements. \(front)")
+    }
+
+    /// The names of the apps the system reports in front, with "is" or "are".
+    private func frontApps() throws -> String {
+        let springboard = try MCEventSynthesis.processIdentifier(of: SystemNavigator.springboard)
+        let names = try MCEventSynthesis.activeApplicationLabels().sorted { $0.key.int32Value < $1.key.int32Value }
+            .map { pid, label in
+                if pid == springboard { return "SpringBoard" }
+                let name = label.trimmingCharacters(in: .whitespaces)
+                return name.isEmpty ? "the app with pid \(pid)" : name
+            }
+        switch names.count {
+        case 0: return "no app is"
+        case 1: return "\(names[0]) is"
+        default: return names.joined(separator: " and ") + " are"
+        }
+    }
+
+    /// Waits until the system reports the current app in front, its process
+    /// ends, SpringBoard shows an alert, or frontWait passes.
+    private func awaitFront() throws {
+        guard let process = try process(), process.pid > 0 else { return }
+        let deadline = Date().addingTimeInterval(Self.frontWait)
+        var nextAlertLook = Date().addingTimeInterval(Self.frontAlertLook)
+        while Self.isAlive(process.pid), Date() < deadline {
+            if try MCEventSynthesis.activeProcessIdentifiers().contains(NSNumber(value: process.pid)) { return }
+            if Date() >= nextAlertLook {
+                if system.springBoardAlert() != nil { return }
+                nextAlertLook = Date().addingTimeInterval(Self.frontAlertLook)
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
     }
 
     /// Whether a process is alive. kill finds the process before it checks
@@ -219,9 +273,11 @@ final class CommandExecutor {
             app.launchArguments = launch.arguments
             app.launchEnvironment = launch.environment
             app.launch()
+            try awaitFront()
             return nil
         case .activate(let bundleIdentifier):
             use(bundleIdentifier).activate()
+            try awaitFront()
             return nil
         case .target(let bundleIdentifier):
             use(bundleIdentifier)

@@ -51,17 +51,15 @@ struct SystemNavigator {
     /// timeout: SpringBoard's, such as a permission prompt, or app's. Returns
     /// the alert as it was before the tap.
     func answerAlert(_ label: String, timeout: Double, in app: XCUIApplication?) throws -> ElementSnapshot {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let owners = [springboard] + [app].compactMap { $0 }.filter { $0.state == .runningForeground }
+        let owners = [Self.springboard] + [app].compactMap { $0 }.filter { $0.state == .runningForeground }
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             if let alert = owners.lazy.map({ $0.alerts.firstMatch }).first(where: \.exists) {
                 let alertSnapshot = ElementFinder.snapshot(of: alert)
                 let button = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
                 guard button.exists else {
-                    let labels = alert.buttons.allElementsBoundByIndex.map { "\"\($0.label)\"" }
                     throw RunnerError(
-                        "the alert \"\(alert.label)\" has no button \"\(label)\": it has \(labels.joined(separator: ", "))"
+                        "the alert \"\(alert.label)\" has no button \"\(label)\": it has \(Self.buttonLabels(of: alert))"
                     )
                 }
                 button.tap()
@@ -71,6 +69,18 @@ struct SystemNavigator {
             Thread.sleep(forTimeInterval: Self.alertPoll)
         }
     }
+
+    /// SpringBoard's alert, such as a permission prompt, when one shows.
+    func springBoardAlert() -> XCUIElement? {
+        let alert = Self.springboard.alerts.firstMatch
+        return alert.exists ? alert : nil
+    }
+
+    static func buttonLabels(of alert: XCUIElement) -> String {
+        alert.buttons.allElementsBoundByIndex.map { "\"\($0.label)\"" }.joined(separator: ", ")
+    }
+
+    static var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     /// The wait between looks for an alert, each a query of each owner.
     static let alertPoll: TimeInterval = 0.2
