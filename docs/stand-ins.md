@@ -122,6 +122,90 @@ On an 11-inch iPad Pro (4th generation), iPadOS 27.2.1, Xcode 27.2, a run
 with `--trace Network` that launched a development-signed app wrote a trace
 whose HAR held that app's requests, with statuses and bodies.
 
+## Clock
+
+A simulator app reads the Mac's clock and the Mac's time zone, and nothing
+in a simulator moves either for one app. `StandIns/clock` does, in an app
+launched with `standIns: ["clock"]`:
+
+- It answers `clock_gettime`, `gettimeofday`, `time` and
+  `clock_gettime_nsec_np` for `CLOCK_REALTIME` with the moved clock. `Date()`,
+  `NSDate` and `CFAbsoluteTimeGetCurrent` read them.
+- It turns `dispatch_walltime` and `pthread_cond_timedwait` deadlines back to
+  the real clock, so wall-clock timers fire on time.
+- The monotonic clocks stay the Mac's: `ContinuousClock`,
+  `CACurrentMediaTime`, `DispatchTime` and mach time. Animations and timers
+  run as before.
+- It sets `TZ` in the app, where Foundation looks first.
+- At the moved clock's midnight and at a daylight saving transition, it calls
+  UIKit's handler for a significant time change, as SpringBoard's
+  notification would on a phone.
+
+A `clock` step moves the clock. It applies `reset`, `zone`, `now`, `shift`
+and `rate` in that order, and the clock runs on from where it shows.
+
+```json
+{"action": "clock", "zone": "Europe/Stockholm", "now": "2027-03-28T01:59:50"}
+{"action": "clock", "shift": "+1d"}
+{"action": "clock", "rate": 0}
+{"action": "clock", "reset": true}
+```
+
+- `now` is an ISO date. Without an offset, it is local time in the clock's
+  zone, or else the Mac's.
+- `shift` is a signed amount in `s`, `m`, `h`, `d` or `w`, such as `-1h30m`.
+- `rate` is seconds of the app's clock per real second. `0` stops it, which
+  keeps screenshots of the time stable.
+- With `bundleIdentifier`, the step moves that app's own clock. Without it,
+  it moves the clock of every app without its own. `reset` without
+  `bundleIdentifier` also ends each app's own clock.
+- The simulator keeps the clock across launches and boots. Reset it in
+  `finally`.
+
+Core writes the state to `Library/mobile-control/clock.json` in the
+simulator's data folder, and posts `dev.local.mobilecontrol.clock`, on which
+the library reads it again. An entry is `{offset, anchor, rate, zone}`, and
+the app's clock is `real + offset + (rate - 1) * (real - anchor)` in seconds
+since 1970. `StandIns/clock/clock.json` is the fixture. Core then posts what
+a phone posts: `com.apple.system.clock_set` when the clock moved,
+`com.apple.system.timezone` when the zone changed, and
+`SignificantTimeChangeNotification`. CoreFoundation and UIKit turn them into
+`NSSystemClockDidChange`, `NSSystemTimeZoneDidChange` and
+`UIApplication.significantTimeChangeNotification`.
+
+```sh
+Examples/apps/build Clock
+mobile-control install .build/apps/Clock.app --device "iPhone 17 Pro"
+mobile-control run Examples/clock-summer-time.json --device "iPhone 17 Pro"
+mobile-control clock --zone Europe/Stockholm --now 2027-03-28T01:59:50   # the same step from the shell
+mobile-control clock --reset
+```
+
+[Examples/clock-summer-time.json](../Examples/clock-summer-time.json)
+launches the Clock app with the stand-in and sets Stockholm ten seconds
+before daylight saving time begins. The app shows 01:59:5x at UTC+01:00,
+then 03:00:00 at UTC+02:00, and counts two significant time changes: the
+step's and the transition's.
+
+With Xcode 27.2, the plan passes on an iPhone 17 Pro and an 11-inch iPad
+Pro (M5) simulator with iOS 26.5, and a 13-inch iPad Pro (M5) simulator with
+iOS 27.0. On the iPhone 17 Pro:
+
+- After `shift: "+1d"`, the app's wall clock counted 86,406 s since launch
+  and `CACurrentMediaTime` counted 6 s.
+- The status bar keeps the Mac's time, since SpringBoard has no library. Set
+  it with a `statusBar` step's `time`.
+- The runner has no library, so `waitStable` and the idle wait keep real
+  time. With `rate` 0 and 60, `waitStable` returned in 1.0 s and 0.3 s.
+- TLS checks a certificate against the app's clock. A year ahead, a load of
+  `https://example.com/` failed with a TLS error, as its certificate expires
+  in February 2027. Thirty days ahead, it loaded. An app that pins a
+  certificate was not tried.
+
+A device has no route: an app there loads only a library that its team
+signed into its bundle. `clock` fails on a device and names Settings >
+General > Date & Time.
+
 ## Code from attrapp
 
 Copy attrapp's library files at commit `56adc6d` into `StandIns/<name>/`.

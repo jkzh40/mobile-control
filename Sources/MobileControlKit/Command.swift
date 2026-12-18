@@ -208,6 +208,9 @@ public enum Command: Sendable, Equatable {
     /// The requests CFNetwork recorded since the recording was turned on, as
     /// a HAR file: the app's, or with nil every process's.
     case har(bundleIdentifier: String?)
+    /// Moves the wall clock and time zone of simulator apps launched with
+    /// the clock stand-in, from the Mac.
+    case clock(ClockChange)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -290,6 +293,7 @@ public enum Command: Sendable, Equatable {
         case .increaseContrast: "increaseContrast"
         case .networkRecording: "networkRecording"
         case .har: "har"
+        case .clock: "clock"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -314,7 +318,8 @@ public enum Command: Sendable, Equatable {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
             .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
-            .networkRecording, .har, .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
+            .networkRecording, .har, .clock, .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen,
+            .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -339,7 +344,7 @@ public enum Command: Sendable, Equatable {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
             .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
-            .networkRecording, .har:
+            .networkRecording, .har, .clock:
             false
         default: true
         }
@@ -371,7 +376,7 @@ public enum Command: Sendable, Equatable {
             .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
             .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .networkRecording,
-            .har, .screenshot, .describe, .tree,
+            .har, .clock, .screenshot, .describe, .tree,
             .audit,
             .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             false
@@ -445,6 +450,7 @@ extension Command: Codable {
         case standIns
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
         case mask, maximumDifference, reset, paths, size, ignore
+        case zone, now, shift, rate
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -480,6 +486,7 @@ extension Command: Codable {
         "clipboard": [.text], "biometric": [.event],
         "keychain": [.reset], "addMedia": [.paths], "contentSize": [.size], "increaseContrast": [.enabled],
         "networkRecording": [.enabled], "har": [.bundleIdentifier],
+        "clock": [.bundleIdentifier, .reset, .zone, .now, .shift, .rate],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -747,6 +754,15 @@ extension Command: Codable {
         case "increaseContrast": self = .increaseContrast(enabled: try c.decode(Bool.self, forKey: .enabled))
         case "networkRecording": self = .networkRecording(enabled: try c.decode(Bool.self, forKey: .enabled))
         case "har": self = .har(bundleIdentifier: try c.decodeIfPresent(String.self, forKey: .bundleIdentifier))
+        case "clock":
+            let change = ClockChange(
+                bundleIdentifier: try c.decodeIfPresent(String.self, forKey: .bundleIdentifier),
+                reset: try c.decodeIfPresent(Bool.self, forKey: .reset) ?? false,
+                zone: try c.decodeIfPresent(String.self, forKey: .zone),
+                now: try c.decodeIfPresent(String.self, forKey: .now),
+                shift: try c.decodeIfPresent(String.self, forKey: .shift),
+                rate: try c.decodeIfPresent(Double.self, forKey: .rate))
+            self = .clock(try validated(change, ClockChange.validate))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -849,6 +865,13 @@ extension Command: Codable {
         case .idleWaits(let enabled), .increaseContrast(let enabled), .networkRecording(let enabled):
             try c.encode(enabled, forKey: .enabled)
         case .har(let bundleIdentifier): try c.encodeIfPresent(bundleIdentifier, forKey: .bundleIdentifier)
+        case .clock(let change):
+            try c.encodeIfPresent(change.bundleIdentifier, forKey: .bundleIdentifier)
+            if change.reset { try c.encode(true, forKey: .reset) }
+            try c.encodeIfPresent(change.zone, forKey: .zone)
+            try c.encodeIfPresent(change.now, forKey: .now)
+            try c.encodeIfPresent(change.shift, forKey: .shift)
+            try c.encodeIfPresent(change.rate, forKey: .rate)
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)
         case .assert(let q, let expectation):

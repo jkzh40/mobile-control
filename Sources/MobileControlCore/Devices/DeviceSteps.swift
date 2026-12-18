@@ -79,6 +79,9 @@ enum DeviceSteps {
             try simulatorOnly(command, on: device, instead: NetworkRecording.onDevice)
             return .artifact(
                 Artifact(fileExtension: "har", data: try NetworkRecording.archive(bundleIdentifier, on: device)))
+        case .clock(let change):
+            try simulatorOnly(command, on: device, instead: SimulatorClock.onDevice)
+            return .text(try SimulatorClock.set(change, on: device.identifier))
         default:
             preconditionFailure("\(command.action) needs a session")
         }

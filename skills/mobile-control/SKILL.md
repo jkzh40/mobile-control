@@ -33,7 +33,8 @@ route is a `locationRoute` step. A simulator app's HTTP traffic is a `networkRec
 step, a `launch` with `standIns: ["network"]`, the app's requests, then a
 `har` step. On a device, run a plan on a development-signed app with
 `--trace Network`, then `xcrun xctrace export --har` its trace into an
-existing folder.
+existing folder. A simulator app's clock and time zone move with a `clock` step
+after a `launch` with `standIns: ["clock"]`. Reset it in `finally`.
 
 ## Reach the tools
 

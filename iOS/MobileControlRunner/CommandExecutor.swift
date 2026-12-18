@@ -621,7 +621,8 @@ final class CommandExecutor {
             return nil
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
             .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
-            .networkRecording, .har, .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
+            .networkRecording, .har, .clock, .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen,
+            .runPlan:
             throw RunnerError("\(command.action) runs on the Mac, not in the runner")
         case .button(let button):
             try system.press(button)
@@ -1231,7 +1232,7 @@ extension Command {
         case .launch, .activate, .target, .terminate, .forceClose, .idleWaits, .pause, .orientation, .location,
             .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,
-            .resetKeychain, .addMedia, .contentSize, .increaseContrast, .networkRecording, .har, .see, .find,
+            .resetKeychain, .addMedia, .contentSize, .increaseContrast, .networkRecording, .har, .clock, .see, .find,
             .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan, .button, .alert, .openURL, .siri,
             .appearance, .show,
             .screenshot:
