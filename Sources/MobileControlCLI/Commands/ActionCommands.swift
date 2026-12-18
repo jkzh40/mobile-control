@@ -23,7 +23,9 @@ struct RunCommand: ParsableCommand {
             on a simulator, adds the app's footprint after each repeat, its growth a repeat, and what leaks \
             finds at the end, whose report goes to leaks.txt. With --screenshot-each, each step after the \
             prologue leaves NN-<id>-after.png and NN-<id>-after.json, the screen and the tree after it, which \
-            diff compares between two runs.
+            diff compares between two runs. A plan with devices starts or reuses a session on each, and plays \
+            each step on the device it names after the step before it. It runs as the only plan, without \
+            --device, --matrix, --repeat, --video and --screenshot.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -86,6 +88,10 @@ struct RunCommand: ParsableCommand {
             return (app: decoded.bundleIdentifier, run: run)
         }
         let runs = loaded.map(\.run)
+        if let devices = runs.first(where: { !$0.devices.isEmpty })?.devices {
+            try runAcross(devices, runs)
+            return
+        }
         if let repetitions {
             try repeating(loaded, Repetition(times: repetitions, freshLaunch: freshLaunch))
             return
@@ -104,6 +110,30 @@ struct RunCommand: ParsableCommand {
         }
         if reports.count == 1 { try printJSON(reports[0]) } else { try printJSON(reports) }
         if !reports.allSatisfy(\.succeeded) { throw ExitCode.failure }
+    }
+
+    /// Plays the one plan, whose devices are devices, across their sessions.
+    private func runAcross(_ devices: [String: String], _ runs: [PlanRun]) throws {
+        let excluded = [
+            (runs.count > 1, "other plans"), (execution.destination.device != nil, "--device"),
+            (matrix != nil, "--matrix"), (repetitions != nil, "--repeat"), (execution.video, "--video"),
+            (execution.screenshot, "--screenshot"),
+        ].filter(\.0).map(\.1)
+        if !excluded.isEmpty {
+            throw ValidationError(
+                "a plan with devices runs on its own devices, alone: drop \(excluded.joined(separator: ", "))")
+        }
+        let destination = execution.destination
+        let across = try RunDevices.configured(devices, projectRoot: destination.projectRoot, team: destination.team)
+        let report = try StopSignals.during {
+            try across.run(
+                runs[0], options: execution.session.lingeringOptions(), artifacts: execution.output.map(absolute))
+        }
+        if let junit {
+            try Data(JUnitReport.xml([(name: plans[0], report: report)]).utf8).write(to: absolute(junit))
+        }
+        try printJSON(report)
+        if !report.succeeded { throw ExitCode.failure }
     }
 
     /// Plays each plan repetition's times and prints a RepeatReport per plan.

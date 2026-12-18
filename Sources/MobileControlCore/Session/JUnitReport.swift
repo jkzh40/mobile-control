@@ -2,7 +2,8 @@ import Foundation
 import MobileControlKit
 
 /// Plan runs as JUnit XML, for a CI job: a testsuite per plan and a testcase
-/// per step played, finally steps included.
+/// per step played, finally steps included. In a run with devices, a
+/// testcase's name starts with its step's device.
 public enum JUnitReport {
     public static func xml(_ runs: [(name: String, report: Report)]) -> String {
         var lines = [#"<?xml version="1.0" encoding="UTF-8"?>"#]
@@ -27,7 +28,7 @@ public enum JUnitReport {
 
     private static func testcase(_ result: StepResult, suite: String) -> [String] {
         var lines = [
-            #"    <testcase name="\#(escaped(result.id))" classname="\#(escaped(suite))" "#
+            #"    <testcase name="\#(escaped([result.device, result.id].compactMap { $0 }.joined(separator: ": ")))" classname="\#(escaped(suite))" "#
                 + #"time="\#(seconds([result]))">"#
         ]
         let error = result.error ?? "\(result.action) failed"

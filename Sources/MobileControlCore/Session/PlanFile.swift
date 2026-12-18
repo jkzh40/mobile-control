@@ -19,10 +19,15 @@ public struct PlanRun: Sendable {
     /// Whether each step after the prologue leaves a screenshot and a tree
     /// of the screen after it, for diff.
     public var capturesEachStep = false
+    /// The plan's devices, by the name its steps give. Empty when the run
+    /// plays on one device.
+    public var devices: [String: String]
 
     public init(
-        steps: [Step], finally: [Step] = [], variables: [String: String]? = nil, secrets: Set<String> = []
+        steps: [Step], finally: [Step] = [], variables: [String: String]? = nil, secrets: Set<String> = [],
+        devices: [String: String] = [:]
     ) {
+        self.devices = devices
         self.steps = steps
         self.finally = finally
         self.variables = variables
@@ -155,41 +160,47 @@ extension Plan {
     /// steps of the plan it calls, filled from variables. file is the plan's
     /// own, nil for standard input or steps given inline. Throws before any
     /// step runs when a plan runs itself, when two steps share an id, when a
-    /// step retries whenUnchanged without its changes, or when a step names
-    /// a variable that variables does not hold.
+    /// step retries whenUnchanged without its changes, when a step names a
+    /// variable that variables does not hold, or when a step's device is
+    /// not one of devices. The devices' values take variables too.
     public func run(variables: [String: String], secrets: Set<String> = [], file: URL? = nil) throws -> PlanRun {
         let steps = try Self.expanding(self.steps, calledFrom: file.map { [$0.standardizedFileURL.path] } ?? [])
         let finally = finallySteps
         do {
             try Self.checkIds(steps + finally)
             try Self.checkRetries(steps + finally)
+            try Self.checkDevices(steps + finally, devices: devices)
         } catch let error as CommandError {
             throw MobileControlError.message(error.message)
         }
         var names = Set<String>()
         for step in steps + finally { names.formUnion(try PlanVariables.names(in: step)) }
-        let missing = names.subtracting(variables.keys)
+        let deviceNames = devices.values.reduce(into: Set<String>()) { $0.formUnion(PlanVariables.names(in: $1)) }
+        let missing = names.union(deviceNames).subtracting(variables.keys)
         guard missing.isEmpty else {
             throw MobileControlError.message(
                 "the plan uses variables without a value: \(missing.sorted().joined(separator: ", "))")
         }
         return PlanRun(
             steps: steps, finally: finally, variables: variables.filter { names.contains($0.key) },
-            secrets: secrets.intersection(names))
+            secrets: secrets.intersection(names),
+            devices: devices.mapValues { PlanVariables.fill($0, from: variables) })
     }
 
     /// Steps with each runPlan replaced by the called plan's start step and
     /// commands, its idle waits left to the caller. Each called step's id
     /// gets the call's id and a slash before it, and its variables take the
-    /// call's values, which may name the caller's variables. A call that
-    /// leaves another app current ends with a target of the caller's app,
-    /// id `<call id>/return`. chain lists the plan files that led here.
+    /// call's values, which may name the caller's variables, and the call's
+    /// device. A call that leaves another app current on its device ends
+    /// with a target of the caller's app there, id `<call id>/return`. chain
+    /// lists the plan files that led here.
     private static func expanding(_ steps: [Step], calledFrom chain: [String]) throws -> [Step] {
-        var app: String?
+        var apps: [String: String] = [:]
         var expanded: [Step] = []
         for step in steps {
+            let device = step.device ?? ""
             guard case .runPlan(let call) = step.command else {
-                app = step.command.bundleIdentifier ?? app
+                apps[device] = step.command.bundleIdentifier ?? apps[device]
                 expanded.append(step)
                 continue
             }
@@ -199,6 +210,10 @@ extension Plan {
                     "a plan runs itself: \((chain + [file.path]).joined(separator: " runs "))")
             }
             let plan = try read(file)
+            guard plan.devices.isEmpty else {
+                throw MobileControlError.message(
+                    "\(file.path) has devices, which a called plan cannot have: its steps play on the call's device")
+            }
             guard plan.finally.isEmpty else {
                 throw MobileControlError.message(
                     "\(file.path) has finally steps, which a called plan cannot have: give them to the plan that calls it"
@@ -210,11 +225,14 @@ extension Plan {
             let called = try expanding([start] + plan.commandSteps, calledFrom: chain + [file.path]).map { called in
                 var filled = try PlanVariables.fill(called, from: call.variables)
                 filled.id = "\(prefix)/\(called.id ?? called.command.action)"
+                filled.device = step.device
                 return filled
             }
             expanded += called
-            if let app, called.last(where: { $0.command.bundleIdentifier != nil })?.command.bundleIdentifier != app {
-                expanded.append(Step(id: "\(prefix)/return", .target(bundleIdentifier: app)))
+            if let app = apps[device],
+                called.last(where: { $0.command.bundleIdentifier != nil })?.command.bundleIdentifier != app
+            {
+                expanded.append(Step(id: "\(prefix)/return", .target(bundleIdentifier: app), device: step.device))
             }
         }
         return expanded

@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 21,
+  "version": 22,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -58,6 +58,10 @@ action's error names the actions.
   fails. They also play when a step cannot run at all, such as when the
   connection to the runner breaks. The report lists them
   in `finally`, and the run succeeds only when they do.
+- `devices` names the devices a plan drives in one run, such as
+  `{"sender": "${SENDER}", "receiver": "iPhone 17"}`. Each value is a
+  device name or UDID, and takes variables. See
+  [Plans across devices](#plans-across-devices).
 
 ### Language and region
 
@@ -66,7 +70,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 21,
+  "version": 22,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -112,6 +116,9 @@ device or a simulator, without changing the system's:
   times the screen's response to its touch. `"maximumResponse": 0.25` also
   fails the step when the response is slower. See
   [Response times](#response-times).
+- `"device": "sender"` plays the step on a device of the plan's `devices`.
+  In a plan with `devices`, every step names one. In a plan without, none
+  does.
 
 ## Running plans
 
@@ -513,6 +520,72 @@ session. A flow such as a login can live in one file:
 
 [Examples/login-workflow.json](../Examples/login-workflow.json) runs
 [Examples/flows/login.json](../Examples/flows/login.json).
+
+## Plans across devices
+
+Some flows need two devices: a message sent on one arrives on the other. A
+plan's `devices` names them, and each step's `device` says where it plays:
+
+```json
+{
+  "version": 22,
+  "bundleIdentifier": "com.apple.mobilesafari",
+  "devices": {"sender": "${SENDER}", "receiver": "iPhone 17"},
+  "commands": [
+    {"device": "receiver", "action": "openURL", "url": "http://192.168.4.23:8765/"},
+    {"device": "sender", "action": "openURL", "url": "http://192.168.4.23:8765/"},
+    {"device": "sender", "action": "type", "selector": {"type": "textField", "label": "Message"}, "text": "Hello"},
+    {"device": "sender", "action": "tap", "selector": {"type": "button", "label": "Send"}},
+    {"device": "receiver", "action": "wait", "selector": {"label": "Hello"}, "timeout": 10}
+  ]
+}
+```
+
+1. `run` starts or reuses a session on each device before the first step
+   plays.
+2. The prologue plays on each device, in the order of the devices' names.
+   Its ids start with the device's name and a slash, such as
+   `receiver/activate`.
+3. The steps play in the plan's order. Each waits for the step before it,
+   whatever that step's device. A `wait` on one device after an action on
+   the other synchronises them.
+4. The `finally` steps play on their devices, as in any plan, even when one
+   device's runner broke. Those on the broken device fail, and the run
+   reports the first error.
+5. A `runPlan` step plays the called plan's steps on the step's device. A
+   called plan has no `devices`.
+6. The report has `devices`, each device's UDID by its name, in place of
+   `device`. Each result names its `device`. Every device's files go into
+   one directory: `--output`, or a new directory under
+   `$XDG_STATE_HOME/mobile-control/artifacts`.
+7. `--junit` writes one `testsuite`, and each testcase's name starts with
+   its device, such as `receiver: 5-wait`.
+8. Each session's journal records its own steps. Each step entry has its
+   device's name, `planDevice`, and every device's journal, `planDevices`.
+   `journal --export-plan --run ID` or `--last-run` on either session reads
+   the other journals and rebuilds the whole plan.
+   See [Exporting a plan](sessions.md#exporting-a-plan).
+
+A plan with `devices` runs alone, without `--device`, `--matrix`,
+`--repeat`, `--video` or `--screenshot`. The MCP tool `run_plan` runs it
+without `device`.
+
+[Examples/two-devices/message-across-devices.json](../Examples/two-devices/message-across-devices.json)
+sends a message from one device to another through
+[Examples/two-devices/board.py](../Examples/two-devices/board.py), a page
+both devices load from the Mac. The receiver opens `/reset`, which clears
+the last run's message:
+
+```sh
+Examples/two-devices/board.py &
+mobile-control run Examples/two-devices/message-across-devices.json \
+  --var SENDER=00008112-001164281A78A01E --var RECEIVER=2A774DC6-8886-4296-99BA-544C51AA9934 \
+  --var BOARD=192.168.4.23:8765 --var MESSAGE="Hello from the iPad"
+```
+
+`BOARD` is the Mac's address on the devices' network. The example spells
+the variable in its URL `$%7BBOARD%7D`, since a URL's host cannot hold
+braces.
 
 ## Assertions
 

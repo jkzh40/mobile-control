@@ -87,37 +87,56 @@ public enum JournalExport {
     ///   before it shift.
     /// - The step at the position kept stays even when it failed before it
     ///   acted or only reads.
+    /// - With acrossDevices, entries are one run with devices from every
+    ///   device's journal. Steps keep their devices, and the plan gets the
+    ///   run's devices. Each device's app state is its own, and the plan
+    ///   leaves the app on each device as it is. Without it, entries come
+    ///   from one device, and the plan has no devices.
     public static func plan(
-        _ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false, keeping kept: Int? = nil
+        _ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false, keeping kept: Int? = nil,
+        acrossDevices: Bool = false
     ) throws -> Export {
+        /// What the replay has on one device.
+        struct DeviceState {
+            var named: String?
+            var inFront: String?
+            var idleWaits = true
+            var settledChange = false
+        }
         var export = Export(skipped: [])
         var commands: [Step] = []
         var bundleIdentifier: String?
-        var named: String?
-        var inFront: String?
-        var idleWaits = true
-        var settledChange = false
+        var devices: [String: String] = [:]
+        var states: [String: DeviceState] = [:]
         for position in try range.positions(in: entries) {
             let entry = entries[position]
-            guard entry.event == .step, let step = entry.step, let result = entry.result else { continue }
+            guard entry.event == .step, var step = entry.step, let result = entry.result else { continue }
             bundleIdentifier = bundleIdentifier ?? entry.bundleIdentifier
-            named = named ?? bundleIdentifier
+            if acrossDevices {
+                for (name, device) in entry.planDevices ?? [:] { devices[name] = device.device }
+            }
+            step.device = acrossDevices ? entry.planDevice : nil
+            var state = states[step.device ?? "", default: DeviceState()]
+            state.named = state.named ?? bundleIdentifier
             defer {
                 switch step.command {
                 case .launch, .activate:
-                    named = step.command.bundleIdentifier
-                    inFront = step.command.bundleIdentifier
-                case .target(let app): named = app
-                case .idleWaits(let enabled): idleWaits = enabled
+                    state.named = step.command.bundleIdentifier
+                    state.inFront = step.command.bundleIdentifier
+                case .target(let app): state.named = app
+                case .idleWaits(let enabled): state.idleWaits = enabled
                 default: break
                 }
-                if result.appState != .runningForeground || result.appExited == true { inFront = nil }
+                if result.appState != .runningForeground || result.appExited == true { state.inFront = nil }
+                states[step.device ?? ""] = state
             }
             guard result.status != .failed || result.performed == true || position == kept else {
                 export.skipped.append("\(result.id): \(step.command.action) failed before it acted")
                 continue
             }
-            if entry.prologue == true, repeats(step.command, named: named, inFront: inFront, idleWaits: idleWaits) {
+            if entry.prologue == true,
+                repeats(step.command, named: state.named, inFront: state.inFront, idleWaits: state.idleWaits)
+            {
                 export.prologueLeftOut += 1
                 continue
             }
@@ -130,9 +149,11 @@ public enum JournalExport {
                     "\(result.id): \(step.command.action) on a ref whose element has no identifier or label")
                 continue
             }
-            if settledChange, command.actsAtOnce {
+            if state.settledChange, command.actsAtOnce {
                 commands.append(
-                    Step(.waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout)))
+                    Step(
+                        .waitStable(quietSeconds: ScreenChanges.quietSeconds, timeout: Self.settleTimeout),
+                        device: step.device))
             }
             let retry = Retry.actions.contains(command.action) ? step.retry : nil
             let measured = Step.measureActions.contains(command.action)
@@ -140,8 +161,8 @@ public enum JournalExport {
                 Step(
                     command, reportsChanges: retry?.whenUnchanged == true ? true : nil, optional: step.optional,
                     retry: retry, measure: measured && step.measure,
-                    maximumResponse: measured ? step.maximumResponse : nil))
-            settledChange = command.changesScreen && result.changes?.settled == true
+                    maximumResponse: measured ? step.maximumResponse : nil, device: step.device))
+            state.settledChange = command.changesScreen && result.changes?.settled == true
             if step.command.selector?.ref != nil, let index = result.resolvedSelector?.index {
                 export.skipped.append(
                     "\(result.id): kept, but found by index \(index) among equal elements; check that it replays on the same one"
@@ -149,8 +170,9 @@ public enum JournalExport {
             }
         }
         if let bundleIdentifier {
-            var plan = Plan(bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands)
-            switch commands.first?.command {
+            var plan = Plan(
+                bundleIdentifier: bundleIdentifier, initialState: .none, commands: commands, devices: devices)
+            switch devices.isEmpty ? commands.first?.command : nil {
             case .launch(let launch) where launch.bundleIdentifier == bundleIdentifier:
                 plan.initialState = .launch
                 plan.launchArguments = launch.arguments
@@ -189,13 +211,47 @@ public enum JournalExport {
     /// more.
     static let settleTimeout = 5.0
 
-    /// Writes the plan of range to file. Returns the lines that report it:
-    /// the file, its step count and the steps left out, then each step
-    /// skipped.
+    /// The entries of the run that range names, a run or the last run,
+    /// with the run's entries in the journals of its other devices when it
+    /// had devices, in the order of their times: the steps played one after
+    /// another. Nil for another range, or a run without devices. Throws when
+    /// another device's journal has none of the run's steps.
+    static func entriesAcrossDevices(_ entries: [JournalEntry], range: JournalRange) throws -> [JournalEntry]? {
+        switch range {
+        case .run, .lastRun: break
+        default: return nil
+        }
+        let own = try range.positions(in: entries).map { entries[$0] }
+        guard let first = own.first(where: { $0.planDevices != nil }), let run = first.run,
+            let devices = first.planDevices
+        else { return nil }
+        var merged = own
+        for (name, device) in devices.sorted(by: { $0.key < $1.key }) where name != first.planDevice {
+            let steps = try SessionJournal(file: URL(fileURLWithPath: device.journal)).entries().filter {
+                $0.run == run
+            }
+            if steps.isEmpty {
+                throw MobileControlError.message(
+                    "\(device.journal), the journal of the device \(name), has no step of the run \(run)")
+            }
+            merged += steps
+        }
+        return merged.enumerated().sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }.map(
+            \.element)
+    }
+
+    /// Writes the plan of range to file. A run with devices takes the
+    /// steps of every device, as entriesAcrossDevices says. Returns the
+    /// lines that report it: the file, its step count and the steps left
+    /// out, then each step skipped.
     public static func writePlan(
         _ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false, to file: URL
     ) throws -> [String] {
-        let export = try plan(entries, range: range, keepsReads: keepsReads)
+        let export =
+            try entriesAcrossDevices(entries, range: range).map {
+                try plan($0, keepsReads: keepsReads, acrossDevices: true)
+            }
+            ?? plan(entries, range: range, keepsReads: keepsReads)
         guard let plan = export.plan else { throw MobileControlError.message("the journal has no step in the range") }
         try JSONEncoder.prettyPrinted.encode(plan).write(to: file)
         return [

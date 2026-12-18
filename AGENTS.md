@@ -35,7 +35,8 @@
 - Review rules: a change to the runner or the session path is checked with a
   plan on a device, and the summary says which device and Xcode.
 - Scripts: `#!/bin/sh` with `set -eu`, a header with what the script does,
-  `Usage:` and `Exits:`.
+  `Usage:` and `Exits:`. A script that needs what `sh` lacks, such as an
+  HTTP server, is Python with the same header.
 - Check the change on the physical iPad Pro (UDID 00008112-001164281A78A01E)
   This serves as the live verfication.
 - Tests are only added if they provide value and validate logic. 

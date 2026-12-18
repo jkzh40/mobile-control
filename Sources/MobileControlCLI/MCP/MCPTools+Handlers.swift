@@ -40,7 +40,19 @@ extension MCPTools {
         planned.updatesBaselines = request.updateBaselines == true
         planned.measures = request.measure == true
         planned.capturesEachStep = request.screenshotEach == true
-        let report = try reportOf(planned, request.device)
+        let report: Report
+        if planned.devices.isEmpty {
+            report = try reportOf(planned, request.device)
+        } else {
+            guard request.device == nil else {
+                return .text("a plan with devices runs on its own devices: drop device", isError: true)
+            }
+            let across = try RunDevices.configured(planned.devices, projectRoot: projectRoot, team: nil)
+            for automation in across.automations.values { try ensureSession(automation) }
+            report = try StopSignals.during(beforeEnding: shutdown) {
+                try across.run(planned, options: SessionOptions())
+            }
+        }
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

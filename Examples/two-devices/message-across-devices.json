@@ -1,0 +1,18 @@
+{
+  "version": 22,
+  "bundleIdentifier": "com.apple.mobilesafari",
+  "devices": {"sender": "${SENDER}", "receiver": "${RECEIVER}"},
+  "commands": [
+    {"id": "receiver-opens", "device": "receiver", "action": "openURL", "url": "http://$%7BBOARD%7D/reset"},
+    {"id": "receiver-loads", "device": "receiver", "action": "waitStable"},
+    {"id": "receiver-waits", "device": "receiver", "action": "wait", "selector": {"label": "Waiting"}, "timeout": 10},
+    {"id": "receiver-before", "device": "receiver", "action": "screenshot"},
+    {"id": "sender-opens", "device": "sender", "action": "openURL", "url": "http://$%7BBOARD%7D/"},
+    {"id": "sender-loads", "device": "sender", "action": "waitStable"},
+    {"id": "sender-types", "device": "sender", "action": "type", "selector": {"type": "textField", "label": "Message"}, "text": "${MESSAGE}"},
+    {"id": "sender-sends", "device": "sender", "action": "tap", "selector": {"type": "button", "label": "Send"}},
+    {"id": "sender-after", "device": "sender", "action": "screenshot"},
+    {"id": "message-arrives", "device": "receiver", "action": "wait", "selector": {"label": "${MESSAGE}"}, "timeout": 10},
+    {"id": "receiver-after", "device": "receiver", "action": "screenshot"}
+  ]
+}
