@@ -179,7 +179,8 @@ mobile-control report --last-run      # the first failure of the last run, or --
 ```
 
 `report` writes `report-<seq>` in the session directory, `<seq>` the failed
-step's sequence number, or `--output DIR`. A failure is a failed step or a
+step's sequence number, or `--output DIR`, which must be empty or new. A
+second report of the same step replaces `report-<seq>`. A failure is a failed step or a
 step during which the app exited. `--file journal.jsonl` reports from a
 session that has ended. MCP `report` does the same.
 
@@ -187,7 +188,9 @@ session that has ended. MCP `report` does the same.
   `launch` before the failure, or from the session's start, through the
   failed step. It is exported as `--export-plan` exports, so a first launch
   becomes `initialState: "launch"`. The failed step stays even when it
-  failed before it acted. `run repro.json` replays it to the failure.
+  failed before it acted. `run repro.json` replays it to the failure. A
+  secret a step typed stays a `${NAME}` variable: `report.md` lists the
+  `--var NAME=… --secret NAME` the replay needs.
 - `clip.mp4`: the `--seconds` (default 10) before the failure, cut from the
   recording that ran then. Without one, record the replay:
   `run repro.json --video`. A recording that still runs has no file yet:
@@ -195,8 +198,10 @@ session that has ended. MCP `report` does the same.
   held a secret gives no clip, as `--video` refuses a secret.
 - `screen.png` and `tree.txt`: the step's failure context. When the context
   has no screenshot, the report reads the screen now, if the session runs,
-  no step ran after the failure, the app was in front, and the run held no
-  secret. A context screenshot already has its secrets masked.
+  no step ran after the failure, the app was in front, and no run of a
+  `repro.json` step held a secret. A context screenshot has the secrets of
+  its own run masked. Each CLI call is its own run, so the report leaves out
+  the context when an earlier run of a `repro.json` step held a secret.
 - The crash report, the `.ips` as the device wrote it. It is not
   symbolicated.
 - `log-errors.txt`: the log errors of the steps that ended in the

@@ -429,7 +429,8 @@ enum MCPToolCatalog {
                 "seq": integer("Report the failed step at this sequence number."),
                 "seconds": number(
                     "Seconds before the failure that the clip, log errors and notes cover. Defaults to 10."),
-                "output": string("The directory to write. Defaults to report-<seq> in the session directory."),
+                "output": string(
+                    "An empty or new directory to write. Defaults to report-<seq> in the session directory."),
             ]),
     ]
 

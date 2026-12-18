@@ -269,7 +269,7 @@ struct ReportCommand: ParsableCommand {
     @Option(help: "Seconds before the failure that the clip, the log errors and the notes cover.")
     var seconds = BugReport.defaultSeconds
 
-    @Option(help: "The directory to write. Defaults to report-<seq> in the journal's directory.")
+    @Option(help: "An empty or new directory to write. Defaults to report-<seq> in the journal's directory.")
     var output: String?
 
     func run() throws {

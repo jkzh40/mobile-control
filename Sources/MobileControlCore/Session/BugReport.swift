@@ -96,6 +96,9 @@ public enum BugReport {
         guard let moment = JournalExport.recordingMoment(at: failure, in: entries),
             let file = entries[moment.seq - 1].file
         else {
+            if let secret = reproSecrets(entries, failure: failure).first {
+                return .missing("no recording ran at the failure, and run --video refuses the secret \(secret)")
+            }
             return .missing("no recording ran at the failure: replay repro.json with run --video to record it")
         }
         if let secret = entries[(moment.seq - 1)...failure].lazy.compactMap({ $0.secrets?.first }).first {
@@ -106,6 +109,17 @@ public enum BugReport {
         }
         guard moment.seconds > 0 else { return .missing("the failure came before the recording's first frame") }
         return .cut(recording: URL(fileURLWithPath: file), from: max(0, moment.seconds - seconds), to: moment.seconds)
+    }
+
+    /// The names of the secrets that the runs of repro's steps held. Each
+    /// CLI call is its own run, so a secret an earlier run typed can still
+    /// show at the failure.
+    static func reproSecrets(_ entries: [JournalEntry], failure: Int) -> [String] {
+        var names: [String] = []
+        for entry in entries[JournalExport.reproStart(entries, failure: failure)...failure] {
+            for name in entry.secrets ?? [] where !names.contains(name) { names.append(name) }
+        }
+        return names
     }
 
     /// The log errors of the steps that ended in the seconds before the
@@ -129,12 +143,13 @@ public enum BugReport {
     }
 
     /// Writes the report of failure in journal into directory, by default
-    /// report-<seq> in the journal's directory, which it replaces. session,
+    /// report-<seq> in the journal's directory, which it replaces. A
+    /// directory given must be empty or new. session,
     /// the journal's running session, reads the screen when the failure's
     /// context has no screenshot and the screen still shows the failure.
     public static func write(
         _ journal: SessionJournal, failure: ReportedFailure, seconds: Double = defaultSeconds,
-        into directory: URL? = nil, session: SessionRecord?
+        into given: URL? = nil, session: SessionRecord?
     ) throws -> Written {
         guard seconds > 0 else { throw MobileControlError.message("a report's seconds are above 0") }
         let entries = try journal.entries()
@@ -143,10 +158,16 @@ public enum BugReport {
         guard let step = entry.step, let result = entry.result else {
             throw MobileControlError.message("#\(position + 1) has no step")
         }
-        let directory =
-            directory ?? journal.file.deletingLastPathComponent().appending(path: "report-\(position + 1)")
-        if FileManager.default.fileExists(atPath: directory.path) {
-            try FileManager.default.removeItem(at: directory)
+        let files = FileManager.default
+        let directory: URL
+        if let given {
+            if files.fileExists(atPath: given.path), !(try files.contentsOfDirectory(atPath: given.path)).isEmpty {
+                throw MobileControlError.message("\(given.path) is not empty: give an empty or new directory")
+            }
+            directory = given
+        } else {
+            directory = journal.file.deletingLastPathComponent().appending(path: "report-\(position + 1)")
+            if files.fileExists(atPath: directory.path) { try files.removeItem(at: directory) }
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var written = Written(directory: directory, files: [], missing: [])
@@ -179,8 +200,12 @@ public enum BugReport {
             written.missing.append("repro.json: no step to replay")
         }
         markdown.skipped = export.skipped
+        let secrets = reproSecrets(entries, failure: position)
+        markdown.secrets = secrets
 
-        if let context = result.context {
+        // The context was masked with the secrets of the failed step's run only.
+        let unmasked = secrets.first { !(entry.secrets ?? []).contains($0) }
+        if let context = result.context, unmasked == nil {
             if let screenshot = context.screenshot {
                 let name = "screen." + URL(fileURLWithPath: screenshot).pathExtension
                 try copy(screenshot, name)
@@ -196,7 +221,9 @@ public enum BugReport {
             $0.journal.file.standardizedFileURL.path == journal.file.standardizedFileURL.path ? $0 : nil
         }
         if markdown.screen == nil {
-            if let reason = screenNowProblem(entries, failure: position, sessionRuns: running != nil) {
+            if let reason = unmasked.map(screenHides)
+                ?? screenNowProblem(entries, failure: position, secrets: secrets, sessionRuns: running != nil)
+            {
                 written.missing.append("screen: \(reason)")
                 markdown.noScreen = reason
             } else if let session = running {
@@ -248,13 +275,20 @@ public enum BugReport {
         return written
     }
 
+    private static func screenHides(_ secret: String) -> String {
+        "a screenshot cannot hide the value of the secret \(secret), which a run before the failure held"
+    }
+
     /// Why the screen now may not show the failure, or may show a secret.
     /// Nil when the session runs on the journal, no step ran after the
-    /// failure, the app was in front at it, and its run held no secret.
-    static func screenNowProblem(_ entries: [JournalEntry], failure: Int, sessionRuns: Bool) -> String? {
+    /// failure, the app was in front at it, and no run of secrets' steps
+    /// held a secret.
+    static func screenNowProblem(
+        _ entries: [JournalEntry], failure: Int, secrets: [String], sessionRuns: Bool
+    ) -> String? {
         let entry = entries[failure]
         guard sessionRuns else {
-            return "the failure has no context screenshot, and its session has ended"
+            return "the failure has no context screenshot, and no running session writes this journal"
         }
         if entries[(failure + 1)...].contains(where: { $0.event == .step }) {
             return "the failure has no context screenshot, and steps ran after it"
@@ -262,7 +296,7 @@ public enum BugReport {
         if entry.result?.appExited == true || entry.result?.appState?.isForeground != true {
             return "the app was not in front after the failure"
         }
-        if let secret = entry.secrets?.first {
+        if let secret = secrets.first {
             return "a screenshot read now cannot hide the value of the secret \(secret)"
         }
         return nil
@@ -300,6 +334,7 @@ struct Markdown {
     var appVersion: String?
     var repro: Plan?
     var skipped: [String] = []
+    var secrets: [String] = []
     var screen: String?
     var screenIsNow = false
     var noScreen: String?
@@ -367,7 +402,7 @@ struct Markdown {
                 let last = index == repro.commands.count - 1 && command.command == step.command
                 lines.append("\(index + 1). `\(try json(command))`" + (last ? " ← fails here" : ""))
             }
-            lines += ["", "Replay them with `mobile-control run repro.json`, and record the replay with `--video`."]
+            lines += ["", try replay(repro)]
         }
         if !skipped.isEmpty { lines += ["", "Left out of repro.json:", ""] + skipped.map { "- \($0)" } }
         lines += ["", "## Screen", ""]
@@ -409,6 +444,18 @@ struct Markdown {
         }
         lines += ["", "## Files", ""] + (files + ["report.md"]).map { "- [\($0)](\($0))" }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The command that replays repro, with the variables it needs.
+    /// --video refuses a secret, so a replay with one is not recorded.
+    private func replay(_ repro: Plan) throws -> String {
+        let names = try repro.commands.reduce(into: Set<String>()) { $0.formUnion(try PlanVariables.names(in: $1)) }
+        let options = names.sorted().map { "--var \($0)=…" + (secrets.contains($0) ? " --secret \($0)" : "") }
+        let command = "`" + (["mobile-control run repro.json"] + options).joined(separator: " ") + "`"
+        if names.contains(where: secrets.contains) {
+            return "Replay them with \(command). `--video` refuses a secret, so the replay cannot be recorded."
+        }
+        return "Replay them with \(command), and record the replay with `--video`."
     }
 
     private func json(_ step: Step) throws -> String {

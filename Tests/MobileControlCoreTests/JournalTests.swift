@@ -314,6 +314,48 @@ final class JournalTests: XCTestCase {
         XCTAssertFalse(plan.commands.contains { $0.command == tap("first") || $0.command == tap("after") })
     }
 
+    /// Each CLI call is its own run, so a secret an earlier run typed can
+    /// still show on the screen at a later run's failure.
+    func testASecretFromAnEarlierRunSinceTheLaunchRefusesTheScreen() throws {
+        func typed(_ secret: String, run: String) -> JournalEntry {
+            var typed = ok(.type(nil, text: "${\(secret)}", clear: false), run: run)
+            typed.secrets = [secret]
+            return typed
+        }
+        var missing = StepResult(
+            id: "tap", action: "tap", status: .failed, seconds: 3, error: "no element", output: nil)
+        missing.appState = .runningForeground
+        let entries = [
+            typed("OLD", run: "run-0"),
+            ok(.launch(Launch(bundleIdentifier: "com.example.app")), run: "run-1"),
+            typed("CODE", run: "run-2"),
+            entry(Step(id: "tap", tap("missing")), missing, run: "run-3"),
+        ]
+        let secrets = BugReport.reproSecrets(entries, failure: 3)
+
+        XCTAssertEqual(secrets, ["CODE"])
+        let problem = BugReport.screenNowProblem(entries, failure: 3, secrets: secrets, sessionRuns: true)
+        XCTAssertTrue(problem?.contains("CODE") == true, problem ?? "the screen read now")
+    }
+
+    /// --output names a directory of the user's: the report must not delete
+    /// what it holds.
+    func testAReportRefusesAnOutputDirectoryThatHoldsFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let notes = directory.appending(path: "notes.txt")
+        try Data("keep me".utf8).write(to: notes)
+        let journal = SessionJournal(file: directory.appending(path: "journal.jsonl"))
+        try journal.append(
+            entry(
+                Step(id: "tap", tap("missing")),
+                StepResult(id: "tap", action: "tap", status: .failed, seconds: 3, error: "no element", output: nil)))
+
+        XCTAssertThrowsError(try BugReport.write(journal, failure: .last, into: directory, session: nil))
+        XCTAssertEqual(try String(contentsOf: notes, encoding: .utf8), "keep me")
+    }
+
     /// A clip of a recording during which a secret was typed shows its value.
     func testAReportCutsTheSecondsBeforeTheFailureAndNoClipOfASecret() throws {
         let start = Date(timeIntervalSince1970: 1000)

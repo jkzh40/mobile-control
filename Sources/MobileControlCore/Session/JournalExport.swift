@@ -171,13 +171,17 @@ public enum JournalExport {
     /// last launch of its app before it, or else from the journal's start,
     /// through the step itself, which stays whether or not it acted.
     public static func repro(_ entries: [JournalEntry], failure: Int) throws -> Export {
+        try plan(entries, range: .positions(reproStart(entries, failure: failure)...failure), keeping: failure)
+    }
+
+    /// The position repro starts at: the last successful launch of the
+    /// failed step's app before it, or else 0.
+    static func reproStart(_ entries: [JournalEntry], failure: Int) -> Int {
         let app = entries[failure].bundleIdentifier
-        let start =
-            entries[..<failure].lastIndex { entry in
-                guard case .launch(let launch)? = entry.step?.command else { return false }
-                return launch.bundleIdentifier == app && entry.result?.status == .ok
-            } ?? 0
-        return try plan(entries, range: .positions(start...failure), keeping: failure)
+        return entries[..<failure].lastIndex { entry in
+            guard case .launch(let launch)? = entry.step?.command else { return false }
+            return launch.bundleIdentifier == app && entry.result?.status == .ok
+        } ?? 0
     }
 
     /// The longest an exported waitStable waits. The session's step settled
