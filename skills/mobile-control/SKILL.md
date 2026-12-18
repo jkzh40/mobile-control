@@ -68,6 +68,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
 - A row's Delete or Flag behind a swipe is an accessibility custom action.
   `tree --actions` lists them, and `accessibility-action <bundle-id> Delete
   --ref e12` performs one without the swipe.
+- Set a picker wheel or a slider with `adjust`, not a drag: `adjust
+  <bundle-id> --to "25 min" --type pickerWheel --index 1`, or `--position
+  0.5` on a slider. A wheel's row text can differ from the value it shows.
 - XCTest drops the time between fingers. For exact timing, write a plan with
   `gesture` steps and `"waitsForIdle": false`, separated by `pause` steps.
 

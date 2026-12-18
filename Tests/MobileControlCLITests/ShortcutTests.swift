@@ -7,7 +7,8 @@ import XCTest
 final class ShortcutTests: XCTestCase {
     private let shortcuts: [String: String] = [
         "wait": "wait", "waitGone": "wait", "exists": "exists", "tap": "tap", "press": "press", "type": "type",
-        "key": "key", "hideKeyboard": "hide-keyboard", "accessibilityAction": "accessibility-action", "swipe": "swipe",
+        "key": "key", "hideKeyboard": "hide-keyboard", "accessibilityAction": "accessibility-action",
+        "adjust": "adjust", "swipe": "swipe",
         "scrollTo": "scroll-to", "tapAt": "tap-at",
         "elementAt": "element-at",
         "drag": "drag",

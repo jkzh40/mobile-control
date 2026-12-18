@@ -486,7 +486,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// The errors of the attempts before the last, of a step that retries.
     public var attempts: [String]?
     /// True on a failed step whose action ran: a tap whose changes cannot
-    /// be read, or an action during which XCTest reported an issue.
+    /// be read, an action during which XCTest reported an issue, or an
+    /// adjust that moved its element and missed the target.
     public var performed: Bool?
     public var output: Output?
     /// For a step on a ref, the selector the runner found its element by.

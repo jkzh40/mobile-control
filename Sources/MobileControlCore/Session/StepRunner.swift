@@ -430,7 +430,7 @@ public struct StepRunner: Sendable {
         let waits: TimeInterval =
             switch command {
             case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query),
-                .accessibilityAction(let query, _):
+                .accessibilityAction(let query, _), .adjust(let query, _):
                 query.timeout
             case .type(let query, _, _): query?.timeout ?? 0
             case .press(let query, let seconds): query.timeout + seconds
@@ -509,7 +509,8 @@ extension Command {
     fileprivate var looksAtApp: Bool {
         switch self {
         case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
-            .accessibilityAction, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .alert:
+            .accessibilityAction, .adjust, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable,
+            .alert:
             true
         default: false
         }

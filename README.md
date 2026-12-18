@@ -127,6 +127,8 @@ mobile-control type <bundle-id> "new text" --clear --id login.email             
 mobile-control key <bundle-id> return                                                      # return, delete, tab or space
 mobile-control hide-keyboard <bundle-id>                                                   # iPad only: see below
 mobile-control accessibility-action <bundle-id> Delete --ref e12                           # an action tree --actions lists
+mobile-control adjust <bundle-id> --to "25 min" --type pickerWheel --index 1               # scroll a picker wheel to a row
+mobile-control adjust <bundle-id> --position 0.5 --type slider --label "Screen brightness" # slide a slider, from 0 to 1
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element
 mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]

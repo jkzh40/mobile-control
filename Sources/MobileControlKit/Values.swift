@@ -216,6 +216,22 @@ public struct ElementSelector: Codable, Sendable, Equatable {
         self = selector
     }
 
+    /// The selector that finds node again in tree: findingAgain's, or else
+    /// node's type and its index among the elements of that type, for an
+    /// element with neither an identifier nor a label, such as a picker
+    /// wheel. Nil when tree does not hold node's ref.
+    public init?(findingAgainByType node: ElementNode, in tree: ElementNode) {
+        if let selector = ElementSelector(findingAgain: node, in: tree) {
+            self = selector
+            return
+        }
+        guard let ref = node.ref else { return nil }
+        var selector = ElementSelector(type: ElementTypeName(loosely: node.type) ?? .any)
+        guard let index = selector.matches(in: tree).map(\.ref).firstIndex(of: ref) else { return nil }
+        selector.index = index
+        self = selector
+    }
+
     /// The element of tree the selector names, as XCUITest's query would
     /// find it: by ref, or the match at index, or the first, in tree order
     /// below the root.

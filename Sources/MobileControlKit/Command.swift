@@ -51,6 +51,14 @@ public struct Drag: Sendable, Equatable {
     }
 }
 
+/// What adjust sets an element to.
+public enum Adjustment: Sendable, Equatable {
+    /// The text of the row a picker wheel scrolls to.
+    case value(String)
+    /// A slider's position, from 0 to 1.
+    case position(Double)
+}
+
 /// Finger paths played as one synthesized event. Each finger's first sample
 /// presses it down and its last lifts it. Fingers whose times overlap touch
 /// together.
@@ -121,6 +129,9 @@ public enum Command: Sendable, Equatable {
     /// as a row's Delete, and fails with the element's actions when it has
     /// none of that name.
     case accessibilityAction(ElementQuery, name: String)
+    /// Scrolls a picker wheel to a value or moves a slider to a position,
+    /// and fails unless the element then shows it.
+    case adjust(ElementQuery, Adjustment)
     case swipe(SwipeDirection, on: ElementSelector?)
     /// Swipes the selector's within element, or the app, until the
     /// selector's element shows inside it, at most maxSwipes times.
@@ -213,6 +224,7 @@ public enum Command: Sendable, Equatable {
         case .key: "key"
         case .hideKeyboard: "hideKeyboard"
         case .accessibilityAction: "accessibilityAction"
+        case .adjust: "adjust"
         case .swipe: "swipe"
         case .scrollTo: "scrollTo"
         case .tapAt: "tapAt"
@@ -291,7 +303,8 @@ public enum Command: Sendable, Equatable {
     public var changesScreen: Bool {
         switch self {
         case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction,
-            .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance,
+            .adjust, .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri,
+            .appearance,
             .show:
             true
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
@@ -366,7 +379,7 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions
+        case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
     }
 
@@ -386,6 +399,7 @@ extension Command: Codable {
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text, .clear], "key": [.key], "hideKeyboard": [],
         "accessibilityAction": [.selector, .timeout, .name],
+        "adjust": [.selector, .timeout, .value, .position],
         "swipe": [.direction, .selector],
         "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
@@ -506,6 +520,22 @@ extension Command: Codable {
         case "hideKeyboard": self = .hideKeyboard
         case "accessibilityAction":
             self = .accessibilityAction(try query(), name: try c.decode(String.self, forKey: .name))
+        case "adjust":
+            let value = try c.decodeIfPresent(String.self, forKey: .value)
+            let position = try c.decodeIfPresent(Double.self, forKey: .position)
+            switch (value, position) {
+            case (let value?, nil): self = .adjust(try query(), .value(value))
+            case (nil, let position?):
+                guard (0...1).contains(position) else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .position, in: c, debugDescription: "position must be from 0 to 1")
+                }
+                self = .adjust(try query(), .position(position))
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .value, in: c,
+                    debugDescription: "adjust takes value, for a picker wheel, or position, for a slider")
+            }
         case "swipe":
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
@@ -720,6 +750,12 @@ extension Command: Codable {
         case .accessibilityAction(let q, let name):
             try query(q)
             try c.encode(name, forKey: .name)
+        case .adjust(let q, .value(let value)):
+            try query(q)
+            try c.encode(value, forKey: .value)
+        case .adjust(let q, .position(let position)):
+            try query(q)
+            try c.encode(position, forKey: .position)
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)
@@ -831,7 +867,7 @@ extension Command {
     public var selector: ElementSelector? {
         switch self {
         case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _),
-            .assert(let query, _), .accessibilityAction(let query, _):
+            .assert(let query, _), .accessibilityAction(let query, _), .adjust(let query, _):
             query.selector
         case .type(let query, _, _): query?.selector
         case .exists(let selector), .scrollTo(let selector, _, _): selector
@@ -852,6 +888,7 @@ extension Command {
         case .exists: return .exists(selector)
         case .assert(let q, let expectation): return .assert(query(q), expectation)
         case .accessibilityAction(let q, let name): return .accessibilityAction(query(q), name: name)
+        case .adjust(let q, let adjustment): return .adjust(query(q), adjustment)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)
         case .scrollTo(_, let direction, let maxSwipes):
             return .scrollTo(selector, direction: direction, maxSwipes: maxSwipes)
