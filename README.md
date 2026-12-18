@@ -19,7 +19,9 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
   none.
 - **Replayable plans.** The session journal exports a plan that `run` plays
   back, with variables, secrets and JUnit reports. `crawl` maps an app's
-  screens and writes a plan per screen.
+  screens and writes a plan per screen. `run --matrix` sweeps a plan over
+  locales, pseudolanguages, appearances, orientations and text sizes, and
+  `assertLayout` finds truncated text and overlapping controls.
 - **Taps that check the screen.** A tap at coordinates from a stale
   screenshot fails. So does a tap on an element that another element
   covers, the keyboard included, or that is disabled.
@@ -212,6 +214,7 @@ journal at its time, and "mark start login" a mark. See
 mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]  # - reads standard input
 mobile-control run plan.json --update-baselines  # rewrite the assertScreen baselines that differ
 mobile-control run plan.json --measure           # time the screen's response to each tap
+mobile-control run plan.json --matrix matrix.json  # once per locale, pseudolanguage, appearance, orientation and text size
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
@@ -228,7 +231,7 @@ screen that reaches it. See [Crawls](docs/crawl.md).
 
 `steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
 options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
-without a shortcut: `assert`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
+without a shortcut: `assert`, `assertLayout`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
 `launch`, `activate`, `target`, `terminate`, `idleWaits` and `runPlan`.
 
 ### Shortcut options

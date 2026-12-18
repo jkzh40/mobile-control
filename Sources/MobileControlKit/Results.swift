@@ -251,6 +251,7 @@ public enum Output: Codable, Sendable, Equatable {
     case found(MobileVisionFindResult, overlay: String?)
     case compared(RegionComparison, overlay: String?)
     case screenCompared(BaselineComparison)
+    case layout(LayoutReport)
     case scene(ScreenScene)
     /// How many elements an assert's selector matched, and the one it names.
     case asserted(count: Int, element: ElementSnapshot?)
@@ -259,7 +260,7 @@ public enum Output: Codable, Sendable, Equatable {
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
-        case seen, found, compared, screenCompared, scene, overlay, count
+        case seen, found, compared, screenCompared, layout, scene, overlay, count
     }
 
     public init(from decoder: any Decoder) throws {
@@ -292,6 +293,7 @@ public enum Output: Codable, Sendable, Equatable {
                 overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
         case "screenCompared":
             self = .screenCompared(try c.decode(BaselineComparison.self, forKey: .screenCompared))
+        case "layout": self = .layout(try c.decode(LayoutReport.self, forKey: .layout))
         case "scene": self = .scene(try c.decode(ScreenScene.self, forKey: .scene))
         case "text": self = .text(try c.decode(String.self, forKey: .text))
         case "asserted":
@@ -347,6 +349,9 @@ public enum Output: Codable, Sendable, Equatable {
         case .screenCompared(let comparison):
             try c.encode("screenCompared", forKey: .kind)
             try c.encode(comparison, forKey: .screenCompared)
+        case .layout(let report):
+            try c.encode("layout", forKey: .kind)
+            try c.encode(report, forKey: .layout)
         case .scene(let scene):
             try c.encode("scene", forKey: .kind)
             try c.encode(scene, forKey: .scene)
@@ -366,6 +371,7 @@ extension Output {
     public var overlay: String? {
         switch self {
         case .seen(_, let overlay), .found(_, let overlay), .compared(_, let overlay): overlay
+        case .layout(let report): report.overlay
         default: nil
         }
     }

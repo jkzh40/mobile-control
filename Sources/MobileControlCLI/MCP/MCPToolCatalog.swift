@@ -52,9 +52,9 @@ enum MCPToolCatalog {
             "run_steps",
             """
             Run steps on an app until one fails. A step is {"action": ..., fields}. An unknown \
-            field fails, listing the action's fields.
-            Each result has status, appState and output. An action also has changes: added, changed, moved and \
-            removed elements. appExited, crash and logErrors report a crash and new log errors. A \
+            field fails, listing the valid ones.
+            A result has status, appState, output, and for an action changes (added, changed, moved and removed \
+            elements). appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and elements near its selector.
             Any step takes id, optional and retry.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
@@ -71,20 +71,18 @@ enum MCPToolCatalog {
             as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
             or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
-            or the app until the element shows and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            or the app until the element shows, and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
             (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot: \
             the step fails if the screen changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
             Wait: waitStable (quiet 0.3, timeout 5) until the tree is still. pause (seconds).
-            Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
-            faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
-            interval in s or distance in m). clearLocation.
+            Device: orientation (orientation). location (latitude, longitude). locationRoute (waypoints \
+            [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
             System, over the app in front: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
             notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps it on the front alert, SpringBoard's or \
-            the app's.
+            initialState none. alert (button, timeout 5) taps it on SpringBoard's or the app's front alert.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
             cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
@@ -92,10 +90,11 @@ enum MCPToolCatalog {
             addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
             terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
-            and path on a device) reinstalls the app to clear its data.
-            Read: screenshot (an image). tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
+            path on a device) reinstalls the app, clearing its data.
+            Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \
-            {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing.
+            {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing. \
+            assertLayout (ignore [selector]) fails on truncated text, overlaps and off-screen controls.
             Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
             step's strings comes from variables or the server's environment.
             """,
@@ -147,6 +146,10 @@ enum MCPToolCatalog {
                                 "type": .string("string"), "enum": .array(Command.actions.sorted().map { .string($0) }),
                             ]), "id": string("Names the result."),
                             "optional": boolean("True reports a failure as skipped and goes on."),
+                            "orientation": .object([
+                                "type": .string("string"),
+                                "enum": .array(DeviceOrientation.allCases.map { .string($0.rawValue) }),
+                            ]),
                             "size": .object([
                                 "type": .string("string"),
                                 "enum": .array(ContentSize.allCases.map { .string($0.rawValue) }),

@@ -547,6 +547,8 @@ public struct Report: Codable, Sendable {
     /// The results of the finally steps, nil when the run has none.
     public var finally: [StepResult]?
     public var videos: [String]
+    /// The matrix combination the run played in, nil outside a sweep.
+    public var combination: MatrixCombination?
 
     public init(device: String, artifacts: URL, results: [StepResult], finally: [StepResult] = [], videos: [URL]) {
         self.device = device
