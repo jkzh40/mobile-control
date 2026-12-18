@@ -43,11 +43,12 @@ struct PlanTrace {
         case launch(Launch)
     }
 
-    /// Starts recording the app of steps' start step, and returns once the
-    /// recording has started. A start step that launches the app becomes an
-    /// activate in steps, since xctrace launches it.
+    /// Starts recording the app of the planned steps' start step, and
+    /// returns once the recording has started. A start step that launches
+    /// the app becomes an activate in the planned steps, since xctrace
+    /// launches it.
     static func start(
-        template: String, steps: inout [Step], session: SessionRecord, into directory: URL
+        template: String, planned: inout PlanRun, session: SessionRecord, into directory: URL
     ) throws -> PlanTrace {
         let device = session.device
         guard device.kind == .physical else {
@@ -60,11 +61,12 @@ struct PlanTrace {
                 "the session records the device log with xctrace, and a second recording fails to start: "
                     + "stop the session and start it without device log")
         }
-        guard let index = steps.firstIndex(where: \.isPrologue) else {
+        guard let index = planned.steps.firstIndex(where: \.isPrologue) else {
             preconditionFailure("a traced run starts with its plan's start step")
         }
-        let app = bundleIdentifier(of: steps[index])
-        if case .launch(let launch) = steps[index].command, launch.console {
+        let filled = try planned.playing(planned.steps[index])
+        let app = bundleIdentifier(of: filled)
+        if case .launch(let launch) = filled.command, launch.console {
             throw MobileControlError.message(
                 "--trace launches \(app) through xctrace, so it cannot launch it with its console")
         }
@@ -75,9 +77,9 @@ struct PlanTrace {
             throw MobileControlError.message(
                 "--trace needs a development-signed app, and \(app) is not: xctrace cannot attach to it")
         }
-        let (target, startStep) = Self.target(
-            startStep: steps[index], runningPid: try runningProcess(in: installed.url, on: device))
-        steps[index] = startStep
+        let (target, startStep) = try Self.target(
+            startStep: planned.steps[index], of: planned, runningPid: try runningProcess(in: installed.url, on: device))
+        planned.steps[index] = startStep
         if case .launch = target {
             for command in [Command.target(bundleIdentifier: app), .terminate] {
                 let result = try runner(command, session: session)
@@ -122,12 +124,24 @@ struct PlanTrace {
         return PlanTrace(recorder: recorder, file: file, template: template, target: target, session: session)
     }
 
-    /// The target, and the start step to play once xctrace has the app.
-    static func target(startStep: Step, runningPid: Int32?) -> (target: Target, startStep: Step) {
-        let app = bundleIdentifier(of: startStep)
-        if case .launch(let launch) = startStep.command {
+    /// The target, with the planned variables filled, and the start step,
+    /// as written, to play once xctrace has the app. Throws when a launch
+    /// would put a secret's value on xctrace's command line, which ps shows.
+    static func target(startStep: Step, of planned: PlanRun, runningPid: Int32?) throws
+        -> (target: Target, startStep: Step)
+    {
+        let filled = try planned.playing(startStep)
+        let app = bundleIdentifier(of: filled)
+        if case .launch(let launch) = filled.command {
+            let words = launch.arguments + launch.environment.flatMap { [$0.key, $0.value] }
+            if let secret = planned.secretValues.first(where: { secret in words.contains { $0.contains(secret.value) } }
+            ) {
+                throw MobileControlError.message(
+                    "--trace launches \(app) with xctrace, whose command line would show the value of the secret "
+                        + "\(secret.name): launch without the secret, or run without --trace")
+            }
             var activate = startStep
-            activate.command = .activate(bundleIdentifier: app)
+            activate.command = .activate(bundleIdentifier: bundleIdentifier(of: startStep))
             return (.launch(launch), activate)
         }
         guard let runningPid else { return (.launch(Launch(bundleIdentifier: app)), startStep) }

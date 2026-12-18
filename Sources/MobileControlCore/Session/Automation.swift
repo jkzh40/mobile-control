@@ -116,7 +116,7 @@ public struct Automation: Sendable {
             let directory = artifacts ?? session.newRunDirectory()
             var planned = planned
             let trace = try planned.traceTemplate.map {
-                try PlanTrace.start(template: $0, steps: &planned.steps, session: session, into: directory)
+                try PlanTrace.start(template: $0, planned: &planned, session: session, into: directory)
             }
             var spans: [StepSpan] = []
             let played: (results: [StepResult], finally: [StepResult])

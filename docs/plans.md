@@ -1070,6 +1070,9 @@ app's log and crash report included.
   `--trace needs a development-signed app, and com.apple.Preferences is not:
   xctrace cannot attach to it`.
 - xctrace ends an app it launched when the recording stops.
+- xctrace's command line holds the start step's launch arguments and
+  environment, and `ps` shows it. A run whose launch holds a secret's value
+  fails before the first step.
 - The trace records on a device, not a simulator.
 - A session with a device log refuses a trace: a Time Profiler recording
   failed to start while the device log recorded on the same iPad.
