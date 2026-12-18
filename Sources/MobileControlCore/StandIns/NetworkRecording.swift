@@ -24,8 +24,8 @@ enum NetworkRecording {
     /// app's requests on a device. It records no other app, since CFNetwork
     /// needs get-task-allow.
     static let onDevice =
-        "record a development-signed app with `xcrun xctrace record --template Network --device <UDID> "
-        + "--all-processes`, and write the HAR with `xcrun xctrace export --input <trace> --har --output <folder>`"
+        "run a plan on a development-signed app with `mobile-control run <plan> --trace Network`. Then write the HAR "
+        + "with `mkdir -p har && xcrun xctrace export --input <the report's trace> --har --output har`"
 
     static func record(_ enabled: Bool, on simulator: String) throws {
         let spawn = ["xcrun", "simctl", "spawn", simulator]

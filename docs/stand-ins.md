@@ -104,17 +104,23 @@ with that request, its status 200 and its body.
 
 A development-signed app has `get-task-allow`, so a device needs no library.
 mobile-control cannot set the preference there, so `networkRecording` and
-`har` fail on a device and name Instruments' route:
+`har` fail on a device and name the device route: a run with Instruments'
+Network template (docs/plans.md § Traces), then a HAR export of its trace.
 
 ```sh
-xcrun xctrace record --template Network --device <UDID> --all-processes --output network.trace
-xcrun xctrace export --input network.trace --har --output har/
+mobile-control run plan.json --device <UDID> --trace Network
+mkdir -p har
+xcrun xctrace export --input <the report's trace> --har --output har
 ```
 
-On an 11-inch iPad Pro (4th generation), iPadOS 27.2.1, Xcode 27.2, a
-45 s recording while a plan launched a development-signed app held 40
-entries with statuses and bodies. The trace recorded every process, and
-its `HAR` log table held entries of that app only.
+- The plan's app must be development-signed, as for any `--trace`.
+- `xctrace export --har` fails when the output folder does not exist.
+- Without `--no-prompt`, which `--trace` passes, `xctrace record` with this
+  template waits for Enter at a privacy prompt.
+
+On an 11-inch iPad Pro (4th generation), iPadOS 27.2.1, Xcode 27.2, a run
+with `--trace Network` that launched a development-signed app wrote a trace
+whose HAR held that app's requests, with statuses and bodies.
 
 ## Code from attrapp
 
