@@ -67,8 +67,10 @@ for (const c of r.content) c.type === "image" ? image(c) : text(c.text);
    menu, then row, into one call.
 4. Read each action's `changes` instead of calling `tree` again. After a
    tap that opens a screen, `changes.screen` lists the elements on the
-   new screen with their refs. Call `tree` only when `changes.settled` is
-   false or lines were omitted.
+   new screen with their refs. Call `tree` only when lines were omitted,
+   or `changes.settled` is false and `changes.unsettled` shows a load: an
+   activity indicator, or elements that came and went. An element that
+   moves for good, such as a map's position, does not need a `tree`.
    A tap that changed nothing lists the controls inside its element in
    `hint`: tap one of those instead of guessing coordinates.
    An action that changed pixels its `changes` do not explain, such as a

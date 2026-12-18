@@ -11,7 +11,8 @@ enum MCPToolCatalog {
         1. Call tree to read the screen. Each line starts with a ref such as e12.
         2. Act with run_steps, with {"ref": "e12"} as the selector. A ref names exactly the element the tree showed.
         3. Read each action's changes instead of calling tree again. An action that opens a screen returns its \
-        tree in changes.screen. Call tree when changes.settled is false or lines were omitted. An action \
+        tree in changes.screen. Call tree when lines were omitted, or changes.settled is false and \
+        changes.unsettled shows a load rather than an element that moves for good. An action \
         whose screen changed where its changes do not explain it, such as a pinch on a chart, returns \
         pixels and a JPEG of the region: read it instead of taking a screenshot.
         4. Check status, appExited, crash and logErrors in every result.

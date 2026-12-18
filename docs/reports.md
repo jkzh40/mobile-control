@@ -204,6 +204,24 @@ or covered most of one. Its changes have the new screen in place of
 
 A report lists at most 120 lines and counts the rest in `omitted`.
 
+When `settled` is false, `unsettled` says what kept the screen changing.
+An agent can tell a slow load from a screen that animates for good, such
+as a moving position on a map:
+
+- `changing`: each element that changed in the last 0.5 s of the wait, at
+  most 10, as its ref, type, label and identifier and what changed: an
+  attribute (`type`, `label`, `identifier`, `value`, `placeholder`,
+  `frame`, `enabled`, `selected`, `actions`, `depth`), `added` or
+  `removed`. The runner compares each snapshot with the one before, so an
+  element that came and went shows `added, removed`. Elements that changed
+  most often come first. `omitted` counts the rest.
+- `activityIndicator`: whether an activity indicator showed at the end.
+
+```json
+"settled": false,
+"unsettled": {"changing": ["e40 other #ownship: frame"], "activityIndicator": false}
+```
+
 ### `pixels`
 
 How the screen changed where the step's `changes` do not explain it, such

@@ -134,6 +134,33 @@ final class CompactTreeTests: XCTestCase {
         XCTAssertEqual(changes.changed, [])
     }
 
+    /// A moving ownship changes in every snapshot and leads the list, ahead
+    /// of a clock that changed once and a toast that came and went. Fails if
+    /// the list compares only the first and last snapshots, which drops the
+    /// toast, or keeps elements in tree order.
+    func testAnUnsettledWaitNamesWhatKeptChangingMostOftenFirst() {
+        let clock = { (time: String) in self.node("e3", "staticText", id: "clock", label: time) }
+        let ownship = { (x: Double) in
+            self.node("e9", "image", id: "ownship", frame: Frame(x: x, y: 50, width: 20, height: 20))
+        }
+        let toast = node("e5", "staticText", label: "Saved")
+        let spinner = node("e6", "activityIndicator", label: "In progress")
+        let snapshots = [
+            entries([clock("1200Z"), ownship(100)]), entries([clock("1201Z"), ownship(102), toast]),
+            entries([clock("1201Z"), ownship(104)]), entries([clock("1201Z"), ownship(106), spinner]),
+        ]
+
+        let unsettled = CompactTree.unsettled(snapshots, limit: 3)
+        XCTAssertEqual(
+            unsettled.changing,
+            [
+                #"e9 image #ownship: frame"#, #"e5 staticText "Saved": added, removed"#,
+                #"e3 staticText "1201Z" #clock: label"#,
+            ])
+        XCTAssertEqual(unsettled.omitted, 1)
+        XCTAssertTrue(unsettled.activityIndicator)
+    }
+
     /// FliteDeckPro's APP button opened a chart list over the map: a diff
     /// of 156 lines that the limit cut. The changes are the screen instead,
     /// without the rows scrolled out of the list. XCTest placed the texts of
