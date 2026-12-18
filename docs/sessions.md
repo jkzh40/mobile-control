@@ -167,7 +167,8 @@ was exported from ref steps on an iPad's Settings.
   played. The plan gets the run's `devices`, and each step its `device`.
   Its `initialState` is `none`, and each device's first `activate` or
   `launch` stays a step. Each device's journal must still exist. Other
-  ranges export the one journal's steps.
+  ranges export the one journal's steps as a plan for one device, without
+  `devices` or a step's `device`.
 
 The export adds a `waitStable` before a step that acts at once (`tap`,
 `doubleTap`, `press`, `type`, `key`, `swipe`, `tapAt`, `drag` or `gesture`).

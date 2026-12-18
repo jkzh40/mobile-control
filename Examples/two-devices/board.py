@@ -2,7 +2,8 @@
 """A message board that two devices share, for message-across-devices.json.
 
 The page shows the last message sent, and checks for a new one twice a
-second. Its field and Send button post a message.
+second. Its field and Send button post a message. /reset clears the
+message and serves the page, so each run starts from Waiting.
 
 Usage: board.py [port]    (default 8765; serves every interface)
 Exits: 0 on Ctrl-C.
@@ -35,6 +36,9 @@ message = b""
 
 class Board(BaseHTTPRequestHandler):
     def do_GET(self):
+        global message
+        if self.path == "/reset":
+            message = b""
         self.reply(message if self.path == "/message" else PAGE, "text/plain" if self.path == "/message" else "text/html")
 
     def do_POST(self):

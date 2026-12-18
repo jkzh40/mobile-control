@@ -3,7 +3,7 @@
   "bundleIdentifier": "com.apple.mobilesafari",
   "devices": {"sender": "${SENDER}", "receiver": "${RECEIVER}"},
   "commands": [
-    {"id": "receiver-opens", "device": "receiver", "action": "openURL", "url": "http://$%7BBOARD%7D/"},
+    {"id": "receiver-opens", "device": "receiver", "action": "openURL", "url": "http://$%7BBOARD%7D/reset"},
     {"id": "receiver-loads", "device": "receiver", "action": "waitStable"},
     {"id": "receiver-waits", "device": "receiver", "action": "wait", "selector": {"label": "Waiting"}, "timeout": 10},
     {"id": "receiver-before", "device": "receiver", "action": "screenshot"},

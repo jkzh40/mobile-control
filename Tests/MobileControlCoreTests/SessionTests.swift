@@ -199,6 +199,14 @@ extension SessionTests {
                 exported.commands.map { "\($0.device ?? "-") \($0.command.action)" },
                 ["sender tap", "receiver wait", "sender tap", "receiver tap"])
         }
+
+        _ = try StepRunner(session: senderSession, store: store, artifacts: artifacts).run(
+            PlanRun(steps: [Step(id: "again", .tap(label("Send")))]))
+        let whole = root.appending(path: "whole.json")
+        _ = try JournalExport.writePlan(try senderSession.journal.entries(), to: whole)
+        let exported = try Plan.read(whole)
+        XCTAssertEqual(exported.devices, [:])
+        XCTAssertEqual(exported.commands.map(\.device), [nil, nil, nil])
     }
 
     /// An agent's next call after a failure is a tree, so the failure brings

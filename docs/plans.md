@@ -573,7 +573,8 @@ without `device`.
 [Examples/two-devices/message-across-devices.json](../Examples/two-devices/message-across-devices.json)
 sends a message from one device to another through
 [Examples/two-devices/board.py](../Examples/two-devices/board.py), a page
-both devices load from the Mac:
+both devices load from the Mac. The receiver opens `/reset`, which clears
+the last run's message:
 
 ```sh
 Examples/two-devices/board.py &
