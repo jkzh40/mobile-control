@@ -133,7 +133,8 @@ public struct StepRunner: Sendable {
                 .step(
                     written, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
-                    logOffset: app.flatMap { session.logOffsets[$0] }, logErrors: logErrors))
+                    logOffset: app.flatMap { session.logOffsets[$0] }, logErrors: logErrors,
+                    secrets: planned.secretValues.map(\.name)))
             return result
         }
         let played = try planned.play(attempt: attempt, finish: finish)

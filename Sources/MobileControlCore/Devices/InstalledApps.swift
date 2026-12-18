@@ -55,6 +55,43 @@ public enum InstalledApps {
         return executables[bundleIdentifier].map(AppInfo.init)
     }
 
+    /// The app's version and build, as "1.2 (34)", nil when the device does
+    /// not have it. A simulator must be booted.
+    public static func version(_ bundleIdentifier: String, on device: DiscoveredDevice) throws -> String? {
+        if device.kind == .simulator {
+            let result = try ProcessRunner.run(
+                ["xcrun", "simctl", "appinfo", device.identifier, bundleIdentifier], capture: true, check: false)
+            if result.status == ESRCH { return nil }
+            guard result.status == 0,
+                let plist = try PropertyListSerialization.propertyList(
+                    from: Data(result.standardOutput.utf8), format: nil) as? [String: Any]
+            else {
+                throw MobileControlError.message(
+                    "simctl appinfo failed (\(result.status)): \(result.standardError.prefix(300))")
+            }
+            return versionText(plist["CFBundleShortVersionString"] as? String, plist["CFBundleVersion"] as? String)
+        }
+        struct Apps: Decodable {
+            struct Result: Decodable { let apps: [App] }
+            struct App: Decodable {
+                let bundleIdentifier: String?
+                let version: String?
+                let bundleVersion: String?
+            }
+            let result: Result
+        }
+        let apps = try Devicectl.json(
+            [
+                "device", "info", "apps", "--device", device.identifier, "--bundle-id", bundleIdentifier,
+                "--include-all-apps",
+            ], decode: { try JSONDecoder().decode(Apps.self, from: $0).result.apps })
+        return apps.first { $0.bundleIdentifier == bundleIdentifier }.map { versionText($0.version, $0.bundleVersion) }
+    }
+
+    private static func versionText(_ version: String?, _ build: String?) -> String {
+        [version, build.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
+    }
+
     /// Each app's executable by its bundle identifier, from `devicectl device
     /// info apps`. The executable is taken to be named as its bundle, which
     /// the log's process column matches.

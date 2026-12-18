@@ -287,4 +287,62 @@ final class JournalTests: XCTestCase {
         XCTAssertTrue(summary.contains("2× error token failed"))
         XCTAssertTrue(summary.contains("1× fault map failed"), "an entry from before entries held logErrors")
     }
+
+    /// A repro that starts elsewhere than the app's last launch replays on
+    /// a stale app, and one that drops the failed step or runs past it does
+    /// not reproduce the failure.
+    func testAReproPlanRunsFromTheLastLaunchAndEndsAtTheFailedStep() throws {
+        let launch = Command.launch(Launch(bundleIdentifier: "com.example.app"))
+        var missing = StepResult(
+            id: "tap", action: "tap", status: .failed, seconds: 5, error: "no element", output: nil)
+        missing.appState = .runningForeground
+        let entries = [
+            ok(launch, run: "run-1"),
+            ok(tap("first"), run: "run-1"),
+            ok(launch, prologue: true, run: "run-2"),
+            ok(tap("general"), run: "run-2"),
+            entry(Step(id: "tap", tap("missing")), missing, run: "run-2"),
+            ok(tap("after"), run: "run-3"),
+        ]
+
+        let failure = try ReportedFailure.last.position(in: entries)
+        let plan = try XCTUnwrap(JournalExport.repro(entries, failure: failure).plan)
+
+        XCTAssertEqual(failure, 4)
+        XCTAssertEqual(plan.initialState, .launch)
+        XCTAssertEqual(plan.commands.last?.command, tap("missing"))
+        XCTAssertFalse(plan.commands.contains { $0.command == tap("first") || $0.command == tap("after") })
+    }
+
+    /// A clip of a recording during which a secret was typed shows its value.
+    func testAReportCutsTheSecondsBeforeTheFailureAndNoClipOfASecret() throws {
+        let start = Date(timeIntervalSince1970: 1000)
+        let file = URL(fileURLWithPath: "/tmp/run/recording.mp4")
+        func step(_ command: Command, at seconds: Double, secrets: [String] = [], failed: Bool = false) -> JournalEntry
+        {
+            var entry = JournalEntry.step(
+                Step(command),
+                result: StepResult(
+                    id: command.action, action: command.action, status: failed ? .failed : .ok, seconds: 0,
+                    output: nil),
+                run: "run-1", bundleIdentifier: "com.example.app", log: nil, logOffset: nil, logErrors: [],
+                secrets: secrets)
+            entry.time = start + seconds
+            return entry
+        }
+        let entries = [
+            JournalEntry.recording(.recordingStarted, file: file, time: start),
+            step(tap("first"), at: 4),
+            step(tap("missing"), at: 25, failed: true),
+            .recording(.recordingStopped, file: file, time: start + 30),
+        ]
+        var typed = entries
+        typed[1] = step(.type(nil, text: "${PASSWORD}", clear: false), at: 4, secrets: ["PASSWORD"])
+
+        XCTAssertEqual(BugReport.clip(entries, failure: 2, seconds: 10), .cut(recording: file, from: 15, to: 25))
+        guard case .missing(let reason) = BugReport.clip(typed, failure: 2, seconds: 10) else {
+            return XCTFail("a clip of a recording with a secret")
+        }
+        XCTAssertTrue(reason.contains("PASSWORD"), reason)
+    }
 }

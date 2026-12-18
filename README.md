@@ -201,12 +201,17 @@ mobile-control journal [--since N] [--follow]                              # the
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
 mobile-control journal mark start login | mark stop login                  # name a range of the journal
 mobile-control journal note "the list jumped here"                         # why this moment matters
+mobile-control report [--seq N | --run ID | --last-run] [--seconds 10]       # a bug bundle of a failure
 ```
 
 `session start --narrate` and `record start --narrate` record the Mac's
 microphone. When they stop, each spoken sentence becomes a note in the
 journal at its time, and "mark start login" a mark. See
 [Narration](docs/sessions.md#narration).
+
+`report` writes a failure's repro plan, clip, screen, crash report, log
+errors and `report.md` into one directory. See
+[Bug reports](docs/sessions.md#bug-reports).
 
 ### Plans
 

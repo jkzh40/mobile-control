@@ -22,6 +22,7 @@ enum MCPToolCatalog {
         8. Call journal for a summary of the session, with since set to the last call's next for what is new.
         9. To replay a flow, call journal with mark {"start": name} before it and {"stop": name} after it, then \
         with exportPlan and marked. Replay it with run_plan.
+        10. When a step fails or the app crashes, call report for a bug bundle with a replayable plan.
         A tool starts the device's session when it has none. The sessions the server started stop when it exits.
         """
 
@@ -412,6 +413,23 @@ enum MCPToolCatalog {
                         "{\"start\": name} or {\"stop\": name}. Marks nest, and do not overlap partly."),
                 ]),
                 "note": string("A note's text: why this moment matters. Plans exported from the journal leave it out."),
+            ]),
+        tool(
+            "report",
+            """
+            Write a bug report of the session's last failed step or crash, or of the one run, lastRun or seq names, \
+            into report-<seq> in the session directory. It holds repro.json, the plan that replays the steps from \
+            the app's last launch to the failure, clip.mp4 from the recording that ran then, the screen and tree \
+            after the failure, the crash report, log-errors.txt, and report.md to paste into an issue. Returns \
+            the files, and what the report has none of and why.
+            """,
+            [
+                "device": deviceProperty, "run": string("Report the first failure of this run."),
+                "lastRun": boolean("Report the first failure of the last run."),
+                "seq": integer("Report the failed step at this sequence number."),
+                "seconds": number(
+                    "Seconds before the failure that the clip, log errors and notes cover. Defaults to 10."),
+                "output": string("The directory to write. Defaults to report-<seq> in the session directory."),
             ]),
     ]
 

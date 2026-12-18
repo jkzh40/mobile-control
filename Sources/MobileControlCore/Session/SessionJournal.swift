@@ -32,6 +32,9 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// Whether the step was in the prologue that sets up the app for a run.
     public var prologue: Bool?
     public var result: StepResult?
+    /// The names of the secrets the step's run held values for. A recording
+    /// cannot hide their values.
+    public var secrets: [String]?
     /// The app's log, and how far it ran when the step ended, in bytes.
     public var log: String?
     public var logOffset: UInt64?
@@ -65,11 +68,12 @@ public struct JournalEntry: Codable, Sendable, Equatable {
 
     static func step(
         _ step: Step, result: StepResult, run: String, bundleIdentifier: String?, log: URL?, logOffset: UInt64?,
-        logErrors: [LogLine]
+        logErrors: [LogLine], secrets: [String] = []
     ) -> JournalEntry {
         var entry = JournalEntry(event: .step)
         entry.step = step
         entry.run = run
+        entry.secrets = secrets.isEmpty ? nil : secrets
         entry.prologue = step.isPrologue ? true : nil
         entry.result = result
         entry.bundleIdentifier = bundleIdentifier
