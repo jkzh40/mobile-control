@@ -18,7 +18,8 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
 - **Timed multi-finger gestures**, such as a pinch. mobile-mcp's tools have
   none.
 - **Replayable plans.** The session journal exports a plan that `run` plays
-  back, with variables, secrets and JUnit reports.
+  back, with variables, secrets and JUnit reports. `crawl` maps an app's
+  screens and writes a plan per screen.
 - **Taps that check the screen.** A tap at coordinates from a stale
   screenshot fails. So does a tap on an element that another element
   covers, the keyboard included, or that is disabled.
@@ -214,6 +215,17 @@ mobile-control run plan.json --measure           # time the screen's response to
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
+### Crawls
+
+```sh
+mobile-control crawl <bundle-id> [--deny "Wi-Fi|Bluetooth"] [--max-depth 3] [--max-screens 30] [--seconds 600] [--var NAME=value] [--output crawl] [--check-plans]
+```
+
+`crawl` walks the app's screens breadth first and taps what each shows. It
+writes `crawl/graph.json` with the screens, the edges and each screen's
+audit issues, log errors and crashes, a screenshot per screen, and a plan per
+screen that reaches it. See [Crawls](docs/crawl.md).
+
 `steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
 options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
 without a shortcut: `assert`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
@@ -257,6 +269,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | [Sessions](docs/sessions.md) | Session lifetime, device choice, the journal, app logs, screen capture, recordings |
 | [Trees and reports](docs/reports.md) | Tree lines and refs, tree templates, step results, changes, failure context, crashes |
 | [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions, tree templates and screen baselines |
+| [Crawls](docs/crawl.md) | `crawl`: the walk, targets and deny patterns, screen fingerprints, the graph and its plans |
 | [Vision](docs/vision.md) | `see`, `find`, `compare`, watching the screen, screen selectors |
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
@@ -269,7 +282,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | Path | Holds |
 | --- | --- |
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs, the compact tree and tree templates |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, crawls, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |

@@ -30,7 +30,7 @@ public struct TreeFilter: Codable, Sendable, Equatable {
 /// out, and so are actions that repeat the shown parent's: a cell's children
 /// report its actions as their own. A keyboard shows as one line.
 public enum CompactTree {
-    static let interactiveTypes: Set<String> = [
+    public static let interactiveTypes: Set<String> = [
         "button", "link", "textField", "secureTextField", "searchField", "textView", "switch", "toggle", "slider",
         "stepper", "segmentedControl", "picker", "pickerWheel", "datePicker", "cell", "tab", "menuItem", "checkBox",
         "radioButton", "keyboard",

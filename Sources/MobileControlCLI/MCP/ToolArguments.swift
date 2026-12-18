@@ -188,6 +188,33 @@ struct RunPlanArguments: ToolArguments {
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
 
+struct CrawlArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String
+    var deny: String?
+    var maxScreens: Int?
+    var maxDepth: Int?
+    var seconds: Double?
+    var variables: [String: String]?
+    var output: String?
+    var checkPlans: Bool?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, bundleIdentifier, deny, maxScreens, maxDepth, seconds, variables, output, checkPlans
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+
+    func options() throws -> CrawlOptions {
+        CrawlOptions(
+            bundleIdentifier: bundleIdentifier,
+            rules: try CrawlRules(deny: deny, variables: variables ?? [:]),
+            maxScreens: maxScreens ?? CrawlOptions.defaultMaxScreens,
+            maxDepth: maxDepth ?? CrawlOptions.defaultMaxDepth,
+            seconds: seconds ?? CrawlOptions.defaultSeconds, output: absolute(output ?? CrawlOptions.defaultOutput),
+            checksPlans: checkPlans == true)
+    }
+}
+
 /// A watch through MCP blocks the call, so it is bounded: a client waits for
 /// the reply, and each scene costs the model its text.
 struct WatchArguments: ToolArguments {

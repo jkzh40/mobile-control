@@ -43,6 +43,13 @@ final class MCPTools {
                 return try result(of: try reportOf(planned, request.device), treeAsText: request.treeFormat != .json)
             case "run_plan":
                 return try runPlan(try arguments.arguments(RunPlanArguments.self))
+            case "crawl":
+                let request = try arguments.arguments(CrawlArguments.self)
+                let automation = try automation(request.device)
+                try ensureSession(automation)
+                let crawler = Crawler(automation: automation, options: try request.options(), session: SessionOptions())
+                let report = try StopSignals.during(beforeEnding: shutdown) { try crawler.run() }
+                return try .json(report, isError: report.plansReaching != report.plansChecked)
             case "screenshot":
                 return try screenshot(try arguments.arguments(ScreenshotArguments.self))
             case "tree":
