@@ -88,6 +88,7 @@ returns:
 
 `verbose` returns every result, as `run_steps` does. `updateBaselines`
 rewrites `assertScreen` baselines, as `run --update-baselines` does.
+`measure` times the screen's response to each tap, as `run --measure` does.
 
 ### Vision tools
 

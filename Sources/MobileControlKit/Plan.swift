@@ -7,6 +7,9 @@ import Foundation
 public struct Step: Codable, Sendable, Equatable {
     /// The actions that take a screenshot to check their coordinates against.
     public static let screenshotActions: Set<String> = ["tapAt", "drag", "gesture"]
+    /// The actions whose touch the runner synthesizes and stamps, which a
+    /// measurement times from.
+    public static let measureActions: Set<String> = ["tap", "doubleTap", "press", "tapAt", "gesture"]
 
     public var id: String?
     public var command: Command
@@ -18,13 +21,19 @@ public struct Step: Codable, Sendable, Equatable {
     /// The screenshot the step's coordinates were read from. The step fails
     /// without touching the screen when the screen now differs there.
     public var screenshot: String?
+    /// Whether the run times the screen's response to the step's touch.
+    public var measure: Bool
+    /// The longest response, in seconds, that the step passes with. It
+    /// implies measure.
+    public var maximumResponse: Double?
     /// Whether a plan added the step before its commands to set the app up.
     /// It is not coded: a plan's own steps are never prologue.
     public var isPrologue: Bool
 
     public init(
         id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, failureContext: FailureContext? = nil,
-        optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil, isPrologue: Bool = false
+        optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil, measure: Bool = false,
+        maximumResponse: Double? = nil, isPrologue: Bool = false
     ) {
         self.id = id
         self.command = command
@@ -33,10 +42,16 @@ public struct Step: Codable, Sendable, Equatable {
         self.optional = optional
         self.retry = retry
         self.screenshot = screenshot
+        self.measure = measure
+        self.maximumResponse = maximumResponse
         self.isPrologue = isPrologue
     }
 
-    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext, optional, retry, screenshot }
+    public var measures: Bool { measure || maximumResponse != nil }
+
+    enum Key: String, CodingKey, CaseIterable {
+        case id, reportsChanges, failureContext, optional, retry, screenshot, measure, maximumResponse
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
@@ -46,6 +61,8 @@ public struct Step: Codable, Sendable, Equatable {
         optional = try container.decodeIfPresent(Bool.self, forKey: .optional) ?? false
         retry = try container.decodeIfPresent(Retry.self, forKey: .retry)
         screenshot = try container.decodeIfPresent(String.self, forKey: .screenshot)
+        measure = try container.decodeIfPresent(Bool.self, forKey: .measure) ?? false
+        maximumResponse = try container.decodeIfPresent(Double.self, forKey: .maximumResponse)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
         isPrologue = false
         if optional, case .runPlan = command {
@@ -72,6 +89,18 @@ public struct Step: Codable, Sendable, Equatable {
                 debugDescription:
                     "\(command.action) takes no screenshot: only tapAt, drag and gesture act at coordinates")
         }
+        if let maximumResponse, !(maximumResponse > 0 && maximumResponse.isFinite) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .maximumResponse, in: container, debugDescription: "maximumResponse must be above 0")
+        }
+        if measures, !Self.measureActions.contains(command.action) {
+            throw DecodingError.dataCorruptedError(
+                forKey: maximumResponse == nil ? .measure : .maximumResponse, in: container,
+                debugDescription:
+                    "\(command.action) is not measured: only "
+                    + Self.measureActions.sorted().joined(separator: ", ")
+                    + " touch the screen at a time the runner stamps")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -83,6 +112,8 @@ public struct Step: Codable, Sendable, Equatable {
         if optional { try container.encode(optional, forKey: .optional) }
         try container.encodeIfPresent(retry, forKey: .retry)
         try container.encodeIfPresent(screenshot, forKey: .screenshot)
+        if measure { try container.encode(measure, forKey: .measure) }
+        try container.encodeIfPresent(maximumResponse, forKey: .maximumResponse)
     }
 }
 
@@ -158,7 +189,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 19
+    public static let version = 20
 
     /// Whether steps report what they changed on the screen when nothing
     /// says. A plan file does not, since a replay checks its steps' results
@@ -329,7 +360,7 @@ public struct Plan: Codable, Sendable, Equatable {
                 id: step.id ?? "\(prefix)\(index + 1)-\(step.command.action)", step.command,
                 reportsChanges: step.reportsChanges ?? reportsChanges,
                 failureContext: step.failureContext ?? failureContext, optional: step.optional, retry: step.retry,
-                screenshot: step.screenshot)
+                screenshot: step.screenshot, measure: step.measure, maximumResponse: step.maximumResponse)
         }
     }
 }

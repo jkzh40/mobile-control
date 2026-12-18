@@ -48,6 +48,8 @@ final class CommandExecutor {
     /// Whether the running step's action has touched the app, though it
     /// may throw after: adjust after a slide, or after XCTest scrolled a wheel.
     private var acted = false
+    /// The device's uptime at the running step's first synthesized touch.
+    private var touchedAt: TimeInterval?
     /// Seconds of the running step's lookups inside its action, which count
     /// as lookup: the hit tests at the element's centre, and XCUITest's
     /// queries for an element the snapshot did not show.
@@ -101,6 +103,7 @@ final class CommandExecutor {
         var baseline = lastEntries
         resolvedSelector = nil
         acted = false
+        touchedAt = nil
         lookupSeconds = 0
         var timing = StepTiming()
         issues.begin()
@@ -142,6 +145,7 @@ final class CommandExecutor {
         }
         result.appState = after?.state
         result.resolvedSelector = resolvedSelector
+        result.touchedAt = touchedAt
         let exitedDuring = exited(during: step.command, watched: exitedBefore ? nil : watched, after: after?.state)
         if exitedBefore || exitedDuring {
             result.appExited = true
@@ -802,7 +806,9 @@ final class CommandExecutor {
 
     private func synthesizer() throws -> TouchSynthesizer {
         if let touches { return touches }
-        let touches = TouchSynthesizer(app: try current(), screen: screen)
+        let touches = TouchSynthesizer(app: try current(), screen: screen) { [weak self] time in
+            if self?.touchedAt == nil { self?.touchedAt = time }
+        }
         self.touches = touches
         return touches
     }

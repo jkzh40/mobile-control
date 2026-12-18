@@ -180,9 +180,10 @@ struct RunPlanArguments: ToolArguments {
     var secrets: [String]?
     var verbose: Bool?
     var updateBaselines: Bool?
+    var measure: Bool?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, path, variables, secrets, verbose, updateBaselines
+        case device, path, variables, secrets, verbose, updateBaselines, measure
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }

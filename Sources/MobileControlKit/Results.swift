@@ -519,6 +519,11 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// True on a step of the prologue that sets up the app for a run.
     public var prologue: Bool?
     public var timing: StepTiming?
+    /// The device's uptime when the runner synthesized the step's first
+    /// touch, the clock of a frame's time. The Mac reads it to measure, and
+    /// leaves it out of the report.
+    public var touchedAt: Double?
+    public var measurement: ResponseMeasurement?
 
     public init(
         id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,
@@ -569,6 +574,81 @@ public struct StepTiming: Codable, Sendable, Equatable {
         self.check = check
         self.context = context
         self.diagnostics = diagnostics
+    }
+}
+
+/// How quickly the screen answered a step's touch, from the frames the
+/// runner captured. Times count from the touch to a frame's capture, so they
+/// do not depend on idle waits, which only lengthen the step's seconds. A
+/// frame's time is when its capture finished, and its pixels come from some
+/// time during the capture. One capture interval plus captureSeconds bounds
+/// their precision.
+public struct ResponseMeasurement: Codable, Sendable, Equatable {
+    /// Seconds to the first frame that differs from the screen before the
+    /// touch. Nil when no frame differed within timeout.
+    public var response: Double?
+    /// Seconds to the frame after which the screen held still for quiet
+    /// seconds. Nil without a response, or when the screen still changed
+    /// at timeout.
+    public var settled: Double?
+    public var quiet: Double
+    public var timeout: Double
+    /// Frames from the response to the settled frame, both included, or to
+    /// the timeout.
+    public var frames: Int
+    /// The capture rate the stream reached from the frame before the touch
+    /// to the last of those frames. Nil without a response.
+    public var framesPerSecond: Double?
+    /// The longest capture of those frames. Nil without a response.
+    public var captureSeconds: Double?
+
+    public init(
+        response: Double?, settled: Double?, quiet: Double, timeout: Double, frames: Int, framesPerSecond: Double?,
+        captureSeconds: Double?
+    ) {
+        self.response = response
+        self.settled = settled
+        self.quiet = quiet
+        self.timeout = timeout
+        self.frames = frames
+        self.framesPerSecond = framesPerSecond
+        self.captureSeconds = captureSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case response, settled, quiet, timeout, frames, framesPerSecond, captureSeconds
+    }
+
+    /// Writes response and settled as null when nil, so a reader finds them
+    /// in every measurement.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(response, forKey: .response)
+        try container.encode(settled, forKey: .settled)
+        try container.encode(quiet, forKey: .quiet)
+        try container.encode(timeout, forKey: .timeout)
+        try container.encode(frames, forKey: .frames)
+        try container.encodeIfPresent(framesPerSecond, forKey: .framesPerSecond)
+        try container.encodeIfPresent(captureSeconds, forKey: .captureSeconds)
+    }
+
+    /// Why a step with maximumResponse fails, or nil when it passes.
+    public func failure(maximumResponse: Double) -> String? {
+        guard let response else {
+            return "the screen did not change within \(timeout) s of the touch, so the response is above "
+                + "maximumResponse \(maximumResponse) s"
+        }
+        guard response > maximumResponse else { return nil }
+        return String(format: "the screen responded in %.3f s, above maximumResponse %g s", response, maximumResponse)
+    }
+
+    /// One line for a report that is not JSON, such as JUnit's system-out.
+    public var summary: String {
+        func seconds(_ value: Double?) -> String { value.map { String(format: "%.3f s", $0) } ?? "none" }
+        let rate = framesPerSecond.map { String(format: " captured at %.0f fps", $0) } ?? ""
+        let capture = captureSeconds.map { String(format: ", in up to %.0f ms each", $0 * 1000) } ?? ""
+        return "response \(seconds(response)), settled \(seconds(settled)) (quiet \(quiet) s), "
+            + "\(frames) \(frames == 1 ? "frame" : "frames")\(rate)\(capture)"
     }
 }
 

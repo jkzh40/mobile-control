@@ -159,7 +159,8 @@ final class CaptureTests: XCTestCase {
         _ sequence: Int, _ count: Int, time: Double, orientation: ScreenOrientation = .portrait
     ) -> FrameHeader {
         FrameHeader(
-            sequence: sequence, byteCount: count, time: time, captureSeconds: 0.01, orientation: orientation, scale: 2)
+            sequence: sequence, capture: sequence, byteCount: count, time: time, captureSeconds: 0.01,
+            orientation: orientation, scale: 2)
     }
 }
 
