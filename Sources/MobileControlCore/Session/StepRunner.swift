@@ -27,11 +27,31 @@ public struct StepRunner: Sendable {
     /// carries the path. The journal names the steps' run by the time it
     /// started, and records each step as written, before its variables are
     /// filled. Throws before any step plays when the run has a secret and
-    /// a console could write its value to a file.
-    public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
+    /// a console could write its value to a file. stepEnded takes each
+    /// step's span once its result is complete.
+    public func run(_ planned: PlanRun, stepEnded: (StepSpan) -> Void = { _ in }) throws -> (
+        results: [StepResult], finally: [StepResult]
+    ) {
         precondition(planned.devices.isEmpty, "a run with devices plays through StepRunner.run(_:on:)")
         let player = try player(planned, run: Timestamp.directoryName(Date()), device: nil)
-        let played = try planned.play(attempt: player.attempt, finish: player.finish)
+        var playing: Int?
+        var started = Date()
+        let played = try planned.play(
+            attempt: { index, step in
+                if playing != index {
+                    playing = index
+                    started = Date()
+                }
+                return try player.attempt(index, step)
+            },
+            finish: { index, step, result in
+                let finished = try player.finish(index, step, result)
+                stepEnded(
+                    StepSpan(
+                        id: finished.id, action: finished.action, status: finished.status, prologue: step.isPrologue,
+                        started: started, ended: Date()))
+                return finished
+            })
         try player.save()
         return played
     }
@@ -634,6 +654,9 @@ public struct Report: Codable, Sendable {
     /// The results of the finally steps, nil when the run has none.
     public var finally: [StepResult]?
     public var videos: [String]
+    /// The Instruments trace of the run, nil without one. trace-steps.json
+    /// beside it holds each step's span on its timeline.
+    public var trace: String?
     /// The matrix combination the run played in, nil outside a sweep.
     public var combination: MatrixCombination?
 

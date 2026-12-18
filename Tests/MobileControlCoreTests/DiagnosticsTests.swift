@@ -198,6 +198,28 @@ final class DiagnosticsTests: XCTestCase {
     }
 
     /// A crop is given in points: the screenshot's scale turns it into pixels.
+    func testATraceLaunchesTheAppThatTheStartStepLaunchesOrThatDoesNotRun() {
+        let launch = Launch(bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "1"])
+        let launched = PlanTrace.target(
+            startStep: Step(id: "launch", .launch(launch), isPrologue: true), runningPid: 412)
+        XCTAssertEqual(launched.target, .launch(launch))
+        XCTAssertEqual(launched.startStep.command, .activate(bundleIdentifier: "com.example.app"))
+        XCTAssertEqual(launched.startStep.id, "launch")
+        XCTAssertEqual(
+            PlanTrace.arguments(
+                template: "Time Profiler", device: "iPad", output: URL(fileURLWithPath: "/run/trace.trace"),
+                target: launched.target, notification: "started"
+            ).suffix(6), ["--env", "MODE=1", "--launch", "--", "com.example.app", "-demo"])
+
+        let activate = Step(id: "activate", .activate(bundleIdentifier: "com.example.app"), isPrologue: true)
+        let attached = PlanTrace.target(startStep: activate, runningPid: 412)
+        XCTAssertEqual(attached.target, .attach(pid: 412))
+        XCTAssertEqual(attached.startStep, activate)
+        let notRunning = PlanTrace.target(startStep: activate, runningPid: nil)
+        XCTAssertEqual(notRunning.target, .launch(Launch(bundleIdentifier: "com.example.app")))
+        XCTAssertEqual(notRunning.startStep, activate)
+    }
+
     func testAModelImageCropsInPointsAndFitsTheLongEdge() throws {
         let png = try image(width: 400, height: 200)
 

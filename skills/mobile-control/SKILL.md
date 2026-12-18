@@ -95,6 +95,10 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   its `seconds`, `response` and `settled`. On a simulator, `--memory
   --no-fresh-launch` adds the app's footprint after each repeat, its
   growth a repeat, and what `leaks` finds.
+- Profile a plan's workload with `run plan.json --trace "Time Profiler"`
+  on a device. It writes `trace.trace` and `trace-steps.json`, each step's
+  start and end on the trace's timeline. The app must be
+  development-signed.
 - Show what a change does on screen: play the plan with `run plan.json
   --screenshot-each --output runs/base` on each build, then `diff
   runs/base runs/change`. It lists the steps whose tree or screenshot

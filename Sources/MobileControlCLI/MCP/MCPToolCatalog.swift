@@ -138,6 +138,9 @@ enum MCPToolCatalog {
                 ]),
                 "variables": variablesProperty,
                 "secrets": secretsProperty,
+                "trace": string(
+                    "An Instruments template, such as Time Profiler: xctrace records the app on a device, which must be "
+                        + "development-signed, as run --trace does. The report's trace names the trace."),
                 "steps": .object([
                     "type": .string("array"),
                     "items": .object([

@@ -58,7 +58,7 @@ enum DeviceLog {
             throw MobileControlError.message(
                 "xctrace saved no device log; see \(session.directory.appending(path: "device-log.txt").path)")
         }
-        let started = try startDate(of: trace)
+        let started = try XCTrace.startDate(of: trace)
         let rows = try export(trace)
         let executables = try Devicectl.json(
             ["device", "info", "apps", "--device", session.device.identifier, "--include-all-apps"],
@@ -102,14 +102,6 @@ enum DeviceLog {
                 "subsystem": subsystem, "category": category, "eventMessage": message, "process": process,
             ]
         }
-    }
-
-    private static func startDate(of trace: URL) throws -> Date {
-        let toc = try ProcessRunner.run(["xcrun", "xctrace", "export", "--input", trace.path, "--toc"], capture: true)
-        guard let range = toc.standardOutput.range(of: #"(?<=<start-date>)[^<]+"#, options: .regularExpression),
-            let date = ISO8601DateFormatter.withFractionalSeconds.date(from: String(toc.standardOutput[range]))
-        else { throw MobileControlError.message("the device log's table of contents has no start date") }
-        return date
     }
 
     private static func export(_ trace: URL) throws -> [Row] {
