@@ -142,7 +142,21 @@ final class CompactTreeTests: XCTestCase {
         let after = entries([button("e2"), button("e3", y: 30), button("e9", y: 60)])
 
         XCTAssertEqual(
-            CompactTree.changedFrames(from: before, to: after).map(\.y).sorted(), [20, 30, 40, 60])
+            CompactTree.changedFrames(from: before, to: after).frames.map(\.y).sorted(), [20, 30, 40, 60])
+    }
+
+    /// Settings' keyboard came with an input view that holds it and its
+    /// shortcut bar. A new row elsewhere is not the keyboard's.
+    func testTheKeyboardsFramesAreTheKeyboardAndTheNewElementsThatHoldIt() {
+        let before = entries([button("e2")])
+        let after = entries([
+            button("e2"), button("e9", y: 100),
+            node("e3", "other", id: "inputView", frame: Frame(x: 0, y: 406, width: 1194, height: 428)),
+            node("e4", "keyboard", frame: Frame(x: 0, y: 461, width: 1194, height: 370)),
+        ])
+
+        XCTAssertEqual(CompactTree.changedFrames(from: before, to: after).keyboard.map(\.y), [406, 461])
+        XCTAssertEqual(CompactTree.changedFrames(from: after, to: before).keyboard.map(\.y), [406, 461])
     }
 
     func testOverTheLimitNewElementsKeepHalfTheRoom() {

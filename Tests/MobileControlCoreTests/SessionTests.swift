@@ -397,6 +397,47 @@ extension SessionTests {
         }
     }
 
+    /// The runner's pixels carry the whole screen. The Mac writes the
+    /// region's JPEG beside the step's files and keeps the screen out of the
+    /// result. A step's reportsPixels reaches the runner.
+    func testAnActionsPixelsBecomeTheRegionsJPEGBesideTheStepsFiles() throws {
+        let screen = try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 20, y: 20))
+        let runner = try FakeRunner { step in
+            var result = StepResult(
+                id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
+            if step.reportsPixels != false {
+                result.pixels = PixelChange(
+                    region: Frame(x: 10, y: 20, width: 50, height: 40), share: 0.1,
+                    screen: Artifact(fileExtension: "jpg", data: screen, scale: 2))
+            }
+            return result
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = root.appending(path: "run")
+
+        let results = try StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts
+        )
+        .run(
+            PlanRun(steps: [
+                Step(id: "pinch", .type(nil, text: "a")),
+                Step(id: "quiet", .type(nil, text: "b"), reportsPixels: false),
+            ])
+        ).results
+
+        XCTAssertEqual(runner.received.map(\.reportsPixels), [nil, false])
+        let pixels = try XCTUnwrap(results[0].pixels)
+        XCTAssertNil(pixels.screen)
+        XCTAssertEqual(pixels.image, artifacts.appending(path: "01-pinch-pixels.jpg").path)
+        let image = try XCTUnwrap(
+            CGImageSourceCreateWithURL(URL(filePath: try XCTUnwrap(pixels.image)) as CFURL, nil).flatMap {
+                CGImageSourceCreateImageAtIndex($0, 0, nil)
+            })
+        XCTAssertEqual([image.width, image.height], [100, 80])
+        XCTAssertNil(results[1].pixels)
+    }
+
     /// A second run in the session lists only the log error no earlier
     /// result listed, and the journal keeps every step's errors.
     func testLogErrorsAreListedOnceASessionAndJournaledInFull() throws {

@@ -191,7 +191,7 @@ final class MCPTools {
             }
         }
         for path in report.allResults.compactMap(\.pixels?.image) {
-            if let jpeg = FileManager.default.contents(atPath: path) { result.addImage(jpeg, mimeType: "image/jpeg") }
+            result.addImage(try Data(contentsOf: URL(filePath: path)), mimeType: "image/jpeg")
         }
         return result
     }

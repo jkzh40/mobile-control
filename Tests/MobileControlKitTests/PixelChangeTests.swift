@@ -40,6 +40,15 @@ final class PixelChangeTests: XCTestCase {
                 explained: [Frame(x: -500, y: 0, width: 1000, height: 400)], screen: screen))
     }
 
+    /// Settings' keyboard covers 44 % of an iPad Pro's screen when a tap on
+    /// the search field shows it.
+    func testAKeyboardOverAQuarterOfTheScreenExplainsItsFrame() {
+        XCTAssertNil(
+            PixelChange.unexplained(
+                before: grid(), after: grid(columns: 0..<64, rows: 30..<64), explained: [],
+                keyboard: [Frame(x: 0, y: 300, width: 640, height: 340)], screen: screen))
+    }
+
     /// FliteDeckPro's pulsing position changed 0.6 % of the screen.
     func testAChangeUnderTheMinimumShareComesBackAsNone() {
         XCTAssertNil(

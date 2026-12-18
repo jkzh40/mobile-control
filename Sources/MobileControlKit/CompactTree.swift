@@ -65,6 +65,11 @@ public enum CompactTree {
         /// A frame in whole points.
         public struct Box: Equatable, Sendable {
             public var x, y, width, height: Int
+
+            func holds(_ other: Box) -> Bool {
+                x <= other.x && y <= other.y && other.x + other.width <= x + width
+                    && other.y + other.height <= y + height
+            }
         }
 
         /// The element's line, without indentation.
@@ -179,10 +184,18 @@ public enum CompactTree {
 
     /// The frames of the elements whose changes changes reports: new and
     /// removed elements, and changed ones where they were and where they are.
-    public static func changedFrames(from before: [Entry]?, to after: [Entry]) -> [Entry.Box] {
+    /// keyboard holds the frames of a keyboard that showed or hid and of the
+    /// new or removed elements that hold it, such as its input view.
+    public static func changedFrames(from before: [Entry]?, to after: [Entry]) -> (
+        frames: [Entry.Box], keyboard: [Entry.Box]
+    ) {
         let comparison = compare(before, after)
-        return comparison.added.map(\.frame) + comparison.changed.flatMap { [$0.before.frame, $0.after.frame] }
-            + comparison.removed.map(\.frame)
+        let comings = comparison.added + comparison.removed
+        let keyboards = comings.filter { $0.type == ElementTypeName.keyboard.rawValue }.map(\.frame)
+        let keyboard = comings.map(\.frame).filter { frame in keyboards.contains { frame.holds($0) } }
+        return (
+            comings.map(\.frame) + comparison.changed.flatMap { [$0.before.frame, $0.after.frame] }, keyboard
+        )
     }
 
     /// after's elements against before's, keyed by ref. Elements without

@@ -442,12 +442,13 @@ final class CommandExecutor {
         guard before.image.orientation == after.orientation else { return nil }
         let grids = (before: before.grid, after: try screen.grid(after))
         let size = screen.uprightSize(after.orientation)
-        let explained = CompactTree.changedFrames(from: baseline, to: lastEntries ?? []).map {
-            Frame(x: Double($0.x), y: Double($0.y), width: Double($0.width), height: Double($0.height))
+        let changed = CompactTree.changedFrames(from: baseline, to: lastEntries ?? [])
+        let frames = { (boxes: [CompactTree.Entry.Box]) in
+            boxes.map { Frame(x: Double($0.x), y: Double($0.y), width: Double($0.width), height: Double($0.height)) }
         }
         let change = PixelChange.unexplained(
-            before: grids.before, after: grids.after, explained: explained,
-            screen: (size.width / screen.scale, size.height / screen.scale))
+            before: grids.before, after: grids.after, explained: frames(changed.frames),
+            keyboard: frames(changed.keyboard), screen: (size.width / screen.scale, size.height / screen.scale))
         guard var change else { return nil }
         change.screen = Artifact(
             fileExtension: "jpg",

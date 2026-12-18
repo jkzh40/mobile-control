@@ -14,7 +14,9 @@ public struct PixelChange: Codable, Sendable, Equatable {
     public static let minimumShare = 0.01
     /// The largest share of the screen an element covers and still explains
     /// the pixels in its frame. A larger one, such as a chart's PDF view or
-    /// a map, holds content that the tree does not describe.
+    /// a map, holds content that the tree does not describe. A keyboard that
+    /// showed or hid explains its frame whatever its size: an iPad Pro's
+    /// covers 44 % of the screen.
     public static let largestExplaining = 0.25
     /// The longest the capture before an action waits for the screen to hold
     /// still after a step that switched apps or turned the screen. Settings
@@ -42,20 +44,22 @@ public struct PixelChange: Codable, Sendable, Equatable {
     }
 
     /// The change from before to after outside the frames of explained
-    /// that cover at most largestExplaining of the screen. Frames are in
-    /// points on an upright screen of size points. Nil when too few cells
-    /// changed there to count.
+    /// that cover at most largestExplaining of the screen, and outside the
+    /// keyboard's frames. Frames are in points on an upright screen of size
+    /// points. Nil when too few cells changed there to count.
     public static func unexplained(
-        before: PixelGrid, after: PixelGrid, explained: [Frame], screen size: (width: Double, height: Double)
+        before: PixelGrid, after: PixelGrid, explained: [Frame], keyboard: [Frame] = [],
+        screen size: (width: Double, height: Double)
     ) -> PixelChange? {
         let side = PixelGrid.side
         let cellWidth = size.width / Double(side)
         let cellHeight = size.height / Double(side)
-        let explaining = explained.filter { frame in
-            let width = min(frame.x + frame.width, size.width) - max(frame.x, 0)
-            let height = min(frame.y + frame.height, size.height) - max(frame.y, 0)
-            return max(0, width) * max(0, height) <= largestExplaining * size.width * size.height
-        }
+        let explaining =
+            explained.filter { frame in
+                let width = min(frame.x + frame.width, size.width) - max(frame.x, 0)
+                let height = min(frame.y + frame.height, size.height) - max(frame.y, 0)
+                return max(0, width) * max(0, height) <= largestExplaining * size.width * size.height
+            } + keyboard
         func explains(_ frame: Frame, _ column: Int, _ row: Int) -> Bool {
             let x = Double(column) * cellWidth
             let y = Double(row) * cellHeight

@@ -190,8 +190,8 @@ and minimums are pixels. It comes on a `tap`, `doubleTap`, `press`, `type`,
 `scrollTo`, `tapAt`, `drag`, `gesture` or `alert` that reports its changes.
 
 - The runner captures the screen as JPEG while it reads the app before the
-  action, and again once the tree holds still, in place of a wait between
-  snapshots. It compares the two as 64 by 64 cells of grey.
+  action, and again after the tree's last change, at the start of its 0.2 s
+  quiet time, in place of a wait between snapshots. It compares the two as 64 by 64 cells of grey.
 - After a step that switched apps or turned the screen, the capture before
   the next action waits until the screen holds still for 0.2 s, for up to
   1 s. Without the wait, Settings' first tap after FliteDeckPro returned
@@ -201,7 +201,9 @@ and minimums are pixels. It comes on a `tap`, `doubleTap`, `press`, `type`,
   each element that `changes` names explains the cells it touches: added,
   removed, and changed ones where they were and where they are. A frame
   over a quarter of the screen, such as a PDF or a map view, explains
-  nothing.
+  nothing. A keyboard that shows or hides explains its frame whatever its
+  size, and so do the added or removed elements that hold it, such as its
+  input view.
 - `pixels` comes when 1 % or more of the cells changed outside those
   frames. FliteDeckPro's pulsing position on its map changed 0.6 to 0.7 %
   on an iPad Pro.
