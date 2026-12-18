@@ -1,0 +1,18 @@
+{
+  "version": 24,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "launch",
+  "launchEnvironment": {
+    "DYLD_INSERT_LIBRARIES": "${PROBE}"
+  },
+  "commands": [
+    {
+      "id": "probe-loaded",
+      "action": "wait",
+      "selector": {
+        "label": "mobile-control-probe loaded"
+      },
+      "timeout": 20
+    }
+  ]
+}

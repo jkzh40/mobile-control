@@ -330,6 +330,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
 | [Private XCTest APIs](docs/internals.md) | The undocumented XCTest calls the runner makes |
+| [Simulator stand-ins](docs/stand-ins.md) | Where stand-in controllers, libraries and hosts live, and how a library reaches the app |
 
 [Examples/](Examples/) holds plans that the tests decode.
 
@@ -343,6 +344,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
+| `StandIns/` | Libraries that go into a simulator app under test, and `StandIns/build`, which builds them. See [Simulator stand-ins](docs/stand-ins.md) |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |
 | `skills/mobile-control` | The agent skill that teaches the CLI and the MCP tools |
 | `docs/` | The reference pages listed above |
@@ -350,7 +352,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 ## Development
 
 ```sh
-bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator
+bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator, the stand-in libraries
 ```
 
 After editing `project.yml`, run `xcodegen generate` and commit the project.
