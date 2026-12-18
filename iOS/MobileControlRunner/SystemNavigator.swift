@@ -47,6 +47,31 @@ struct SystemNavigator {
         }
     }
 
+    /// Opens the app switcher and swipes each of the app's cards up, then
+    /// goes Home, on a failure too. A card's identifier starts with
+    /// card:<bundle identifier>:, and an app with several windows has a card
+    /// for each.
+    func forceClose(_ bundleIdentifier: String, _ app: XCUIApplication) throws {
+        try show(.appSwitcher)
+        defer {
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: Self.homeSettle)
+        }
+        let cards = Self.springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "card:\(bundleIdentifier):"))
+        guard cards.firstMatch.waitForExistence(timeout: Self.switcherOpen) else {
+            throw RunnerError("the app switcher shows no card of \(bundleIdentifier) on screen")
+        }
+        for _ in 0..<cards.count { cards.firstMatch.swipeUp() }
+        guard cards.firstMatch.waitForNonExistence(timeout: Self.cardLeave) else {
+            throw RunnerError("a card of \(bundleIdentifier) stays in the app switcher after its swipe")
+        }
+        guard app.wait(for: .notRunning, timeout: Self.processEnd) else {
+            throw RunnerError(
+                "\(bundleIdentifier) still runs \(Self.processEnd) s after its cards left the app switcher")
+        }
+    }
+
     /// Taps the button labelled label on the first alert that shows within
     /// timeout: SpringBoard's, such as a permission prompt, or app's. Returns
     /// the alert as it was before the tap.
@@ -87,6 +112,14 @@ struct SystemNavigator {
 
     /// How long the finger rests before it lifts to open the app switcher.
     static let switcherRest: TimeInterval = 0.6
+    /// The app switcher shows its cards within this time of the lift.
+    static let switcherOpen: TimeInterval = 3
+    /// A swiped card leaves the app switcher within this time.
+    static let cardLeave: TimeInterval = 2
+    /// The app's process ends within this time of its last card leaving. On
+    /// an iPad Pro, a sample app got applicationWillTerminate 20 ms after it
+    /// entered the background.
+    static let processEnd: TimeInterval = 5
     /// Home's animation runs this long; a swipe during it is lost.
     static let homeSettle: TimeInterval = 0.8
 

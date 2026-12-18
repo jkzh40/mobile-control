@@ -257,7 +257,7 @@ final class CommandExecutor {
         -> Bool
     {
         switch command {
-        case .terminate, .target: return false
+        case .terminate, .forceClose, .target: return false
         case .launch, .activate: return after == .notRunning
         default:
             guard let watched, watched.bundleIdentifier == app?.bundleIdentifier else { return false }
@@ -410,6 +410,10 @@ final class CommandExecutor {
             return nil
         case .terminate:
             try current().terminate()
+            return nil
+        case .forceClose:
+            guard let app else { throw RunnerError("no app yet: start with launch, activate or target") }
+            try system.forceClose(app.bundleIdentifier, app.app)
             return nil
         case .idleWaits(let enabled):
             MCEventSynthesis.setIdleWaitsEnabled(enabled)
@@ -1049,7 +1053,8 @@ extension Command {
             .accessibilityAction, .adjust, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable,
             .describe, .tree, .audit:
             true
-        case .launch, .activate, .target, .terminate, .idleWaits, .pause, .orientation, .location, .locationRoute,
+        case .launch, .activate, .target, .terminate, .forceClose, .idleWaits, .pause, .orientation, .location,
+            .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,
             .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see, .find,
             .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan, .button, .alert, .openURL, .siri,
@@ -1069,14 +1074,14 @@ extension Command {
         }
     }
 
-    /// Whether the command runs after the app exited on its own: a launch or
-    /// terminate restarts or ends it anyway, an activate brings forward the
-    /// app that was relaunched or starts it again, a target only names it,
-    /// and the system's buttons, URLs, Siri, appearance and surfaces do not
-    /// need it.
+    /// Whether the command runs after the app exited on its own: a launch,
+    /// terminate or forceClose restarts or ends it anyway, an activate brings
+    /// forward the app that was relaunched or starts it again, a target only
+    /// names it, and the system's buttons, URLs, Siri, appearance and
+    /// surfaces do not need it.
     var mayFollowExit: Bool {
         switch self {
-        case .launch, .activate, .terminate, .target, .button, .openURL, .siri, .appearance, .show: true
+        case .launch, .activate, .terminate, .forceClose, .target, .button, .openURL, .siri, .appearance, .show: true
         default: false
         }
     }

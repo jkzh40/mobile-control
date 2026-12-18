@@ -243,8 +243,8 @@ that stops it. The step fails.
 
 When the exit came before the step, the step did not run. The exceptions are
 steps that do not need the app as it was: `launch`, `activate`, `terminate`,
-`target`, `button`, `openURL`, `siri`, `appearance` and `show`. They run and
-keep `appExited`. So the prologue's `activate` brings forward an app
+`forceClose`, `target`, `button`, `openURL`, `siri`, `appearance` and
+`show`. They run and keep `appExited`. So the prologue's `activate` brings forward an app
 relaunched outside mobile-control.
 
 The runner tracks the app's process, since XCTest reports a crashed app as

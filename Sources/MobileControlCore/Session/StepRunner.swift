@@ -125,7 +125,7 @@ public struct StepRunner: Sendable {
             case .launch(let launch):
                 AppConsole.stop(launch.bundleIdentifier, session: &session)
                 if launch.console, let failed = try startConsole(step, launch, session: &session) { return failed }
-            case .terminate:
+            case .terminate, .forceClose:
                 if let app { AppConsole.stop(app, session: &session) }
             default: break
             }

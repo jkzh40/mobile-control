@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "bundleIdentifier": "com.apple.Preferences",
   "commands": [
     {"action": "tap", "selector": {"type": "button", "identifier": "com.apple.settings.accessibility"}},
