@@ -178,6 +178,15 @@ final class CompactTreeTests: XCTestCase {
         XCTAssertNotNil(CompactTree.changes(from: nil, to: after, settled: true, limit: 10).screen)
     }
 
+    /// A screen replaces the diff, so its JSON has no empty diff lists.
+    func testAScreenEncodesWithoutTheDiffAndDecodesBack() throws {
+        let changes = ScreenChanges(screen: ["e1 application"], removedCount: 3, settled: true, omitted: 1)
+        let data = try JSONEncoder().encode(changes)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
+        XCTAssertEqual(Set(keys), ["screen", "removedCount", "settled", "omitted"])
+        XCTAssertEqual(try JSONDecoder().decode(ScreenChanges.self, from: data), changes)
+    }
+
     /// The pixels inside these frames are what the changes describe: a
     /// moved element's old place changed as much as its new one.
     func testChangedFramesAreTheNewTheGoneAndBothPlacesOfTheChanged() {
