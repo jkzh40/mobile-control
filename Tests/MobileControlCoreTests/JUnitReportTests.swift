@@ -27,4 +27,16 @@ final class JUnitReportTests: XCTestCase {
         XCTAssertTrue(xml.contains("/run/03-submit-context.png"), xml)
         XCTAssertNoThrow(try XMLDocument(xmlString: xml))
     }
+
+    /// Steps of a run with devices share a suite, so a testcase names its
+    /// device.
+    func testATestcaseOfARunWithDevicesNamesItsDevice() {
+        var result = StepResult(id: "send", action: "tap", status: .ok, seconds: 1, output: nil)
+        result.device = "sender"
+        let report = Report(devices: ["sender": "PAD"], artifacts: URL(fileURLWithPath: "/run"), results: [result])
+
+        let xml = JUnitReport.xml([(name: "message.json", report: report)])
+
+        XCTAssertTrue(xml.contains(#"<testcase name="sender: send""#), xml)
+    }
 }

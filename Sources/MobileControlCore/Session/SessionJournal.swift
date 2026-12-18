@@ -29,6 +29,10 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// The run the step was in: one call that plays steps, named by the
     /// time it started.
     public var run: String?
+    /// In a run with devices, the name of the session's device in the
+    /// plan, and each device of the run by its name.
+    public var planDevice: String?
+    public var planDevices: [String: RunDevice]?
     /// Whether the step was in the prologue that sets up the app for a run.
     public var prologue: Bool?
     public var result: StepResult?
@@ -53,6 +57,13 @@ public struct JournalEntry: Codable, Sendable, Equatable {
     /// earlier ones.
     public var inserted: [Int]?
 
+    /// A device of a run with devices: as the plan names it, and the journal
+    /// of its session.
+    public struct RunDevice: Codable, Sendable, Equatable {
+        public var device: String
+        public var journal: String
+    }
+
     public init(time: Date = Date(), event: Event) {
         self.time = time
         self.event = event
@@ -68,10 +79,12 @@ public struct JournalEntry: Codable, Sendable, Equatable {
 
     static func step(
         _ step: Step, result: StepResult, run: String, bundleIdentifier: String?, log: URL?, logOffset: UInt64?,
-        logErrors: [LogLine], secrets: [String] = []
+        logErrors: [LogLine], secrets: [String] = [], device: String? = nil, devices: [String: RunDevice]? = nil
     ) -> JournalEntry {
         var entry = JournalEntry(event: .step)
         entry.step = step
+        entry.planDevice = device
+        entry.planDevices = devices
         entry.run = run
         entry.secrets = secrets.isEmpty ? nil : secrets
         entry.prologue = step.isPrologue ? true : nil

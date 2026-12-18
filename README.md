@@ -19,9 +19,11 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
   none.
 - **Replayable plans.** The session journal exports a plan that `run` plays
   back, with variables, secrets and JUnit reports. `crawl` maps an app's
-  screens and writes a plan per screen. `run --matrix` sweeps a plan over
-  locales, pseudolanguages, appearances, orientations and text sizes, and
-  `assertLayout` finds truncated text and overlapping controls. `run
+  screens and writes a plan per screen. A plan's `devices` drives two
+  devices in one run, its steps in order across them. `run --matrix`
+  sweeps a plan over locales, pseudolanguages, appearances, orientations
+  and text sizes, and `assertLayout` finds truncated text and overlapping
+  controls. `run
   --repeat` measures a plan's flakiness, its timing spread and, on a
   simulator, the app's memory growth.
 - **Taps that check the screen.** A tap at coordinates from a stale
@@ -225,6 +227,7 @@ mobile-control run plan.json --matrix matrix.json  # once per locale, pseudolang
 mobile-control run plan.json --repeat 10           # each step's failure rate and the spread of its timing
 mobile-control run plan.json --repeat 10 --no-fresh-launch --memory  # a simulator app's footprint after each repeat, then leaks
 mobile-control run plan.json --screenshot-each --output runs/base  # the screen and the tree after each step
+mobile-control run two-devices.json             # a plan whose devices map names each step's device
 mobile-control diff runs/base runs/change [--mask '{"region": {...}}']  # the steps whose screen changed, and diff.md
 git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan --project App.xcodeproj --scheme App plan.json  # build, install and play at each commit
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]

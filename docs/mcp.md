@@ -91,6 +91,8 @@ rewrites `assertScreen` baselines, as `run --update-baselines` does.
 `measure` times the screen's response to each tap, as `run --measure` does.
 `screenshotEach` captures the screen and the tree after each step, as `run
 --screenshot-each` does.
+A plan with `devices` runs in a session on each, without `device`. See
+[Plans across devices](plans.md#plans-across-devices).
 A sweep over a matrix and repeats run from the CLI only: `run plan.json
 --matrix matrix.json` and `run plan.json --repeat 10`.
 

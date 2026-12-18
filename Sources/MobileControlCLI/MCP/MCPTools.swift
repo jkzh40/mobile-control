@@ -10,7 +10,7 @@ import MobileControlKit
 /// screenshots as JPEG scaled to 1024 px on the long edge, and each action's
 /// screen changes so that a tree after every action is not needed.
 final class MCPTools {
-    private let projectRoot: String?
+    let projectRoot: String?
     private var started: [(launcher: SessionLauncher, record: SessionRecord)] = []
 
     init(projectRoot: String?) { self.projectRoot = projectRoot }

@@ -162,6 +162,12 @@ was exported from ref steps on an iPad's Settings.
   index stays and is listed, since added elements shift the index.
 - A `screenshot` on a coordinate step is left out, since the replay has no
   screenshot of its own.
+- `--run` or `--last-run` of a [run across devices](plans.md#plans-across-devices)
+  reads the run's steps from every device's journal, in the order they
+  played. The plan gets the run's `devices`, and each step its `device`.
+  Its `initialState` is `none`, and each device's first `activate` or
+  `launch` stays a step. Each device's journal must still exist. Other
+  ranges export the one journal's steps.
 
 The export adds a `waitStable` before a step that acts at once (`tap`,
 `doubleTap`, `press`, `type`, `key`, `swipe`, `tapAt`, `drag` or `gesture`).

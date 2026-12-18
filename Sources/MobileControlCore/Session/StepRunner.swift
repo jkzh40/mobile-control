@@ -29,9 +29,64 @@ public struct StepRunner: Sendable {
     /// filled. Throws before any step plays when the run has a secret and
     /// a console could write its value to a file.
     public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
+        precondition(planned.devices.isEmpty, "a run with devices plays through StepRunner.run(_:on:)")
+        let player = try player(planned, run: Timestamp.directoryName(Date()), device: nil)
+        let played = try planned.play(attempt: player.attempt, finish: player.finish)
+        try player.save()
+        return played
+    }
+
+    /// Plays a run with devices: each step on the runner of the device it
+    /// names, after the step before it, whatever that step's device. The
+    /// runners share the files' names and the run's name. Each session's
+    /// journal records its own steps, each with its device's name and the
+    /// journal of every device, so that an export of the run from either
+    /// rebuilds the whole plan. runners has a runner for each of the run's
+    /// devices. The finally steps play on their devices, as play says, also
+    /// after one device's runner broke.
+    public static func run(_ planned: PlanRun, on runners: [String: StepRunner]) throws -> (
+        results: [StepResult], finally: [StepResult]
+    ) {
+        precondition(Set(runners.keys) == Set(planned.devices.keys), "a runner for each of the run's devices")
         let run = Timestamp.directoryName(Date())
+        let devices = Dictionary(
+            uniqueKeysWithValues: planned.devices.compactMap { name, device in
+                runners[name].map {
+                    (name, JournalEntry.RunDevice(device: device, journal: $0.session.journal.file.path))
+                }
+            })
+        var players: [String: Player] = [:]
+        for (name, runner) in runners {
+            players[name] = try runner.player(planned, run: run, device: name, devices: devices)
+        }
+        func player(_ step: Step) -> Player {
+            guard let device = step.device, let player = players[device] else {
+                preconditionFailure("\(step.id ?? step.command.action) names no device of the run")
+            }
+            return player
+        }
+        let played = try planned.play(
+            attempt: { try player($1).attempt($0, $1) }, finish: { try player($1).finish($0, $1, $2) })
+        for player in players.values { try player.save() }
+        return played
+    }
+
+    /// One session's part of a run: how it plays a step, and how it finishes
+    /// the step's result. save stores the session once the run ends.
+    private struct Player {
+        let attempt: (_ index: Int, Step) throws -> StepResult
+        let finish: (_ index: Int, Step, StepResult) throws -> StepResult
+        let save: () throws -> Void
+    }
+
+    /// The player of the steps of planned that name device, nil when the
+    /// run has no devices. Its journal entries carry device and devices.
+    private func player(
+        _ planned: PlanRun, run: String, device: String?, devices: [String: JournalEntry.RunDevice]? = nil
+    ) throws -> Player {
         let written = planned.steps + planned.finally
-        let endedFirst = try Self.checkConsoles(planned, written: written, session: session)
+        let endedFirst = try Self.checkConsoles(
+            planned, written: written.filter { $0.device == device }, session: session)
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         let filled = written.map { step in Result { try Self.prepared(step, planned: planned) } }
         var position = 0
@@ -128,6 +183,7 @@ public struct StepRunner: Sendable {
                 result.timing = result.timing ?? StepTiming()
                 result.timing?.diagnostics = Date().timeIntervalSince(diagnosing)
             }
+            result.device = device
             result = try planned.redacting(result)
             for index in logErrors.indices { logErrors[index].message = planned.redacting(logErrors[index].message) }
             try session.journal.append(
@@ -135,12 +191,10 @@ public struct StepRunner: Sendable {
                     written, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
                     logOffset: app.flatMap { session.logOffsets[$0] }, logErrors: logErrors,
-                    secrets: planned.secretValues.map(\.name)))
+                    secrets: planned.secretValues.map(\.name), device: device, devices: devices))
             return result
         }
-        let played = try planned.play(attempt: attempt, finish: finish)
-        try store.save(session)
-        return played
+        return Player(attempt: attempt, finish: finish, save: { try store.save(session) })
     }
 
     /// The step as it plays: its variables filled, and an assertTree's
@@ -570,7 +624,10 @@ public struct StepRunner: Sendable {
 
 /// What a run reports: one result per step played, and where its files are.
 public struct Report: Codable, Sendable {
-    public var device: String
+    /// The UDID of the run's device, nil in a run with devices.
+    public var device: String?
+    /// The UDID of each device of a run with devices, by the plan's name.
+    public var devices: [String: String]?
     public var succeeded: Bool
     public var artifacts: String
     public var results: [StepResult]
@@ -586,6 +643,17 @@ public struct Report: Codable, Sendable {
         self.results = results
         self.finally = finally.isEmpty ? nil : finally
         self.videos = videos.map(\.path)
+        succeeded = (results + finally).allSatisfy { $0.status != .failed }
+    }
+
+    public init(
+        devices: [String: String], artifacts: URL, results: [StepResult], finally: [StepResult] = []
+    ) {
+        self.devices = devices
+        self.artifacts = artifacts.path
+        self.results = results
+        self.finally = finally.isEmpty ? nil : finally
+        videos = []
         succeeded = (results + finally).allSatisfy { $0.status != .failed }
     }
 

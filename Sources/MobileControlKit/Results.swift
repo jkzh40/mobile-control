@@ -530,6 +530,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// leaves it out of the report.
     public var touchedAt: Double?
     public var measurement: ResponseMeasurement?
+    /// The name, from the plan's devices, of the device the step played on.
+    public var device: String?
 
     public init(
         id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,

@@ -140,6 +140,67 @@ final class SessionTests: XCTestCase {
 }
 
 extension SessionTests {
+    /// Fails when a step plays on another device's runner, out of the plan's
+    /// order, or when a journal lacks what an export of the whole run from
+    /// it needs.
+    func testAPlanWithDevicesPlaysInOrderAcrossSessionsAndExportsFromEither() throws {
+        let played = Locked<[String]>([])
+        func runner(_ name: String) throws -> FakeRunner {
+            try FakeRunner { step in
+                played.modify { $0.append("\(name) \(step.id ?? "")") }
+                return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
+            }
+        }
+        let sender = try runner("sender")
+        let receiver = try runner("receiver")
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(directory: root.appending(path: "sessions"))
+        let artifacts = root.appending(path: "run")
+        func label(_ text: String) -> ElementQuery { ElementQuery(ElementSelector(label: text)) }
+        let plan = Plan(
+            bundleIdentifier: "com.example.app", initialState: .none,
+            commands: [
+                Step(id: "send", .tap(label("Send")), device: "sender"),
+                Step(id: "arrives", .wait(label("Hello")), device: "receiver"),
+                Step(id: "done", .tap(label("Done")), device: "sender"),
+            ], finally: [Step(id: "close", .tap(label("Close")), device: "receiver")],
+            devices: ["sender": "Jack's iPad", "receiver": "iPhone 17"])
+        let senderSession = sender.session(directory: root.appending(path: "sender"))
+        let receiverSession = receiver.session(directory: root.appending(path: "receiver"))
+        for session in [senderSession, receiverSession] {
+            try FileManager.default.createDirectory(at: session.directory, withIntermediateDirectories: true)
+        }
+
+        let results = try StepRunner.run(
+            try plan.run(variables: [:]),
+            on: [
+                "sender": StepRunner(session: senderSession, store: store, artifacts: artifacts),
+                "receiver": StepRunner(session: receiverSession, store: store, artifacts: artifacts),
+            ])
+
+        XCTAssertEqual(
+            played.get(),
+            [
+                "receiver receiver/target", "receiver receiver/idle-waits", "sender sender/target",
+                "sender sender/idle-waits", "sender send", "receiver arrives", "sender done", "receiver close",
+            ])
+        XCTAssertEqual(
+            (results.results + results.finally).map { "\($0.device ?? "-") \($0.id)" }, played.get())
+        XCTAssertEqual(
+            try receiverSession.journal.entries().compactMap(\.result?.id),
+            ["receiver/target", "receiver/idle-waits", "arrives", "close"])
+        for session in [senderSession, receiverSession] {
+            let file = root.appending(path: "\(session.directory.lastPathComponent).json")
+            _ = try JournalExport.writePlan(try session.journal.entries(), range: .lastRun, to: file)
+            let exported = try Plan.read(file)
+            XCTAssertEqual(exported.devices, plan.devices)
+            XCTAssertEqual(
+                exported.commands.map { "\($0.device ?? "-") \($0.command.action)" },
+                ["sender tap", "receiver wait", "sender tap", "receiver tap"])
+        }
+    }
+
     /// An agent's next call after a failure is a tree, so the failure brings
     /// the interactive tree and the element the selector may have meant.
     func testAFailedTapReturnsTheInteractiveTreeAsContext() throws {

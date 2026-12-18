@@ -103,6 +103,10 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   ~/Developer/tools/mobile-control/bin/bisect-plan --project App.xcodeproj
   --scheme App plan.json` in the app's repository. It builds, installs and
   plays the plan at each commit, and skips a commit that does not build.
+- Test a flow between two devices, such as a message that one sends and
+  the other receives, with one plan whose `devices` names both. Each step
+  names its `device`, and the steps play in order across them. A `wait` on
+  the receiver after the sender's action synchronises them.
 - Check a whole screen with one `assertTree` step, not many `assert` steps.
   `tree <bundle-id> --template` prints a starting template. Delete the lines
   that may change, and write `/regex/` for a label that varies.
