@@ -3,7 +3,7 @@ import SwiftUI
 /// Shows the phone and pad state as an app reads it: Low Power Mode, the
 /// thermal state, the memory warnings received and the battery. Each change
 /// that a notification announces also prints a line, which a launch with
-/// console records.
+/// console records. The labels show what ProcessInfo reads.
 @main
 struct DeviceStateApp: App {
     var body: some Scene {
@@ -43,6 +43,12 @@ private struct ContentView: View {
             _ in
             memoryWarnings += 1
             print("Memory warning \(memoryWarnings)")
+        }
+        // The labels show the state even when a notification does not arrive.
+        // The console shows which notifications did.
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            thermalState = ProcessInfo.processInfo.thermalState
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in
             readBattery()

@@ -60,11 +60,10 @@ enum MCPToolCatalog {
             field fails, listing the valid ones.
             A result has status, appState, output, and for an action changes (added, changed, moved, \
             removed). appExited, crash and logErrors report crashes and new log errors. A \
-            failed step has context: the interactive tree and elements near its selector.
-            Any step takes id, optional and retry.
+            failed step adds the context failureContext names.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
-            identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
-            whole-text regex), and within (an ancestor). Where the tree misses a screen, tap, \
+            identifierPrefix, labelContains and valueContains (any case), labelMatches and valueMatches (a \
+            whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
@@ -75,13 +74,13 @@ enum MCPToolCatalog {
             or count) fails with actual values. assertTree (template or path, timeout 0; lines \
             as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
-            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes \
-            to it and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
+            or the app to it and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points/s, pressSeconds, holdSeconds). gesture \
             (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot, \
             failing if it changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
-            Wait: waitStable (quiet 0.3, timeout 5). pause (seconds).
+            Wait: waitStable (quiet 0.3, timeout 5) for a still tree. pause (seconds).
             Device: orientation (orientation). location (latitude, longitude). locationRoute (waypoints \
             [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
             System, over the front app: button (button: home, volumeUp, volumeDown, action or camera). \
@@ -99,7 +98,7 @@ enum MCPToolCatalog {
             App: launch (bundleIdentifier, arguments, environment, standIns). activate, target, uninstall (bundleIdentifier). \
             terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path). \
             resetApp (bundleIdentifier, \
-            path on a device) reinstalls it.
+            path on a device) reinstalls it, clearing its data.
             Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \
             {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing. \

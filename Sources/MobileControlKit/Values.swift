@@ -737,15 +737,15 @@ public struct DeviceStateChange: Sendable, Equatable {
     }
 
     public func validate() throws {
+        guard batteryState == nil || batteryLevel != nil else {
+            throw CommandError("batteryState needs batteryLevel")
+        }
         guard reset || lowPowerMode != nil || thermalState != nil || batteryLevel != nil || memoryWarning else {
             throw CommandError(
                 "a device state change needs reset, lowPowerMode, thermalState, batteryLevel or memoryWarning")
         }
         guard batteryLevel.map({ (0...100).contains($0) }) ?? true else {
             throw CommandError("batteryLevel runs from 0 to 100")
-        }
-        guard batteryState == nil || batteryLevel != nil else {
-            throw CommandError("batteryState needs batteryLevel")
         }
     }
 }
