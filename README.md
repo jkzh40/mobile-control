@@ -275,8 +275,9 @@ without a shortcut: `assert`, `assertLayout`, `assertScreen`, `assertTree`, `dou
   lifecycle events: no `sceneDidEnterBackground` and no
   `applicationWillTerminate`.
 - `forceClose` closes it as a person does. It opens the app switcher, swipes
-  the app's cards up and goes Home. The app resigns active, enters the
-  background and gets `applicationWillTerminate`. Use it for a bug that
+  the app's cards up and goes Home. An app in front at the step resigns
+  active, enters the background and gets `applicationWillTerminate`. A
+  suspended app ends with no more callbacks. Use it for a bug that
   depends on what the app saves when it leaves the front. See
   [Force-closing an app](docs/system.md#force-closing-an-app).
 

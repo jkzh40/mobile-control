@@ -48,14 +48,19 @@ struct SystemNavigator {
     }
 
     /// Opens the app switcher and swipes each of the app's cards up, then
-    /// goes Home. A card's identifier starts with card:<bundle identifier>:,
-    /// and an app with several windows has a card for each.
+    /// goes Home, on a failure too. A card's identifier starts with
+    /// card:<bundle identifier>:, and an app with several windows has a card
+    /// for each.
     func forceClose(_ bundleIdentifier: String, _ app: XCUIApplication) throws {
         try show(.appSwitcher)
+        defer {
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: Self.homeSettle)
+        }
         let cards = Self.springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH %@", "card:\(bundleIdentifier):"))
         guard cards.firstMatch.waitForExistence(timeout: Self.switcherOpen) else {
-            throw RunnerError("the app switcher shows no card of \(bundleIdentifier)")
+            throw RunnerError("the app switcher shows no card of \(bundleIdentifier) on screen")
         }
         for _ in 0..<cards.count { cards.firstMatch.swipeUp() }
         guard cards.firstMatch.waitForNonExistence(timeout: Self.cardLeave) else {
@@ -65,7 +70,6 @@ struct SystemNavigator {
             throw RunnerError(
                 "\(bundleIdentifier) still runs \(Self.processEnd) s after its cards left the app switcher")
         }
-        XCUIDevice.shared.press(.home)
     }
 
     /// Taps the button labelled label on the first alert that shows within

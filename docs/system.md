@@ -37,8 +37,10 @@ changes.
    a card for each.
 3. It waits for the app's process to end, then presses Home.
 
-The step fails when the App Switcher shows no card of the app, or the app
-still runs 5 s after its cards left. It needs a device without a Home
+The step fails when the App Switcher shows no card of the app on screen, or
+the app still runs 5 s after its cards left. It presses Home on a failure
+too. The app's card must be among the cards the App Switcher shows first,
+as the app in front or one of the last apps used. It needs a device without a Home
 button, as `show appSwitcher` does.
 [Examples/force-close-settings.json](../Examples/force-close-settings.json)
 force-closes Settings and opens it again.
@@ -46,7 +48,7 @@ force-closes Settings and opens it again.
 `terminate` ends the process at once through XCTest's `terminate()`. A bug
 that depends on what the app saves when it leaves the front needs
 `forceClose`. A sample app logged its lifecycle on an iPad Pro, iPadOS
-27.2.1:
+27.2.1. It was in front at the step:
 
 | Event | `terminate` | `forceClose` |
 | --- | --- | --- |
@@ -54,6 +56,9 @@ that depends on what the app saves when it leaves the front needs
 | `sceneDidEnterBackground` | no | yes, as the card leaves |
 | `sceneDidDisconnect` | no | yes |
 | `applicationWillTerminate` | no | yes |
+
+A suspended app, such as one sent Home 15 s before the step, ends with no
+more callbacks. iOS ends it the same way when a person swipes its card.
 
 ## Alerts and permissions
 

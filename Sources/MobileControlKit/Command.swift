@@ -108,8 +108,9 @@ public enum Command: Sendable, Equatable {
     /// Ends the app's process at once, without the app's lifecycle events.
     case terminate
     /// Swipes the app's cards away in the app switcher, as a person
-    /// force-closes it. The app resigns active, enters the background and
-    /// gets applicationWillTerminate.
+    /// force-closes it. An app in front resigns active, enters the
+    /// background and gets applicationWillTerminate. A suspended app gets no
+    /// callbacks.
     case forceClose
     /// False stops XCTest waiting for the app to idle before and after each
     /// action, until a later idleWaits true.

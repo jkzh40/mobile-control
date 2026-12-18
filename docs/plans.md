@@ -192,7 +192,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
 | `launch`, `activate`, `target` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
 | `terminate` | — | End the app's process at once. The app gets no lifecycle events |
-| `forceClose` | — | Swipe the app's cards away in the app switcher, then go Home. The app enters the background and gets `applicationWillTerminate`. See [Force-closing an app](system.md#force-closing-an-app) |
+| `forceClose` | — | Swipe the app's cards away in the app switcher, then go Home. An app in front at the step enters the background and gets `applicationWillTerminate`. A suspended app gets no callbacks. See [Force-closing an app](system.md#force-closing-an-app) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
 | `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
 | `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](system.md#system-navigation) |
