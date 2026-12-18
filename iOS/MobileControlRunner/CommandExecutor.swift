@@ -1160,9 +1160,10 @@ final class CommandExecutor {
     /// app lists beside its dialog, before or after the page behind it, so
     /// only the hit test tells the dialog from the page. FliteDeckPro's lock
     /// button in front of its backdrop answers the hit test with an element
-    /// the snapshot lacks, which is placed through its parents.
+    /// the snapshot lacks, which is placed through its parents. A window that
+    /// covers the tap can hold the target's page, so its frame is hit-tested.
     private func coverHint(_ cover: ElementNode, in snapshot: Snapshot) throws -> String? {
-        let held = cover.heldTextsAndButtons
+        let held = cover.type == ElementTypeName.window.rawValue ? [] : cover.heldTextsAndButtons
         guard held.isEmpty else { return ElementNode.coverHint(held, held: true) }
         let touches = try synthesizer()
         var front: [ElementNode] = []
