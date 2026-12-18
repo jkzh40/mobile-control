@@ -150,16 +150,7 @@ public final class ScreenWatcher: @unchecked Sendable {
                     kCGImageSourceThumbnailMaxPixelSize: FrameSignature.side * 4,
                 ] as CFDictionary)
         else { throw MobileControlError.message("cannot decode frame \(frame.header.sequence)") }
-        let side = FrameSignature.side
-        var pixels = [UInt8](repeating: 0, count: side * side)
-        pixels.withUnsafeMutableBytes { raw in
-            let context = CGContext(
-                data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
-                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-            context?.interpolationQuality = .medium
-            context?.draw(small, in: CGRect(x: 0, y: 0, width: side, height: side))
-        }
-        return FrameSignature(pixels: pixels, orientation: frame.header.orientation)
+        return FrameSignature(pixels: FrameSignature.pixels(of: small), orientation: frame.header.orientation)
     }
 }
 

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MobileControlKit
 
@@ -16,6 +17,19 @@ public struct FrameSignature: Equatable, Sendable {
         precondition(pixels.count == Self.side * Self.side, "a signature has 64 by 64 pixels")
         self.pixels = pixels
         self.orientation = orientation
+    }
+
+    /// image drawn at 64 by 64 in grey.
+    public static func pixels(of image: CGImage) -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        pixels.withUnsafeMutableBytes { raw in
+            let context = CGContext(
+                data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.interpolationQuality = .medium
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return pixels
     }
 
     /// How much other differs: over the whole signature and in its most

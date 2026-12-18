@@ -6,7 +6,7 @@ standard input and output:
 | Group | Tools |
 | --- | --- |
 | Devices and sessions | `list_devices`, `list_apps`, `start_session`, `stop_session` |
-| Steps | `run_steps`, `run_plan` |
+| Steps | `run_steps`, `run_plan`, `crawl` |
 | Reading | `screenshot`, `tree`, `element_at` |
 | Vision | `see`, `find`, `compare`, `wait_for_screen`, `watch` |
 | Device | `location` |
@@ -89,6 +89,14 @@ returns:
 `verbose` returns every result, as `run_steps` does. `updateBaselines`
 rewrites `assertScreen` baselines, as `run --update-baselines` does.
 `measure` times the screen's response to each tap, as `run --measure` does.
+
+### `crawl`
+
+Walks an app's screens as CLI `crawl` does, and returns its counts. The
+graph, screenshots and plans go to `output`, relative to the server's
+working directory. `variables` holds the text to type, by field, without
+the server's environment. The call takes minutes: bound it with
+`maxScreens`, `maxDepth` and `seconds`. See [Crawls](crawl.md).
 
 ### Vision tools
 

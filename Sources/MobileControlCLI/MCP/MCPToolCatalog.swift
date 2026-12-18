@@ -189,6 +189,32 @@ enum MCPToolCatalog {
                         + "--measure does."),
             ], required: ["path"]),
         tool(
+            "crawl",
+            """
+            Walk an app's screens breadth first from its launch, as the CLI's crawl does: tap each button, link, \
+            cell, tab and menu item a screen shows, and type into a field that variables names by its identifier, \
+            label or placeholder. On each new screen it saves a screenshot, runs the accessibility audit and keeps \
+            the log errors. It writes graph.json with the screens, the edges and their findings, and a plan per \
+            screen that reaches it, into output. It never taps what the default deny pattern or deny matches: \
+            delete, sign out, reset, purchase and the like. It takes minutes: bound it with maxScreens, maxDepth \
+            and seconds. Returns counts of screens, edges, crashes, screens with audit issues and with log errors.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "deny": string("A regular expression of labels and identifiers never to tap, besides the default."),
+                "maxScreens": integer("Stop once the crawl has found this many screens. Defaults to 30."),
+                "maxDepth": integer("Walk no further than this many actions from the first screen. Defaults to 3."),
+                "seconds": number("Stop after this many seconds. Defaults to 600."),
+                "variables": .object([
+                    "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
+                    "description": .string("Text to type, by a field's identifier, label or placeholder."),
+                ]),
+                "output": string(
+                    "The directory to write into, relative to the server's working directory. Defaults to crawl."),
+                "checkPlans": boolean(
+                    "Replay each screen's plan after the crawl, and check that it ends on the screen."),
+            ], required: ["bundleIdentifier"]),
+        tool(
             "screenshot",
             """
             Capture the screen as a JPEG, 1024 px on the long edge unless maxSize says otherwise. Crop it to a ref \

@@ -82,6 +82,10 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
 - Check a whole screen with one `assertTree` step, not many `assert` steps.
   `tree <bundle-id> --template` prints a starting template. Delete the lines
   that may change, and write `/regex/` for a label that varies.
+- Find the screens that crash, log errors or fail the audit with `crawl
+  <bundle-id> --max-depth 2 --deny "Wi-Fi|Bluetooth"`. It writes
+  `crawl/graph.json` and a plan per screen. It taps buttons, so deny labels
+  that change what the device keeps, such as Dark.
 - XCTest drops the time between fingers. For exact timing, write a plan with
   `gesture` steps and `"waitsForIdle": false`, separated by `pause` steps.
 
@@ -96,3 +100,4 @@ The pages are in `~/Developer/tools/mobile-control/docs/`.
 | Reading tree lines, `changes` or failure context | `reports.md` |
 | A game, map or screen the tree does not describe | `vision.md` |
 | Session choice, the journal, app logs, recordings | `sessions.md` |
+| Crawling an app's screens, fingerprints, the graph | `crawl.md` |
