@@ -702,6 +702,54 @@ public struct ClockChange: Sendable, Equatable {
     }
 }
 
+/// A change to a simulator's phone and pad state. It applies in this order:
+/// reset, lowPowerMode, thermalState, the battery, memoryWarning. The
+/// simulator keeps the state until it shuts down.
+public struct DeviceStateChange: Sendable, Equatable {
+    /// ProcessInfo.ThermalState's cases.
+    public enum ThermalState: String, Codable, Sendable, CaseIterable {
+        case nominal, fair, serious, critical
+    }
+
+    /// Turns Low Power Mode off, the thermal state to nominal and the
+    /// battery to none, which apps read as unknown, first.
+    public var reset: Bool
+    public var lowPowerMode: Bool?
+    public var thermalState: ThermalState?
+    /// The battery's percentage, which an app reads only with the battery
+    /// stand-in.
+    public var batteryLevel: Int?
+    /// discharging by default, or charged at 100.
+    public var batteryState: StatusBarOverride.BatteryState?
+    /// Sends each app in the simulator a memory warning.
+    public var memoryWarning: Bool
+
+    public init(
+        reset: Bool = false, lowPowerMode: Bool? = nil, thermalState: ThermalState? = nil, batteryLevel: Int? = nil,
+        batteryState: StatusBarOverride.BatteryState? = nil, memoryWarning: Bool = false
+    ) {
+        self.reset = reset
+        self.lowPowerMode = lowPowerMode
+        self.thermalState = thermalState
+        self.batteryLevel = batteryLevel
+        self.batteryState = batteryState
+        self.memoryWarning = memoryWarning
+    }
+
+    public func validate() throws {
+        guard reset || lowPowerMode != nil || thermalState != nil || batteryLevel != nil || memoryWarning else {
+            throw CommandError(
+                "a device state change needs reset, lowPowerMode, thermalState, batteryLevel or memoryWarning")
+        }
+        guard batteryLevel.map({ (0...100).contains($0) }) ?? true else {
+            throw CommandError("batteryLevel runs from 0 to 100")
+        }
+        guard batteryState == nil || batteryLevel != nil else {
+            throw CommandError("batteryState needs batteryLevel")
+        }
+    }
+}
+
 /// A place on Earth in decimal degrees.
 public struct Coordinate: Codable, Sendable, Equatable {
     public var latitude: Double

@@ -11,7 +11,7 @@ struct MobileControl: ParsableCommand {
             UninstallCommand.self, ResetAppCommand.self, PushCommand.self, StatusBarCommand.self,
             ClipboardCommand.self, BiometricCommand.self, KeychainCommand.self, AddMediaCommand.self,
             ContentSizeCommand.self, IncreaseContrastCommand.self, NetworkCommand.self, ClockCommand.self,
-            ConfigureCommand.self,
+            DeviceStateCommand.self, ConfigureCommand.self,
             BuildCommand.self, SessionCommand.self, RunCommand.self, DiffCommand.self, StepsCommand.self,
             CrawlCommand.self, DeepLinksCommand.self,
             TreeCommand.self,

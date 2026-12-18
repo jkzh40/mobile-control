@@ -211,6 +211,9 @@ public enum Command: Sendable, Equatable {
     /// Moves the wall clock and time zone of simulator apps launched with
     /// the clock stand-in, from the Mac.
     case clock(ClockChange)
+    /// Sets a simulator's Low Power Mode, thermal state and battery, or
+    /// sends its apps a memory warning, from the Mac.
+    case deviceState(DeviceStateChange)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -294,6 +297,7 @@ public enum Command: Sendable, Equatable {
         case .networkRecording: "networkRecording"
         case .har: "har"
         case .clock: "clock"
+        case .deviceState: "deviceState"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -318,8 +322,8 @@ public enum Command: Sendable, Equatable {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
             .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
-            .networkRecording, .har, .clock, .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen,
-            .runPlan:
+            .networkRecording, .har, .clock, .deviceState, .see, .find, .compare, .assertScreen, .assertLayout,
+            .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -344,7 +348,7 @@ public enum Command: Sendable, Equatable {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
             .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
-            .networkRecording, .har, .clock:
+            .networkRecording, .har, .clock, .deviceState:
             false
         default: true
         }
@@ -376,7 +380,7 @@ public enum Command: Sendable, Equatable {
             .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
             .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .networkRecording,
-            .har, .clock, .screenshot, .describe, .tree,
+            .har, .clock, .deviceState, .screenshot, .describe, .tree,
             .audit,
             .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             false
@@ -451,6 +455,7 @@ extension Command: Codable {
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
         case mask, maximumDifference, reset, paths, size, ignore
         case zone, now, shift, rate
+        case lowPowerMode, thermalState, memoryWarning
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -487,6 +492,7 @@ extension Command: Codable {
         "keychain": [.reset], "addMedia": [.paths], "contentSize": [.size], "increaseContrast": [.enabled],
         "networkRecording": [.enabled], "har": [.bundleIdentifier],
         "clock": [.bundleIdentifier, .reset, .zone, .now, .shift, .rate],
+        "deviceState": [.reset, .lowPowerMode, .thermalState, .batteryLevel, .batteryState, .memoryWarning],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -763,6 +769,15 @@ extension Command: Codable {
                 shift: try c.decodeIfPresent(String.self, forKey: .shift),
                 rate: try c.decodeIfPresent(Double.self, forKey: .rate))
             self = .clock(try validated(change, ClockChange.validate))
+        case "deviceState":
+            let change = DeviceStateChange(
+                reset: try c.decodeIfPresent(Bool.self, forKey: .reset) ?? false,
+                lowPowerMode: try c.decodeIfPresent(Bool.self, forKey: .lowPowerMode),
+                thermalState: try c.decodeIfPresent(DeviceStateChange.ThermalState.self, forKey: .thermalState),
+                batteryLevel: try c.decodeIfPresent(Int.self, forKey: .batteryLevel),
+                batteryState: try c.decodeIfPresent(StatusBarOverride.BatteryState.self, forKey: .batteryState),
+                memoryWarning: try c.decodeIfPresent(Bool.self, forKey: .memoryWarning) ?? false)
+            self = .deviceState(try validated(change, DeviceStateChange.validate))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -872,6 +887,13 @@ extension Command: Codable {
             try c.encodeIfPresent(change.now, forKey: .now)
             try c.encodeIfPresent(change.shift, forKey: .shift)
             try c.encodeIfPresent(change.rate, forKey: .rate)
+        case .deviceState(let change):
+            if change.reset { try c.encode(true, forKey: .reset) }
+            try c.encodeIfPresent(change.lowPowerMode, forKey: .lowPowerMode)
+            try c.encodeIfPresent(change.thermalState, forKey: .thermalState)
+            try c.encodeIfPresent(change.batteryLevel, forKey: .batteryLevel)
+            try c.encodeIfPresent(change.batteryState, forKey: .batteryState)
+            if change.memoryWarning { try c.encode(true, forKey: .memoryWarning) }
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)
         case .assert(let q, let expectation):

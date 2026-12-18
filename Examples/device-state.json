@@ -1,0 +1,57 @@
+{
+  "version": 27,
+  "bundleIdentifier": "dev.local.mobilecontrol.devicestate",
+  "initialState": "launch",
+  "standIns": ["battery"],
+  "commands": [
+    {
+      "id": "low-power-mode-on",
+      "action": "deviceState",
+      "lowPowerMode": true
+    },
+    {
+      "id": "app-sees-low-power-mode",
+      "action": "assert",
+      "selector": {
+        "identifier": "lowPowerMode"
+      },
+      "label": "Low Power Mode: on",
+      "timeout": 5
+    },
+    {
+      "id": "heat",
+      "action": "deviceState",
+      "thermalState": "fair"
+    },
+    {
+      "id": "app-sees-heat",
+      "action": "assert",
+      "selector": {
+        "identifier": "thermalState"
+      },
+      "label": "Thermal state: fair",
+      "timeout": 5
+    },
+    {
+      "id": "low-battery",
+      "action": "deviceState",
+      "batteryLevel": 12
+    },
+    {
+      "id": "app-sees-battery",
+      "action": "assert",
+      "selector": {
+        "identifier": "battery"
+      },
+      "label": "Battery: 12%, unplugged",
+      "timeout": 5
+    }
+  ],
+  "finally": [
+    {
+      "id": "reset-device-state",
+      "action": "deviceState",
+      "reset": true
+    }
+  ]
+}
