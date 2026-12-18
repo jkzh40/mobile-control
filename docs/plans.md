@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 22,
+  "version": 23,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -70,7 +70,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 22,
+  "version": 23,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -190,7 +190,9 @@ mobile-control run login.json checkout.json --junit report.xml
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
 | `tree` | `maxDepth`, `actions` (false) | The accessibility tree. `actions: true` adds each element's accessibility actions |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
-| `launch`, `activate`, `target`, `terminate` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
+| `launch`, `activate`, `target` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
+| `terminate` | — | End the app's process at once. The app gets no lifecycle events |
+| `forceClose` | — | Swipe the app's cards away in the app switcher, then go Home. The app enters the background and gets `applicationWillTerminate`. See [Force-closing an app](system.md#force-closing-an-app) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
 | `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
 | `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](system.md#system-navigation) |
@@ -528,7 +530,7 @@ plan's `devices` names them, and each step's `device` says where it plays:
 
 ```json
 {
-  "version": 22,
+  "version": 23,
   "bundleIdentifier": "com.apple.mobilesafari",
   "devices": {"sender": "${SENDER}", "receiver": "iPhone 17"},
   "commands": [

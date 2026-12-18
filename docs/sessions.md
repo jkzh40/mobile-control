@@ -272,15 +272,15 @@ written since the previous step as [`console`](reports.md#console). A line
 the app prints at the end of a step can come after the step's result, and
 the next step reports it.
 
-A `terminate`, a later launch of the app, and the session's end stop its
-console. The app goes on running after its console stops, as after a session
-without one.
+A `terminate` or `forceClose`, a later launch of the app, and the session's
+end stop its console. The app goes on running after its console stops, as
+after a session without one.
 
 A run with a secret cannot launch with console. It also fails while a
 console of an earlier launch runs: the app writes the file as it prints, so
 no mask covers a value. A run whose first step launches that app without
-console ends the console before any step plays. Otherwise a `terminate` or
-a launch without console in an earlier run ends it.
+console ends the console before any step plays. Otherwise a `terminate`, a
+`forceClose` or a launch without console in an earlier run ends it.
 
 ## Screen capture
 

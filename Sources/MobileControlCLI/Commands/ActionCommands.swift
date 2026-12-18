@@ -193,8 +193,8 @@ struct RunCommand: ParsableCommand {
 
 struct StepsCommand: ParsableCommand {
     static let actionsWithoutShortcut: Set<String> = [
-        "activate", "assert", "assertLayout", "assertScreen", "assertTree", "doubleTap", "gesture", "idleWaits",
-        "launch", "pause", "runPlan", "target", "terminate",
+        "activate", "assert", "assertLayout", "assertScreen", "assertTree", "doubleTap", "forceClose", "gesture",
+        "idleWaits", "launch", "pause", "runPlan", "target", "terminate",
     ]
 
     static let configuration = CommandConfiguration(

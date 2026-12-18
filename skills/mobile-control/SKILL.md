@@ -63,6 +63,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
 - Relaunch an app with a plan whose `"initialState"` is `"launch"`, not with
   `xcrun simctl launch` or `devicectl`. The run after an outside relaunch
   reports `appExited` on its first step.
+- Force-close an app with a `forceClose` step, not `show appSwitcher` and a
+  drag. It swipes the app's cards away, so the app enters the background
+  first. `terminate` ends the process with no lifecycle events.
 - Wait with `wait-stable` or `wait`, not fixed pauses. `wait-stable` also
   waits while an activity indicator shows.
 - A `tapAt`, `drag` or `gesture` whose coordinates came from a screenshot

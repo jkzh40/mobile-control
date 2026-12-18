@@ -105,7 +105,12 @@ public enum Command: Sendable, Equatable {
     case activate(bundleIdentifier: String)
     /// Acts on the app from now on, without changing its state.
     case target(bundleIdentifier: String)
+    /// Ends the app's process at once, without the app's lifecycle events.
     case terminate
+    /// Swipes the app's cards away in the app switcher, as a person
+    /// force-closes it. The app resigns active, enters the background and
+    /// gets applicationWillTerminate.
+    case forceClose
     /// False stops XCTest waiting for the app to idle before and after each
     /// action, until a later idleWaits true.
     case idleWaits(enabled: Bool)
@@ -230,6 +235,7 @@ public enum Command: Sendable, Equatable {
         case .activate: "activate"
         case .target: "target"
         case .terminate: "terminate"
+        case .forceClose: "forceClose"
         case .idleWaits: "idleWaits"
         case .wait: "wait"
         case .waitGone: "waitGone"
@@ -328,7 +334,8 @@ public enum Command: Sendable, Equatable {
     /// screen is worth reporting.
     public var changesScreen: Bool {
         switch self {
-        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction,
+        case .launch, .activate, .terminate, .forceClose, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+            .accessibilityAction,
             .adjust, .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri,
             .appearance,
             .show:
@@ -418,7 +425,8 @@ extension Command: Codable {
     /// these and no others.
     static let fields: [String: Set<Key>] = [
         "launch": [.bundleIdentifier, .arguments, .environment, .console], "activate": [.bundleIdentifier],
-        "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
+        "target": [.bundleIdentifier], "terminate": [], "forceClose": [], "idleWaits": [.enabled],
+        "wait": [.selector, .timeout],
         "waitGone": [.selector, .timeout], "exists": [.selector],
         "assert": [
             .selector, .timeout, .exists, .count, .value, .label, .valueContains, .labelContains, .enabled, .selected,
@@ -516,6 +524,7 @@ extension Command: Codable {
         case "activate": self = .activate(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "target": self = .target(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "terminate": self = .terminate
+        case "forceClose": self = .forceClose
         case "idleWaits": self = .idleWaits(enabled: try c.decode(Bool.self, forKey: .enabled))
         case "wait": self = .wait(try query())
         case "waitGone": self = .waitGone(try query())
@@ -957,7 +966,7 @@ extension Command: Codable {
         case .runPlan(let call):
             try c.encode(call.path, forKey: .path)
             try c.encode(call.variables, forKey: .variables)
-        case .terminate, .hideKeyboard, .screenshot, .describe, .audit, .clearLocation: break
+        case .terminate, .forceClose, .hideKeyboard, .screenshot, .describe, .audit, .clearLocation: break
         }
         func encode(_ reading: ScreenReading) throws { try reading.encode(to: encoder) }
     }

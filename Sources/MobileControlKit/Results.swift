@@ -485,9 +485,9 @@ public struct LogLine: Codable, Sendable, Equatable {
 /// assertScreen's files.
 ///
 /// The runner reports the app's state after the step, and appExited when the
-/// app stopped without a terminate step since the previous step ended. The
-/// Mac adds the crash report, the log's new errors and faults, and the
-/// console's new lines.
+/// app stopped without a terminate or forceClose step since the previous step
+/// ended. The Mac adds the crash report, the log's new errors and faults, and
+/// the console's new lines.
 public struct StepResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable {
         case ok, failed

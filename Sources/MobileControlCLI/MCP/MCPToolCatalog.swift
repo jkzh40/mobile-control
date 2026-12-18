@@ -90,7 +90,8 @@ enum MCPToolCatalog {
             enroll, unenroll, match or fail): match and fail answer the prompt in front. keychain (reset true). \
             addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
-            terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
+            terminate. forceClose (app switcher swipe). idleWaits (enabled). install (.app or .ipa path). \
+            resetApp (bundleIdentifier, \
             path on a device) reinstalls the app, clearing its data.
             Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \

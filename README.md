@@ -267,7 +267,22 @@ opens Safari is a finding, not a failure. See [Deep links](docs/deep-links.md).
 `steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
 options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
 without a shortcut: `assert`, `assertLayout`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
-`launch`, `activate`, `target`, `terminate`, `idleWaits` and `runPlan`.
+`launch`, `activate`, `target`, `terminate`, `forceClose`, `idleWaits` and `runPlan`.
+
+`terminate` and `forceClose` both end the step's app:
+
+- `terminate` ends its process at once, through XCTest. The app gets no
+  lifecycle events: no `sceneDidEnterBackground` and no
+  `applicationWillTerminate`.
+- `forceClose` closes it as a person does. It opens the app switcher, swipes
+  the app's cards up and goes Home. The app resigns active, enters the
+  background and gets `applicationWillTerminate`. Use it for a bug that
+  depends on what the app saves when it leaves the front. See
+  [Force-closing an app](docs/system.md#force-closing-an-app).
+
+```sh
+mobile-control steps com.example.app '[{"action": "forceClose"}, {"action": "launch", "bundleIdentifier": "com.example.app"}]'
+```
 
 ### Shortcut options
 

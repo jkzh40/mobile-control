@@ -23,6 +23,38 @@ changes.
   camera buttons. XCTest reports an action button on an iPad Pro 11-inch
   (4th generation), whose press takes about 6 s.
 
+## Force-closing an app
+
+```json
+{"action": "forceClose"}
+```
+
+`forceClose` closes the step's app as a person does:
+
+1. It opens the App Switcher with `show`'s gesture.
+2. It swipes up each of the app's cards. A card's identifier in SpringBoard
+   starts with `card:<bundle identifier>:`. An app with several windows has
+   a card for each.
+3. It waits for the app's process to end, then presses Home.
+
+The step fails when the App Switcher shows no card of the app, or the app
+still runs 5 s after its cards left. It needs a device without a Home
+button, as `show appSwitcher` does.
+[Examples/force-close-settings.json](../Examples/force-close-settings.json)
+force-closes Settings and opens it again.
+
+`terminate` ends the process at once through XCTest's `terminate()`. A bug
+that depends on what the app saves when it leaves the front needs
+`forceClose`. A sample app logged its lifecycle on an iPad Pro, iPadOS
+27.2.1:
+
+| Event | `terminate` | `forceClose` |
+| --- | --- | --- |
+| `sceneWillResignActive` | no | yes, as the App Switcher opens |
+| `sceneDidEnterBackground` | no | yes, as the card leaves |
+| `sceneDidDisconnect` | no | yes |
+| `applicationWillTerminate` | no | yes |
+
 ## Alerts and permissions
 
 ```json
