@@ -1,0 +1,40 @@
+{
+  "version": 18,
+  "bundleIdentifier": "com.apple.Preferences",
+  "commands": [
+    {
+      "id": "open-general",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general"
+      }
+    },
+    {
+      "id": "settled",
+      "action": "waitStable"
+    },
+    {
+      "id": "general",
+      "action": "assertScreen",
+      "path": "baselines/settings-general.png",
+      "mask": [
+        {
+          "region": {
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 0.035
+          }
+        },
+        {
+          "selector": {
+            "identifier": "com.apple.settings.bluetooth"
+          }
+        }
+      ],
+      "space": "normalized",
+      "timeout": 1
+    }
+  ]
+}

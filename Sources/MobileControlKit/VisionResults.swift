@@ -266,3 +266,27 @@ public struct WatchTotals: Codable, Equatable, Sendable, CustomStringConvertible
             + String(format: "%.1f s", seconds)
     }
 }
+
+/// What an assertScreen found. The difference fields are nil when there was
+/// no baseline or the sizes differ.
+public struct BaselineComparison: Codable, Equatable, Sendable {
+    public var baseline: String
+    /// The share of the compared pixels that differ, from 0 to 1.
+    public var difference: Double?
+    public var differingPixels: Int?
+    /// The pixels outside the masks.
+    public var comparedPixels: Int?
+    /// The frames the masks filled, as many as the regions and the elements their selectors matched.
+    public var masked: Int
+    /// The screen with the masks filled, written when the step fails.
+    public var actual: String?
+    /// The screen faded with the differing pixels red, written when the step fails on a difference.
+    public var diff: String?
+    /// True when the step wrote the screen as the baseline: it had none, or the run updates baselines.
+    public var wroteBaseline: Bool?
+
+    public init(baseline: String, masked: Int) {
+        self.baseline = baseline
+        self.masked = masked
+    }
+}

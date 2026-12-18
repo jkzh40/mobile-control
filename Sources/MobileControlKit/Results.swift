@@ -250,6 +250,7 @@ public enum Output: Codable, Sendable, Equatable {
     case seen(MobileVisionResult, overlay: String?)
     case found(MobileVisionFindResult, overlay: String?)
     case compared(RegionComparison, overlay: String?)
+    case screenCompared(BaselineComparison)
     case scene(ScreenScene)
     /// How many elements an assert's selector matched, and the one it names.
     case asserted(count: Int, element: ElementSnapshot?)
@@ -258,7 +259,7 @@ public enum Output: Codable, Sendable, Equatable {
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
-        case seen, found, compared, scene, overlay, count
+        case seen, found, compared, screenCompared, scene, overlay, count
     }
 
     public init(from decoder: any Decoder) throws {
@@ -289,6 +290,8 @@ public enum Output: Codable, Sendable, Equatable {
             self = .compared(
                 try c.decode(RegionComparison.self, forKey: .compared),
                 overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
+        case "screenCompared":
+            self = .screenCompared(try c.decode(BaselineComparison.self, forKey: .screenCompared))
         case "scene": self = .scene(try c.decode(ScreenScene.self, forKey: .scene))
         case "text": self = .text(try c.decode(String.self, forKey: .text))
         case "asserted":
@@ -341,6 +344,9 @@ public enum Output: Codable, Sendable, Equatable {
             try c.encode("compared", forKey: .kind)
             try c.encode(comparison, forKey: .compared)
             try c.encodeIfPresent(overlay, forKey: .overlay)
+        case .screenCompared(let comparison):
+            try c.encode("screenCompared", forKey: .kind)
+            try c.encode(comparison, forKey: .screenCompared)
         case .scene(let scene):
             try c.encode("scene", forKey: .kind)
             try c.encode(scene, forKey: .scene)
@@ -464,7 +470,8 @@ public struct LogLine: Codable, Sendable, Equatable {
 }
 
 /// The outcome of one step. A failed step has an error, and an output only
-/// when the output shows why: a find's matches or a compare's score.
+/// when the output shows why: a find's matches, a compare's score or an
+/// assertScreen's files.
 ///
 /// The runner reports the app's state after the step, and appExited when the
 /// app stopped without a terminate step since the previous step ended. The

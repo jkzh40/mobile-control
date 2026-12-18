@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 17,
+  "version": 18,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -110,6 +110,8 @@ mobile-control run login.json checkout.json --junit report.xml
   3. Each testcase's `system-out` lists the step's files, context screenshot,
      crash report and log errors.
   4. The suite's `system-out` lists the run's directory and videos.
+- `--update-baselines` rewrites the baseline of each `assertScreen` step
+  whose screen differs from it. See [Screen baselines](#screen-baselines).
 - Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
   next step. The current step finishes, the finally steps play, a session the
   run started stops, and the process ends with the signal. A second signal
@@ -124,6 +126,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `exists` | `selector` | Report the element now |
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
 | `assertTree` | `template` or `path`, `timeout` (0) | Fail unless the tree matches the template within `timeout`. See [Tree templates](#tree-templates) |
+| `assertScreen` | `path`, `mask`, `space`, `maximumDifference` (0.001), `timeout` (0) | Fail unless the screen matches the baseline image at `path` within `timeout`. See [Screen baselines](#screen-baselines) |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, is enabled and nothing covers its centre, or text or an image on the screen. See [How actions find elements](reports.md#how-actions-find-elements) |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
@@ -172,7 +175,8 @@ mobile-control run login.json checkout.json --junit report.xml
   `languages`, `minimumTextHeight` (0.006 of the height), `controls` (true),
   `icons`, `objects` and `barcodes` (false).
 - A relative `reference` path, and the `path` of `install`, `resetApp`,
-  `push` and `assertTree`, resolve against the plan file's directory.
+  `push`, `assertTree` and `assertScreen`, resolve against the plan file's
+  directory.
 - `space` is `points` (the default), `normalized` (0 to 1 across the app) or
   `pixels` (of a full upright screenshot). Points and normalized coordinates
   follow the app's interface orientation.
@@ -404,8 +408,9 @@ or MCP `secrets`, replaces the value with `${NAME}` in every string of each
 result, in the report and the journal.
 
 With a secret, each image a step writes is masked: step screenshots, failure
-context screenshots, the screenshots of `see`, `find` and `compare`, and each
-scene of `waitScreen`.
+context screenshots, the screenshots of `see`, `find` and `compare`, each
+scene of `waitScreen`, and the baseline, actual and diff images of
+`assertScreen`.
 
 - The step reads the tree after the capture, 0.1 to 0.2 s on a device. It
   fills black the frames of elements whose identifier, label, title, value or
@@ -531,3 +536,58 @@ the tree: what the screen must show, not a copy of it.
 
 [Examples/settings-structure.json](../Examples/settings-structure.json)
 checks Settings' sidebar and General's rows.
+
+## Screen baselines
+
+`assertScreen` checks that a whole screen looks as it did: it compares the
+upright screenshot with a baseline PNG, pixel by pixel.
+
+```json
+{"action": "assertScreen", "path": "baselines/settings-general.png", "space": "normalized", "timeout": 1,
+ "mask": [{"region": {"x": 0, "y": 0, "width": 1, "height": 0.035}},
+          {"selector": {"identifier": "com.apple.settings.bluetooth"}}]}
+```
+
+- `path` names the baseline, which resolves against the plan file's
+  directory. A plan names one baseline per step. Baselines differ by device
+  model and orientation, so a plan run on several devices puts a variable
+  in the path: `"baselines/${DEVICE}/home.png"`.
+- `mask` lists what changes on its own, such as a clock, an avatar or a
+  live map. `{"selector": ...}` covers every element the selector matches in
+  the tree, or the one its `index` or `ref` names. `{"region": ...}` covers a
+  region in `space`: points (the default), normalized or pixels. The status
+  bar is not in the app's tree, so a region covers its clock. The step fills
+  the masks black in the screen, as it covers secrets, and leaves their
+  pixels out of the comparison. A baseline it writes records its masks in
+  the PNG's description. The comparison also leaves out those pixels, so a
+  masked element that moved or resized since does not fail the step.
+- A pixel differs when its red, green or blue differs by more than 10% of
+  the range. The step fails when the share of pixels that differ, outside
+  the masks, is above `maximumDifference` (0.1%). A text caret or a
+  spinner then fails the step: mask it.
+- The step takes screenshots until one matches, or until `timeout`. Each
+  takes about 0.5 s on an iPad Pro, with the tree read for a selector mask.
+- The output is `{"kind": "screenCompared", "screenCompared": {...}}`: the
+  `baseline`, the `difference` as a share, `differingPixels`,
+  `comparedPixels` outside the masks, and `masked`, the count of frames the
+  masks filled.
+- On failure the step writes `NN-<id>-actual.png`, the screen with the masks
+  filled, and `NN-<id>-diff.png`, the screen faded with differing pixels red
+  and masks black. The error names both, and the output's `actual` and
+  `diff` hold their paths:
+  `the screen differs from the baseline in 96.48% of its pixels (3636731 of 3769440), above 0.10%: actual …-actual.png, diff …-diff.png`.
+- A missing baseline fails the step, which writes the screen, masks filled,
+  as the baseline. Check it, and run the plan again.
+- A baseline of another size or orientation fails the step with both sizes:
+  `the baseline is 1668x2388 pixels (portrait), the screen 2388x1668 pixels (landscape)`.
+- `run --update-baselines` (`updateBaselines` in MCP `run_plan`) rewrites a
+  baseline when its step would fail, and the step passes with
+  `wroteBaseline: true`.
+- On a simulator, set the status bar with a `statusBar` step before the
+  first `assertScreen`, and clear it in `finally`. On a device, mask the
+  status bar.
+- `assertScreen` takes no `retry`: a retry would pass on the baseline its
+  first attempt wrote.
+
+[Examples/settings-screen.json](../Examples/settings-screen.json) checks
+Settings' General screen.

@@ -201,6 +201,8 @@ public enum Command: Sendable, Equatable {
     case find(ScreenSearch)
     /// Compares a region of a screenshot with a reference image, on the Mac.
     case compare(ScreenComparison)
+    /// Compares the whole screenshot with a baseline image, on the Mac.
+    case assertScreen(ScreenAssertion)
     /// Waits on the frames stream until the screen settles or shows text, on
     /// the Mac.
     case waitScreen(ScreenWait)
@@ -261,6 +263,7 @@ public enum Command: Sendable, Equatable {
         case .see: "see"
         case .find: "find"
         case .compare: "compare"
+        case .assertScreen: "assertScreen"
         case .waitScreen: "waitScreen"
         case .runPlan: "runPlan"
         }
@@ -271,7 +274,7 @@ public enum Command: Sendable, Equatable {
     public var runsOnHost: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .see, .find, .compare, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .see, .find, .compare, .assertScreen, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -315,7 +318,7 @@ public enum Command: Sendable, Equatable {
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
             .clipboard, .biometric, .screenshot, .describe, .tree,
             .audit,
-            .see, .find, .compare, .waitScreen, .runPlan:
+            .see, .find, .compare, .assertScreen, .waitScreen, .runPlan:
             false
         }
     }
@@ -385,6 +388,7 @@ extension Command: Codable {
         case exists, count, value, label, valueContains, labelContains, selected, hittable
         case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
+        case mask, maximumDifference
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -424,6 +428,7 @@ extension Command: Codable {
             .overlay,
         ]),
         "compare": [.reference, .region, .space, .minimumScore, .overlay],
+        "assertScreen": [.path, .mask, .space, .maximumDifference, .timeout],
         "waitScreen": readingFields.union([.text, .gone, .minimumScore, .quiet, .longest, .timeout]),
         "runPlan": [.path, .variables],
     ]
@@ -706,6 +711,13 @@ extension Command: Codable {
             try optional(.minimumScore, &comparison.minimumScore)
             try optional(.overlay, &comparison.overlay)
             self = .compare(try validated(comparison, ScreenComparison.validate))
+        case "assertScreen":
+            var assertion = ScreenAssertion(path: try c.decode(String.self, forKey: .path))
+            try optional(.mask, &assertion.mask)
+            assertion.space = space
+            try optional(.maximumDifference, &assertion.maximumDifference)
+            assertion.timeout = try seconds(.timeout, default: 0)
+            self = .assertScreen(try validated(assertion, ScreenAssertion.validate))
         case "waitScreen":
             var wait = ScreenWait(text: try c.decodeIfPresent(String.self, forKey: .text))
             try optional(.gone, &wait.gone)
@@ -875,6 +887,12 @@ extension Command: Codable {
             try c.encode(comparison.space, forKey: .space)
             try c.encode(comparison.minimumScore, forKey: .minimumScore)
             try c.encode(comparison.overlay, forKey: .overlay)
+        case .assertScreen(let assertion):
+            try c.encode(assertion.path, forKey: .path)
+            try c.encode(assertion.mask, forKey: .mask)
+            try c.encode(assertion.space, forKey: .space)
+            try c.encode(assertion.maximumDifference, forKey: .maximumDifference)
+            try c.encode(assertion.timeout, forKey: .timeout)
         case .waitScreen(let wait):
             try c.encodeIfPresent(wait.text, forKey: .text)
             try c.encode(wait.gone, forKey: .gone)

@@ -56,9 +56,7 @@ enum MCPToolCatalog {
             Each result has status, appState and output. An action also has changes: added, changed, moved and \
             removed elements. appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and elements near its selector.
-            Any step: "id" names its result. "optional": true reports a failure as skipped and goes on. "retry": \
-            {"times", "delay" 0.5} replays a failed step whose action did not run, for reads, tap, doubleTap and \
-            press. "whenUnchanged": true also replays a tap, doubleTap or press that ran and changed nothing.
+            Any step takes id, optional and retry.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
             whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
@@ -95,7 +93,8 @@ enum MCPToolCatalog {
             terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
             and path on a device) reinstalls the app to clear its data.
             Read: screenshot (an image). tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
-            see, find, compare and waitScreen take their tools' fields.
+            see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \
+            {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing.
             Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
             step's strings comes from variables or the server's environment.
             """,
@@ -146,6 +145,14 @@ enum MCPToolCatalog {
                             "action": .object([
                                 "type": .string("string"), "enum": .array(Command.actions.sorted().map { .string($0) }),
                             ]), "id": string("Names the result."),
+                            "optional": boolean("True reports a failure as skipped and goes on."),
+                            "retry": .object([
+                                "type": .string("object"),
+                                "description": .string(
+                                    "{\"times\", \"delay\" 0.5} replays a failed step whose action did not run, for "
+                                        + "reads, tap, doubleTap and press. \"whenUnchanged\": true also replays a tap, "
+                                        + "doubleTap or press that ran and changed nothing."),
+                            ]),
                         ]),
                     ]),
                 ]),
@@ -164,6 +171,8 @@ enum MCPToolCatalog {
                 "variables": variablesProperty,
                 "secrets": secretsProperty,
                 "verbose": boolean("Return every step's result, as run_steps does."),
+                "updateBaselines": boolean(
+                    "Rewrite each assertScreen baseline that differs, as run --update-baselines does."),
             ], required: ["path"]),
         tool(
             "screenshot",

@@ -53,6 +53,11 @@ reports `score`, the grey and edge correlations, the colour difference and
 Vision's feature-print distance. It fails below `minimumScore`, as an
 assertion for a screen without a tree.
 
+`compare` checks a region. To check a whole screen against a baseline, with
+masks, use an `assertScreen` step: see [Screen baselines](plans.md#screen-baselines).
+It counts the pixels that differ: a correlation over a whole screen barely
+moves when a small part of it changes.
+
 ## References
 
 - A reference whose opaque pixels are one shade, such as a crop of a blank

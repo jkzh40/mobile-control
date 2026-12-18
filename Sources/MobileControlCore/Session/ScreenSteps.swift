@@ -17,6 +17,8 @@ struct ScreenSteps {
     /// takes a scene.
     let hidingSecrets: @Sendable (Artifact) throws -> Artifact
     var reportsChanges: Bool?
+    /// Whether assertScreen rewrites a baseline the screen does not match.
+    var updatesBaselines = false
 
     /// The step's output, and the reason it failed when it did.
     func run(_ command: Command) throws -> (output: Output, failure: String?) {
@@ -41,6 +43,8 @@ struct ScreenSteps {
                 comparison.score < check.minimumScore
                 ? String(format: "the region scores %.2f, below %.2f", comparison.score, check.minimumScore) : nil
             return (.compared(comparison, overlay: try draw(check.overlay, image, [box])), failure)
+        case .assertScreen(let assertion):
+            return try assertScreen(assertion)
         case .waitScreen(let wait):
             let hidingSecrets = hidingSecrets
             let scene = try ScreenWatcher.wait(

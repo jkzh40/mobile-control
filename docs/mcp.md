@@ -86,7 +86,8 @@ returns:
 - `report`, the path of the full report in `report.json` in the run's
   directory
 
-`verbose` returns every result, as `run_steps` does.
+`verbose` returns every result, as `run_steps` does. `updateBaselines`
+rewrites `assertScreen` baselines, as `run --update-baselines` does.
 
 ### Vision tools
 
