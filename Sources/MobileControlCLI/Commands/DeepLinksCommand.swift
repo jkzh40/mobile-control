@@ -44,10 +44,7 @@ struct DeepLinksCommand: ParsableCommand {
 
     func run() throws {
         if let fromApp {
-            let links = try AppLinks.read(absolute(fromApp))
-            if let bundleIdentifier, bundleIdentifier != links.bundleIdentifier {
-                throw ValidationError("\(fromApp) is \(links.bundleIdentifier), not \(bundleIdentifier)")
-            }
+            let links = try AppLinks.read(absolute(fromApp), expecting: bundleIdentifier)
             FileHandle.standardOutput.write(Data(links.linksFile.utf8))
             return
         }

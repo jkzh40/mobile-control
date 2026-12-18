@@ -19,13 +19,17 @@ public struct AppLinks: Encodable, Sendable, Equatable {
     }
 
     /// Reads app, an iOS .app directory. An unsigned app has no domains.
-    public static func read(_ app: URL) throws -> AppLinks {
+    /// It throws when app's bundle identifier is not expected, when given.
+    public static func read(_ app: URL, expecting expected: String? = nil) throws -> AppLinks {
         let infoFile = app.appending(path: "Info.plist")
         guard
             let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: infoFile), format: nil)
                 as? [String: Any], let bundleIdentifier = info["CFBundleIdentifier"] as? String
         else {
             throw MobileControlError.message("\(infoFile.path) has no CFBundleIdentifier")
+        }
+        if let expected, expected != bundleIdentifier {
+            throw MobileControlError.message("\(app.path) is \(bundleIdentifier), not \(expected)")
         }
         let types = info["CFBundleURLTypes"] as? [[String: Any]] ?? []
         let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }

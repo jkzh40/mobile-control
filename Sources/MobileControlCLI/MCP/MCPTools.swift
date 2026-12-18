@@ -59,7 +59,7 @@ final class MCPTools {
                 let request = try arguments.arguments(DeepLinksArguments.self)
                 if let fromApp = request.fromApp {
                     guard request.urls == nil else { return .text("give urls or fromApp, not both", isError: true) }
-                    return try .json(try AppLinks.read(absolute(fromApp)))
+                    return try .json(try AppLinks.read(absolute(fromApp), expecting: request.bundleIdentifier))
                 }
                 let automation = try automation(request.device)
                 try ensureSession(automation)

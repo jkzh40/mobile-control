@@ -9,7 +9,8 @@ mobile-control deep-links --from-app build/App.app > links.txt   # a starting li
 mobile-control deep-links com.example.app --urls links.txt [--output deep-links]
 ```
 
-MCP: `deep_links`, with `urls` as an array, or `fromApp`.
+MCP: `deep_links`, with `urls` as an array, or `fromApp`. With
+`--from-app`, a bundle identifier given must be the app's.
 
 ## The links file
 
@@ -57,7 +58,7 @@ The command prints the report and writes it to `report.json` in
 | --- | --- |
 | `front` | The apps the system reported in front once the link opened, by name |
 | `appInFront` | Whether the app was in front once the screen settled |
-| `crashed`, `crash` | Whether the app crashed or exited, and its crash report |
+| `crashed`, `crash` | Whether the app crashed or exited from the open to the audit, and its crash report |
 | `titles` | The navigation bars' titles of the screen. Left out without one |
 | `screenshot` | The screenshot, relative to `--output` |
 | `findings` | Another app in front, or a screen that shows no text, image or control |
@@ -68,5 +69,6 @@ The command prints the report and writes it to `report.json` in
 A universal link opens in Safari when the domain's association is not set
 up. The report lists it as a finding that names the app in front, not as a
 failure. The counts `crashed`, `otherApp`, `failed`, `auditLinks` and
-`logErrorLinks` sum up the links. The command exits 1 when a link crashed
+`logErrorLinks` sum up the links. `otherApp` counts the links that left
+another app in front without a crash or a failed step. The command exits 1 when a link crashed
 the app or a step failed.

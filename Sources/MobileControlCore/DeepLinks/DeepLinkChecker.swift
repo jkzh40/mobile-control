@@ -46,12 +46,24 @@ public struct DeepLinkReport: Encodable, Sendable {
     /// The report's file, which also holds links.
     public var report: String
     public var crashed: Int
-    /// Links that left another app in front.
+    /// Links that left another app in front, without a crash or a failed step.
     public var otherApp: Int
     public var failed: Int
     public var auditLinks: Int
     public var logErrorLinks: Int
     public var links: [DeepLinkResult]
+
+    init(device: String, bundleIdentifier: String, report: String, links: [DeepLinkResult]) {
+        self.device = device
+        self.bundleIdentifier = bundleIdentifier
+        self.report = report
+        crashed = links.filter(\.crashed).count
+        otherApp = links.filter { !$0.appInFront && !$0.crashed && $0.error == nil }.count
+        failed = links.filter { $0.error != nil }.count
+        auditLinks = links.filter { $0.audit != nil }.count
+        logErrorLinks = links.filter { $0.logErrors != nil }.count
+        self.links = links
+    }
 
     /// Whether a link crashed the app or a step failed. Findings, the
     /// audit and log errors report without failing.
@@ -105,11 +117,7 @@ public final class DeepLinkChecker {
         }
         let report = DeepLinkReport(
             device: automation.device.identifier, bundleIdentifier: options.bundleIdentifier,
-            report: reportFile.path, crashed: links.filter(\.crashed).count,
-            otherApp: links.filter { !$0.appInFront && !$0.crashed }.count,
-            failed: links.filter { $0.error != nil }.count,
-            auditLinks: links.filter { $0.audit != nil }.count,
-            logErrorLinks: links.filter { $0.logErrors != nil }.count, links: links)
+            report: reportFile.path, links: links)
         try JSONEncoder.prettyPrinted.encode(report).write(to: reportFile)
         return report
     }
@@ -124,29 +132,16 @@ public final class DeepLinkChecker {
 
     private func open(_ url: URL, number: Int) throws -> DeepLinkResult {
         var link = DeepLinkResult(url: url.absoluteString, front: [], appInFront: false, crashed: false)
-        var results = try play([Step(id: nextId("terminate"), .terminate)])
-        if let failed = results.first(where: { $0.status == .failed }) {
+        let terminate = try play([Step(id: nextId("terminate"), .terminate)])
+        if let failed = terminate.first(where: { $0.status == .failed }) {
             link.error = "\(failed.action): \(failed.error ?? "failed without an error")"
             return link
         }
-        results = try play([
+        let results = try play([
             Step(id: nextId("openURL"), .openURL(url)), Step(id: nextId("waitScreen"), .waitScreen(Self.settle)),
             Step(id: nextId("screenshot"), .screenshot),
         ])
-        if case .text(let front)? = results.first?.output {
-            link.front = front.split(separator: "\n").map(String.init)
-        }
-        link.crash = results.lazy.compactMap(\.crash).first
-        link.crashed = results.contains { $0.appExited == true }
-        if !link.crashed, results.last?.appState == .notRunning, link.front == [Output.springBoardName] {
-            // The app may have crashed before the open ended, while the runner had not seen it run.
-            link.crash = try automation.unreportedCrash(of: options.bundleIdentifier, into: steps)
-            link.crashed = link.crash != nil
-        }
-        var logErrors = results.flatMap { $0.logErrors ?? [] }
-        if !link.crashed, let failed = results.first(where: { $0.status == .failed }) {
-            link.error = "\(failed.action): \(failed.error ?? "failed without an error")"
-        }
+        try link.recordOpen(results) { try automation.unreportedCrash(of: options.bundleIdentifier, into: steps) }
         var shot = results.last { $0.action == "screenshot" && $0.status == .ok }
         if shot == nil, link.crashed {
             // The step after the crash fails, and holds no screenshot.
@@ -159,24 +154,15 @@ public final class DeepLinkChecker {
             link.screenshot = relative
         }
         link.appInFront = !link.crashed && shot?.appState == .runningForeground
+        var read: [StepResult] = []
         if link.appInFront {
-            let read = try play([Step(id: nextId("tree"), .tree(maxDepth: nil)), Step(id: nextId("audit"), .audit)])
-            logErrors += read.flatMap { $0.logErrors ?? [] }
-            if case .tree(let tree)? = read.first?.output {
-                let titles = ScreenFingerprint.titles(of: tree)
-                link.titles = titles.isEmpty ? nil : titles
-                if !Self.showsAnything(tree) { link.findings = ["the screen shows no text, image or control"] }
-            } else {
-                link.error = link.error ?? "tree: \(read.first?.error ?? "no tree")"
-            }
-            if let audit = read.dropFirst().first, audit.status == .failed {
-                link.audit = Crawler.folded(audit.error ?? "the audit failed without an error")
-            }
+            read = try play([Step(id: nextId("tree"), .tree(maxDepth: nil)), Step(id: nextId("audit"), .audit)])
+            link.recordRead(read)
         } else if !link.crashed, link.error == nil {
             let front = link.front.isEmpty ? "no app" : link.front.joined(separator: " and ")
             link.findings = ["\(front) came forward, not \(options.bundleIdentifier)"]
         }
-        link.logErrors = Crawler.folded(logErrors)
+        link.logErrors = Crawler.folded((results + read).flatMap { $0.logErrors ?? [] })
         return link
     }
 
@@ -203,5 +189,48 @@ public final class DeepLinkChecker {
     private func nextId(_ action: String) -> String {
         sequence += 1
         return String(format: "%04d-%@", sequence, action)
+    }
+}
+
+/// Where a link landed, from its steps' results.
+extension DeepLinkResult {
+    /// Records the results of openURL, waitScreen and screenshot. A crash
+    /// is not a step's error. unreportedCrash finds the report of a crash
+    /// the runner did not see.
+    mutating func recordOpen(_ results: [StepResult], unreportedCrash: () throws -> CrashSummary?) rethrows {
+        if case .text(let front)? = results.first?.output {
+            self.front = front.split(separator: "\n").map(String.init)
+        }
+        recordCrash(results)
+        if !crashed, results.last?.appState == .notRunning, front == [Output.springBoardName] {
+            // The app may have crashed before the open ended, while the runner had not seen it run.
+            crash = try unreportedCrash()
+            crashed = crash != nil
+        }
+        if !crashed, let failed = results.first(where: { $0.status == .failed }) {
+            error = "\(failed.action): \(failed.error ?? "failed without an error")"
+        }
+    }
+
+    /// Records the results of tree and audit. An app that crashes after the
+    /// screen settles often does so during them.
+    mutating func recordRead(_ results: [StepResult]) {
+        recordCrash(results)
+        if case .tree(let tree)? = results.first?.output {
+            titles = ScreenFingerprint.titles(of: tree)
+            if titles?.isEmpty == true { titles = nil }
+            if !DeepLinkChecker.showsAnything(tree) { findings = ["the screen shows no text, image or control"] }
+        } else if !crashed {
+            error = error ?? "tree: \(results.first?.error ?? "no tree")"
+        }
+        if let audit = results.dropFirst().first, audit.status == .failed, audit.appExited != true {
+            self.audit = Crawler.folded(audit.error ?? "the audit failed without an error")
+        }
+    }
+
+    private mutating func recordCrash(_ results: [StepResult]) {
+        guard results.contains(where: { $0.appExited == true }) else { return }
+        crashed = true
+        crash = crash ?? results.lazy.compactMap(\.crash).first
     }
 }
