@@ -69,6 +69,75 @@ final class RepetitionTests: XCTestCase {
         XCTAssertNil(about.response)
     }
 
+    /// Fails if a step that no repeat reached drops out of the report, or
+    /// lands away from its place in the plan.
+    func testAStepNoRepeatReachedIsListedUnplayed() {
+        let planned = Plan(
+            bundleIdentifier: "com.apple.Preferences", initialState: .launch,
+            commands: [
+                Step(id: "general", .tap(ElementQuery(ElementSelector(label: "General")))),
+                Step(id: "missing", .tap(ElementQuery(ElementSelector(label: "No Such Row")))),
+                Step(id: "about", .tap(ElementQuery(ElementSelector(label: "About")))),
+            ]
+        ).steps
+        let failing = [
+            result("launch", seconds: 2), result("idle-waits", seconds: 0), result("general", seconds: 0.3),
+            result("missing", .failed, seconds: 2, error: "no element"), result("final", seconds: 0.1),
+        ]
+
+        let statistics = StepStatistics.over([failing, failing], planned: [planned, planned])
+
+        XCTAssertEqual(statistics.map(\.id), ["launch", "idle-waits", "general", "missing", "about", "final"])
+        XCTAssertEqual([statistics[4].played, statistics[4].failed], [0, 0])
+        XCTAssertEqual(statistics[4].action, "tap")
+        XCTAssertNil(statistics[4].failureRate)
+        XCTAssertEqual(statistics[3].failureRate, 1)
+    }
+
+    /// Fails if a footprint or a leaks report lands on the wrong plan, or
+    /// leaks runs after a repeat other than a plan's last.
+    func testMemoryGroupsByPlan() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func plan(_ name: String, _ app: String) -> RepeatedPlans.Plan {
+            RepeatedPlans.Plan(
+                name: name, app: app, run: PlanRun(steps: Plan.steps([.screenshot], on: app)), directory: name + "/")
+        }
+        let repeated = RepeatedPlans(
+            [plan("settings", "com.apple.Preferences"), plan("maps", "com.apple.Maps")],
+            repetition: Repetition(times: 3, freshLaunch: false))
+        var footprint = 0
+        var leaked: [String] = []
+        let probe = MemoryProbe(
+            pid: { $0 == "com.apple.Maps" ? 2 : 1 },
+            footprint: { pid, _ in
+                footprint += 1
+                return Int(pid) * 100 + footprint
+            },
+            leaks: { pid, file in
+                leaked.append(file.deletingLastPathComponent().lastPathComponent)
+                return LeaksSummary(leaks: Int(pid), bytes: 0, file: file.path)
+            })
+
+        let played = try repeated.play(memory: probe) { runs, directories, afterEach in
+            XCTAssertEqual(directories.first, "settings/repeat-1")
+            XCTAssertEqual(directories.last, "maps/repeat-3")
+            return try runs.indices.map { index in
+                let report = Report(
+                    device: "iPad", artifacts: root.appending(path: directories[index]),
+                    results: [result("1-screenshot", seconds: 0.1)], videos: [])
+                try afterEach(index, report)
+                return report
+            }
+        }
+
+        XCTAssertEqual(played.map { $0.report.memory?.footprints }, [[101, 102, 103], [204, 205, 206]])
+        XCTAssertEqual(played.map { $0.report.memory?.leaks?.leaks }, [1, 2])
+        XCTAssertEqual(leaked, ["settings", "maps"])
+        XCTAssertEqual(played.map(\.repeats.count), [3, 3])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "maps/repeat-2/report.json").path))
+    }
+
     /// Fails if a repeat keeps a running app when it should start afresh,
     /// or relaunches it when it should keep it.
     func testRepeatsStartFromALaunchUnlessFreshLaunchIsOff() {

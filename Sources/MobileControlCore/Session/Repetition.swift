@@ -35,6 +35,74 @@ public struct Repetition: Sendable {
     }
 }
 
+/// The plans run --repeat plays, each repetition's times over, plan by plan.
+public struct RepeatedPlans {
+    public struct Plan {
+        public var name: String
+        public var app: String
+        public var run: PlanRun
+        /// The directory that holds the plan's repeat-<n>, "" for the run's own.
+        public var directory: String
+
+        public init(name: String, app: String, run: PlanRun, directory: String) {
+            self.name = name
+            self.app = app
+            self.run = run
+            self.directory = directory
+        }
+    }
+
+    /// Plays runs in their directories, and calls its closure with each
+    /// run's position and report before the next run plays.
+    public typealias Play = (
+        _ runs: [PlanRun], _ directories: [String], _ afterEach: (Int, Report) throws -> Void
+    ) throws -> [Report]
+
+    public let plans: [Plan]
+    public let repetition: Repetition
+
+    public init(_ plans: [Plan], repetition: Repetition) {
+        self.plans = plans
+        self.repetition = repetition
+    }
+
+    /// Plays each repeat, writes its report.json, and returns per plan its
+    /// RepeatReport and its repeats' reports. With memory, reads the app's
+    /// footprint after each repeat and runs leaks after the plan's last.
+    public func play(memory: MemoryProbe?, with play: Play) throws -> [(report: RepeatReport, repeats: [Report])] {
+        let runs = plans.map { repetition.runs(of: $0.run) }
+        let directories = plans.flatMap { plan in (1...repetition.times).map { plan.directory + "repeat-\($0)" } }
+        var footprints: [[Int?]] = plans.map { _ in [] }
+        var leaks: [LeaksSummary?] = plans.map { _ in nil }
+        let reports = try play(Array(runs.joined()), directories) { index, report in
+            let directory = URL(fileURLWithPath: report.artifacts)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder.prettyPrinted.encode(report).write(to: directory.appending(path: "report.json"))
+            guard let memory else { return }
+            let (plan, offset) = index.quotientAndRemainder(dividingBy: repetition.times)
+            let app = plans[plan].app
+            guard let pid = try memory.pid(app) else {
+                note("\(app) does not run after repeat \(offset + 1): no footprint")
+                footprints[plan].append(nil)
+                return
+            }
+            footprints[plan].append(try memory.footprint(pid, directory.appending(path: "footprint.json")))
+            if offset == repetition.times - 1 {
+                note("running leaks on \(app), which takes a few seconds")
+                leaks[plan] = try memory.leaks(pid, directory.deletingLastPathComponent().appending(path: "leaks.txt"))
+            }
+        }
+        return plans.indices.map { index in
+            let ofPlan = Array(reports[index * repetition.times..<(index + 1) * repetition.times])
+            var report = RepeatReport(
+                plan: plans[index].name, repetition: repetition, runs: runs[index], reports: ofPlan,
+                footprints: memory == nil ? nil : footprints[index])
+            report.memory?.leaks = leaks[index]
+            return (report, ofPlan)
+        }
+    }
+}
+
 /// What run --repeat found over the repeats of one plan.
 public struct RepeatReport: Codable, Sendable {
     public var plan: String
@@ -46,12 +114,15 @@ public struct RepeatReport: Codable, Sendable {
     public var memory: MemoryTrend?
     public var runs: [RepeatedRun]
 
-    public init(plan: String, repetition: Repetition, reports: [Report], footprints: [Int?]? = nil) {
+    /// Each element of runs is the run that gave the report at its index.
+    public init(
+        plan: String, repetition: Repetition, runs played: [PlanRun], reports: [Report], footprints: [Int?]? = nil
+    ) {
         self.plan = plan
         repeats = reports.count
         passed = reports.count(where: \.succeeded)
         freshLaunch = repetition.freshLaunch
-        steps = StepStatistics.over(reports.map(\.allResults))
+        steps = StepStatistics.over(reports.map(\.allResults), planned: played.map { $0.steps + $0.finally })
         memory = footprints.map(MemoryTrend.init(footprints:))
         runs = reports.enumerated().map { index, report in
             RepeatedRun(
@@ -87,8 +158,8 @@ public struct StepStatistics: Codable, Sendable, Equatable {
     public var played: Int
     public var failed: Int
     public var skipped: Int
-    /// failed over played.
-    public var failureRate: Double
+    /// failed over played, nil when no repeat played the step.
+    public var failureRate: Double?
     /// Each error the step failed or was skipped with, the most frequent first.
     public var errors: [ErrorCount]?
     /// Over the plays that passed: a failure's seconds hold its timeout.
@@ -97,15 +168,41 @@ public struct StepStatistics: Codable, Sendable, Equatable {
     public var settled: Spread?
 
     /// The statistics of each step, in the order the repeats first played
-    /// them. Each element of repeats holds one repeat's results.
-    public static func over(_ repeats: [[StepResult]]) -> [StepStatistics] {
+    /// them. Each element of repeats holds one repeat's results. A planned
+    /// step that no repeat reached follows the planned step before it, with
+    /// played 0.
+    public static func over(_ repeats: [[StepResult]], planned: [[Step]] = []) -> [StepStatistics] {
         var order: [String] = []
         var plays: [String: [StepResult]] = [:]
         for result in repeats.joined() {
             if plays[result.id] == nil { order.append(result.id) }
             plays[result.id, default: []].append(result)
         }
-        return order.compactMap { id in plays[id].map(StepStatistics.init) }
+        var actions: [String: String] = [:]
+        for steps in planned {
+            var next = 0
+            for step in steps {
+                guard let id = step.id else { continue }
+                if let index = order.firstIndex(of: id) {
+                    next = index + 1
+                } else {
+                    order.insert(id, at: next)
+                    actions[id] = step.command.action
+                    next += 1
+                }
+            }
+        }
+        return order.map { id in
+            plays[id].map(StepStatistics.init) ?? StepStatistics(unplayed: id, action: actions[id]!)
+        }
+    }
+
+    init(unplayed id: String, action: String) {
+        self.id = id
+        self.action = action
+        played = 0
+        failed = 0
+        skipped = 0
     }
 
     init(_ plays: [StepResult]) {

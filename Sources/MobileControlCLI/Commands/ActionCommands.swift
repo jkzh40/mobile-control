@@ -100,58 +100,28 @@ struct RunCommand: ParsableCommand {
         if !reports.allSatisfy(\.succeeded) { throw ExitCode.failure }
     }
 
-    /// Plays each run repetition's times, plan by plan, and prints a
-    /// RepeatReport per plan. With memory, reads the app's footprint after
-    /// each repeat and runs leaks after a plan's last.
+    /// Plays each plan repetition's times and prints a RepeatReport per plan.
     private func repeating(_ loaded: [(app: String, run: PlanRun)], _ repetition: Repetition) throws {
         let automation = try execution.destination.automation()
         if memory, automation.device.kind != .simulator {
             throw MobileControlError.message(
                 "--memory reads the memory of a simulator's app: \(automation.device.name) is a device")
         }
-        var runs: [PlanRun] = []
-        var directories: [String] = []
-        for (index, plan) in loaded.enumerated() {
-            for (offset, run) in repetition.runs(of: plan.run).enumerated() {
-                runs.append(run)
-                directories.append(directoryPrefix(index) + "repeat-\(offset + 1)")
-            }
+        let repeated = RepeatedPlans(
+            loaded.enumerated().map { index, plan in
+                RepeatedPlans.Plan(name: plans[index], app: plan.app, run: plan.run, directory: directoryPrefix(index))
+            }, repetition: repetition)
+        let played = try repeated.play(memory: memory ? .simulator(automation.device) : nil) {
+            runs, directories, afterEach in
+            try execution.execute(runs, directories: directories, on: automation, afterEach: afterEach)
         }
-        var footprints: [Int?] = []
-        var leaks: [LeaksSummary?] = []
-        let reports = try execution.execute(runs, directories: directories, on: automation) { index, report in
-            let directory = URL(fileURLWithPath: report.artifacts)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try JSONEncoder.prettyPrinted.encode(report).write(to: directory.appending(path: "report.json"))
-            guard memory else { return }
-            let app = loaded[index / repetition.times].app
-            guard let pid = try AppMemory.pid(of: app, on: automation.device) else {
-                note("\(app) does not run after repeat \(index % repetition.times + 1): no footprint")
-                footprints.append(nil)
-                if (index + 1) % repetition.times == 0 { leaks.append(nil) }
-                return
+        let summaries = played.map(\.report)
+        if let junit {
+            let suites = played.flatMap { plan in
+                plan.repeats.enumerated().map { (name: "\(plan.report.plan) repeat \($0 + 1)", report: $1) }
             }
-            footprints.append(try AppMemory.footprint(of: pid, json: directory.appending(path: "footprint.json")))
-            if (index + 1) % repetition.times == 0 {
-                note("running leaks on \(app), which takes a few seconds")
-                leaks.append(
-                    try AppMemory.leaks(
-                        of: pid, into: directory.deletingLastPathComponent().appending(path: "leaks.txt")))
-            }
+            try Data(JUnitReport.xml(suites).utf8).write(to: absolute(junit))
         }
-        var summaries: [RepeatReport] = []
-        var suites: [(name: String, report: Report)] = []
-        for (index, plan) in plans.enumerated() {
-            let range = index * repetition.times..<(index + 1) * repetition.times
-            let ofPlan = Array(reports[range])
-            var summary = RepeatReport(
-                plan: plan, repetition: repetition, reports: ofPlan,
-                footprints: memory ? Array(footprints[range]) : nil)
-            if memory { summary.memory?.leaks = leaks[index] }
-            summaries.append(summary)
-            suites += ofPlan.enumerated().map { (name: "\(plan) repeat \($0 + 1)", report: $1) }
-        }
-        if let junit { try Data(JUnitReport.xml(suites).utf8).write(to: absolute(junit)) }
         if summaries.count == 1 { try printJSON(summaries[0]) } else { try printJSON(summaries) }
         if !summaries.allSatisfy(\.succeeded) { throw ExitCode.failure }
     }

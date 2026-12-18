@@ -8,6 +8,20 @@ public struct LeaksSummary: Codable, Sendable, Equatable {
     public var file: String
 }
 
+/// How a repeated run reads an app's memory: the simulator's tools, or a
+/// test's stand-ins.
+public struct MemoryProbe {
+    public var pid: (_ app: String) throws -> Int32?
+    public var footprint: (_ pid: Int32, _ json: URL) throws -> Int
+    public var leaks: (_ pid: Int32, _ file: URL) throws -> LeaksSummary
+
+    public static func simulator(_ simulator: DiscoveredDevice) -> MemoryProbe {
+        MemoryProbe(
+            pid: { try AppMemory.pid(of: $0, on: simulator) }, footprint: AppMemory.footprint(of:json:),
+            leaks: AppMemory.leaks(of:into:))
+    }
+}
+
 /// The memory of an app on a simulator, whose processes are the Mac's, so
 /// that footprint and leaks read them. A device's are out of their reach.
 public enum AppMemory {

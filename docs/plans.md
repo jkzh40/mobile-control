@@ -769,13 +769,14 @@ The run prints a report per plan, an array for several plans:
 | Field | Holds |
 | --- | --- |
 | `repeats`, `passed` | The repeats played, and those without a failed step |
-| `steps` | Per step id, in the order the repeats first played them: `played`, `failed`, `skipped`, `failureRate` (failed over played), `errors` with their counts, the most frequent first |
+| `steps` | Per step id, in the order the repeats first played them: `played`, `failed`, `skipped`, `failureRate` (failed over played, absent when no repeat played the step), `errors` with their counts, the most frequent first |
 | `steps[].seconds`, `response`, `settled` | `samples`, `median`, `minimum` and `maximum` over the plays that passed, since a failure's `seconds` hold its timeout. `response` and `settled` come from measured steps |
 | `runs` | Per repeat: `succeeded`, `failedStep`, `artifacts` and `footprint` |
 | `memory` | With `--memory`. See below |
 
 A step that a failure before it left out counts in neither `played` nor
-`failed`.
+`failed`. A step that no repeat reached keeps its place in `steps`, with
+`played` 0 and no `failureRate`.
 
 ### Memory
 
