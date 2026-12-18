@@ -60,6 +60,20 @@ public struct Automation: Sendable {
 
     public func session() throws -> SessionRecord? { try launcher.store.session(for: device.identifier) }
 
+    /// The app's newest crash report in the session that no step reported,
+    /// copied into directory. Nil without a session, or when none arrives
+    /// within CrashReports.reportTimeout. A step reports the crash of an app
+    /// it saw running. This finds the crash of an app that a URL started
+    /// and that ended before the step did.
+    public func unreportedCrash(of bundleIdentifier: String, into directory: URL) throws -> CrashSummary? {
+        guard var record = try session(),
+            let crash = try CrashReports.find(bundleIdentifier, session: record, into: directory)
+        else { return nil }
+        record.reportedCrashes.append(crash.name)
+        try launcher.store.save(record)
+        return crash.summary
+    }
+
     /// Runs body in the device's session, or in one started with options,
     /// which goes on after body.
     public func withSession<T>(options: SessionOptions, _ body: (SessionRecord) throws -> T) throws -> T {

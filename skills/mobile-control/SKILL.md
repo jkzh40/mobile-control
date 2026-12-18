@@ -114,6 +114,10 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   <bundle-id> --max-depth 2 --deny "Wi-Fi|Bluetooth"`. It writes
   `crawl/graph.json` and a plan per screen. It taps buttons, so deny labels
   that change what the device keeps, such as Dark.
+- Check an app's deep links with `deep-links <bundle-id> --urls links.txt`.
+  `deep-links --from-app App.app` prints its schemes and domains to start
+  links.txt. Each link reports the app in front, a crash, the screen's
+  titles, audit issues and log errors.
 - XCTest drops the time between fingers. For exact timing, write a plan with
   `gesture` steps and `"waitsForIdle": false`, separated by `pause` steps.
 
@@ -129,3 +133,4 @@ The pages are in `~/Developer/tools/mobile-control/docs/`.
 | A game, map or screen the tree does not describe | `vision.md` |
 | Session choice, the journal, app logs, recordings | `sessions.md` |
 | Crawling an app's screens, fingerprints, the graph | `crawl.md` |
+| Checking an app's deep links | `deep-links.md` |

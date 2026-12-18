@@ -173,7 +173,7 @@ mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--ou
 mobile-control home                                   # over whichever app is in front
 mobile-control button volumeUp                        # home, volumeUp, volumeDown, action or camera
 mobile-control show controlCenter                     # appSwitcher, notificationCenter, controlCenter, spotlight
-mobile-control open-url https://example.com           # or an app's deep link
+mobile-control open-url https://example.com           # or an app's deep link: reports the apps in front
 mobile-control siri "What time is it"
 mobile-control appearance dark
 mobile-control alert <bundle-id> Allow [--timeout 5]  # a button on the front alert
@@ -252,6 +252,18 @@ writes `crawl/graph.json` with the screens, the edges and each screen's
 audit issues, log errors and crashes, a screenshot per screen, and a plan per
 screen that reaches it. See [Crawls](docs/crawl.md).
 
+### Deep links
+
+```sh
+mobile-control deep-links --from-app build/App.app > links.txt  # its schemes and associated domains
+mobile-control deep-links <bundle-id> --urls links.txt [--output deep-links]
+```
+
+`deep-links` opens each URL of the file in turn, from a terminated app. It
+reports the apps that came forward, a crash, the screen's titles, the audit's
+issues and the log errors, with a screenshot per link. A universal link that
+opens Safari is a finding, not a failure. See [Deep links](docs/deep-links.md).
+
 `steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
 options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
 without a shortcut: `assert`, `assertLayout`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
@@ -296,6 +308,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | [Trees and reports](docs/reports.md) | Tree lines and refs, tree templates, step results, changes, failure context, crashes |
 | [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions, tree templates, screen baselines and diffs of two runs |
 | [Crawls](docs/crawl.md) | `crawl`: the walk, targets and deny patterns, screen fingerprints, the graph and its plans |
+| [Deep links](docs/deep-links.md) | `deep-links`: the links file, what each link runs, the report |
 | [Vision](docs/vision.md) | `see`, `find`, `compare`, watching the screen, screen selectors |
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
@@ -308,7 +321,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | Path | Holds |
 | --- | --- |
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs, the compact tree and tree templates |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, crawls, diffs of two runs, for the CLI and the MCP server |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, crawls, deep link checks, diffs of two runs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
