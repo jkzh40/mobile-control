@@ -194,7 +194,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
 | `button` | `button` | Press home, volumeUp, volumeDown, action or camera. A device without the button fails the step |
 | `show` | `surface` | Show appSwitcher, notificationCenter, controlCenter or spotlight. See [System navigation](system.md#system-navigation) |
-| `openURL` | `url` | Open a URL as the system does: a web page in Safari, a deep link in its app |
+| `openURL` | `url` | Open a URL as the system does: a web page in Safari, a deep link in its app. Its output's text names the apps in front after it |
 | `siri` | `text` | Ask Siri, as if the text were spoken |
 | `appearance` | `appearance` | Switch the system to light or dark |
 | `alert` | `button`, `timeout` (5) | Tap the button with this exact label on the front alert. See [Alerts and permissions](system.md#alerts-and-permissions) |

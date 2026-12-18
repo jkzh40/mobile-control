@@ -12,7 +12,7 @@ struct MobileControl: ParsableCommand {
             ClipboardCommand.self, BiometricCommand.self, KeychainCommand.self, AddMediaCommand.self,
             ContentSizeCommand.self, IncreaseContrastCommand.self, ConfigureCommand.self,
             BuildCommand.self, SessionCommand.self, RunCommand.self, DiffCommand.self, StepsCommand.self,
-            CrawlCommand.self,
+            CrawlCommand.self, DeepLinksCommand.self,
             TreeCommand.self,
             TapCommand.self,
             TapAtCommand.self, ElementAtCommand.self, TypeCommand.self, KeyCommand.self, HideKeyboardCommand.self,

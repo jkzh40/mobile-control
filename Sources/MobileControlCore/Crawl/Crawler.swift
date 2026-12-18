@@ -132,26 +132,14 @@ public final class Crawler {
     }
 
     private var graphFile: URL { options.output.appending(path: "graph.json") }
-    private static let ownFiles = ["graph.json", "steps", "screens", "plans"]
 
     /// Creates the output directory, or empties the one an earlier crawl
-    /// wrote. Throws for a directory that holds other files.
+    /// wrote.
     private func prepareOutput() throws {
-        let files = FileManager.default
-        // Finder adds .DS_Store to a directory someone opens to view the screenshots.
-        let held =
-            (files.fileExists(atPath: options.output.path)
-            ? try files.contentsOfDirectory(atPath: options.output.path) : []).filter { $0 != ".DS_Store" }
-        if !held.isEmpty {
-            guard held.contains("graph.json"), Set(held).isSubset(of: Self.ownFiles) else {
-                throw MobileControlError.message(
-                    "\(options.output.path) holds files that are not a crawl's: give another --output")
-            }
-            for name in held { try files.removeItem(at: options.output.appending(path: name)) }
-        }
-        for directory in ["steps", "screens", "plans"] {
-            try files.createDirectory(at: options.output.appending(path: directory), withIntermediateDirectories: true)
-        }
+        try OutputDirectory(
+            url: options.output, marker: "graph.json", subdirectories: ["steps", "screens", "plans"],
+            owner: "a crawl's"
+        ).prepare()
     }
 
     private func write() throws {

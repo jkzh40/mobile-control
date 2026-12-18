@@ -240,6 +240,28 @@ struct CrawlArguments: ToolArguments {
     }
 }
 
+struct DeepLinksArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String?
+    var urls: [String]?
+    var fromApp: String?
+    var output: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, bundleIdentifier, urls, fromApp, output
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+
+    func options() throws -> DeepLinkOptions {
+        guard let bundleIdentifier, let urls else {
+            throw MobileControlError.message("give bundleIdentifier and urls, or fromApp")
+        }
+        return DeepLinkOptions(
+            bundleIdentifier: bundleIdentifier, urls: try LinksFile.urls(in: urls.joined(separator: "\n")),
+            output: absolute(output ?? DeepLinkOptions.defaultOutput))
+    }
+}
+
 /// A watch through MCP blocks the call, so it is bounded: a client waits for
 /// the reply, and each scene costs the model its text.
 struct WatchArguments: ToolArguments {

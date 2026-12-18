@@ -247,6 +247,26 @@ enum MCPToolCatalog {
                     "Replay each screen's plan after the crawl, and check that it ends on the screen."),
             ], required: ["bundleIdentifier"]),
         tool(
+            "deep_links",
+            """
+            Open each of an app's deep links as the CLI's deep-links does: terminate the app, open the URL as the \
+            system does, wait for the screen to settle, screenshot it, and with the app in front read its titles \
+            and run the accessibility audit. Returns each link's apps in front, crash, titles, audit issues, log \
+            errors and findings, such as Safari in front for a universal link whose domain's association is not \
+            set up. It writes report.json and screens/NN.png into output. With fromApp instead of urls, it opens \
+            nothing and returns a built app's URL schemes and associated domains, as a starting list of links.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "urls": .object([
+                    "type": .string("array"), "items": .object(["type": .string("string")]),
+                    "description": .string("The URLs to open, each with its scheme."),
+                ]),
+                "fromApp": string("A built .app on the Mac, relative to the server's working directory."),
+                "output": string(
+                    "The directory to write into, relative to the server's working directory. Defaults to deep-links."),
+            ]),
+        tool(
             "screenshot",
             """
             Capture the screen as a JPEG, 1024 px on the long edge unless maxSize says otherwise. Crop it to a ref \

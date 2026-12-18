@@ -209,15 +209,20 @@ final class CommandExecutor {
         throw RunnerError("\(app.bundleIdentifier) is not in front, and this step reads its elements. \(front)")
     }
 
-    /// The names of the apps the system reports in front, with "is" or "are".
-    private func frontApps() throws -> String {
+    /// The names of the apps the system reports in front.
+    private func frontAppNames() throws -> [String] {
         let springboard = try MCEventSynthesis.processIdentifier(of: SystemNavigator.springboard)
-        let names = try MCEventSynthesis.activeApplicationLabels().sorted { $0.key.int32Value < $1.key.int32Value }
+        return try MCEventSynthesis.activeApplicationLabels().sorted { $0.key.int32Value < $1.key.int32Value }
             .map { pid, label in
-                if pid == springboard { return "SpringBoard" }
+                if pid == springboard { return Output.springBoardName }
                 let name = label.trimmingCharacters(in: .whitespaces)
                 return name.isEmpty ? "the app with pid \(pid)" : name
             }
+    }
+
+    /// The names of the apps the system reports in front, with "is" or "are".
+    private func frontApps() throws -> String {
+        let names = try frontAppNames()
         switch names.count {
         case 0: return "no app is"
         case 1: return "\(names[0]) is"
@@ -520,7 +525,10 @@ final class CommandExecutor {
             return .element(try system.answerAlert(button, timeout: timeout, in: app?.app))
         case .openURL(let url):
             system.open(url)
-            return nil
+            // On an iPad, the system reports SpringBoard in front beside the app the URL opened.
+            let front = try frontAppNames()
+            let apps = front.filter { $0 != Output.springBoardName }
+            return .text((apps.isEmpty ? front : apps).joined(separator: "\n"))
         case .siri(let text):
             system.ask(text)
             return nil

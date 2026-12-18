@@ -55,6 +55,18 @@ final class MCPTools {
                 let crawler = Crawler(automation: automation, options: try request.options(), session: SessionOptions())
                 let report = try StopSignals.during(beforeEnding: shutdown) { try crawler.run() }
                 return try .json(report, isError: report.plansReaching != report.plansChecked)
+            case "deep_links":
+                let request = try arguments.arguments(DeepLinksArguments.self)
+                if let fromApp = request.fromApp {
+                    guard request.urls == nil else { return .text("give urls or fromApp, not both", isError: true) }
+                    return try .json(try AppLinks.read(absolute(fromApp), expecting: request.bundleIdentifier))
+                }
+                let automation = try automation(request.device)
+                try ensureSession(automation)
+                let checker = DeepLinkChecker(
+                    automation: automation, options: try request.options(), session: SessionOptions())
+                let report = try StopSignals.during(beforeEnding: shutdown) { try checker.run() }
+                return try .json(report, isError: !report.succeeded)
             case "screenshot":
                 return try screenshot(try arguments.arguments(ScreenshotArguments.self))
             case "tree":

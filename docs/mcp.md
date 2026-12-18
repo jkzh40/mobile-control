@@ -6,7 +6,7 @@ standard input and output:
 | Group | Tools |
 | --- | --- |
 | Devices and sessions | `list_devices`, `list_apps`, `start_session`, `stop_session` |
-| Steps | `run_steps`, `run_plan`, `diff_runs`, `crawl` |
+| Steps | `run_steps`, `run_plan`, `diff_runs`, `crawl`, `deep_links` |
 | Reading | `screenshot`, `tree`, `element_at` |
 | Vision | `see`, `find`, `compare`, `wait_for_screen`, `watch` |
 | Device | `location` |
@@ -110,6 +110,13 @@ graph, screenshots and plans go to `output`, relative to the server's
 working directory. `variables` holds the text to type, by field, without
 the server's environment. The call takes minutes: bound it with
 `maxScreens`, `maxDepth` and `seconds`. See [Crawls](crawl.md).
+
+### `deep_links`
+
+Opens each URL of `urls` as CLI `deep-links` does, and returns its report.
+The report and screenshots go to `output`, relative to the server's working
+directory. With `fromApp` instead of `urls`, it opens nothing and returns
+the built app's schemes and domains. See [Deep links](deep-links.md).
 
 ### Vision tools
 

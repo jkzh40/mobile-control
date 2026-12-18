@@ -30,16 +30,27 @@ public struct ScreenFingerprint: Sendable, Equatable {
     static let sameLook = 24.0
 
     public init(tree: ElementNode, signature: FrameSignature) {
-        var visible = tree
-        visible.children = tree.children?.compactMap { Self.onScreen($0, within: tree.frame) }
-        let entries = CompactTree.entries(visible).entries
-        titles = entries.filter { $0.type == ElementTypeName.navigationBar.rawValue && !$0.identifier.isEmpty }
-            .map(\.identifier).sorted()
+        let entries = Self.visibleEntries(tree)
+        titles = Self.titles(in: entries)
         structure = Set(
             entries.filter { !$0.identifier.isEmpty || CompactTree.interactiveTypes.contains($0.type) }.map {
                 $0.identifier.isEmpty ? $0.type : "\($0.type)#\($0.identifier)"
             })
         self.signature = signature
+    }
+
+    /// The titles of the screen tree shows.
+    public static func titles(of tree: ElementNode) -> [String] { titles(in: visibleEntries(tree)) }
+
+    private static func titles(in entries: [CompactTree.Entry]) -> [String] {
+        entries.filter { $0.type == ElementTypeName.navigationBar.rawValue && !$0.identifier.isEmpty }
+            .map(\.identifier).sorted()
+    }
+
+    private static func visibleEntries(_ tree: ElementNode) -> [CompactTree.Entry] {
+        var visible = tree
+        visible.children = tree.children?.compactMap { onScreen($0, within: tree.frame) }
+        return CompactTree.entries(visible).entries
     }
 
     /// The fingerprint of a tree and of the screenshot taken with it.

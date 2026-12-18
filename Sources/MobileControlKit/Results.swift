@@ -255,8 +255,13 @@ public enum Output: Codable, Sendable, Equatable {
     case scene(ScreenScene)
     /// How many elements an assert's selector matched, and the one it names.
     case asserted(count: Int, element: ElementSnapshot?)
-    /// Text a step read, such as the clipboard's.
+    /// Text a step read, such as the clipboard's. After openURL, the names
+    /// of the apps in front, one per line, with SpringBoard only when no
+    /// other app is in front.
     case text(String)
+
+    /// SpringBoard's name among the apps in front after openURL.
+    public static let springBoardName = "SpringBoard"
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable

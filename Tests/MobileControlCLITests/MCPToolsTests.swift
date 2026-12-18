@@ -29,6 +29,7 @@ final class MCPToolsTests: XCTestCase {
         case "run_plan": RunPlanArguments.keys
         case "diff_runs": DiffRunsArguments.keys
         case "crawl": CrawlArguments.keys
+        case "deep_links": DeepLinksArguments.keys
         default: nil
         }
     }
