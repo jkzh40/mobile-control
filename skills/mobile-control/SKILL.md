@@ -87,6 +87,11 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   step, or `run --measure`. The result's `measurement` gives `response` and
   `settled` in seconds from the touch. `"maximumResponse": 0.25` fails a
   slower step. A step's `seconds` include XCTest's waits.
+- Tell a flaky plan from a flaky app with `run plan.json --repeat 10`. It
+  reports each step's failure rate, errors, and the median and range of
+  its `seconds`, `response` and `settled`. On a simulator, `--memory
+  --no-fresh-launch` adds the app's footprint after each repeat, its
+  growth a repeat, and what `leaks` finds.
 - Check a whole screen with one `assertTree` step, not many `assert` steps.
   `tree <bundle-id> --template` prints a starting template. Delete the lines
   that may change, and write `/regex/` for a label that varies.

@@ -89,8 +89,8 @@ returns:
 `verbose` returns every result, as `run_steps` does. `updateBaselines`
 rewrites `assertScreen` baselines, as `run --update-baselines` does.
 `measure` times the screen's response to each tap, as `run --measure` does.
-A sweep over a matrix runs from the CLI only: `run plan.json --matrix
-matrix.json`.
+A sweep over a matrix and repeats run from the CLI only: `run plan.json
+--matrix matrix.json` and `run plan.json --repeat 10`.
 
 ### `crawl`
 

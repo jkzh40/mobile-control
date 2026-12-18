@@ -16,7 +16,12 @@ struct RunCommand: ParsableCommand {
             screen as the baseline and passes. With --measure, each tap, doubleTap, press, tapAt and gesture \
             reports the screen's response to its touch, as a step with measure does. With --matrix, each plan \
             plays once in each combination of the matrix's locales, pseudolanguages, appearances, orientations \
-            and content sizes, in one session, each into a directory named by the combination's values.
+            and content sizes, in one session, each into a directory named by the combination's values. With \
+            --repeat N, each plan plays N times in one session, each from a fresh launch unless \
+            --no-fresh-launch, each into a directory repeat-<n>. The run then prints, per plan, each step's \
+            failure rate and errors, and the median and range of its seconds, response and settled. --memory, \
+            on a simulator, adds the app's footprint after each repeat, its growth a repeat, and what leaks \
+            finds at the end, whose report goes to leaks.txt.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -34,27 +39,50 @@ struct RunCommand: ParsableCommand {
     @Option(help: "A matrix file: play each plan once in each combination of its axes' values.")
     var matrix: String?
 
+    @Option(
+        name: .customLong("repeat"),
+        help: "Play each plan this many times, and report each step's failure rate and the spread of its timing.")
+    var repetitions: Int?
+
+    @Flag(inversion: .prefixedNo, help: "With --repeat, launch the app afresh before each repeat.")
+    var freshLaunch = true
+
+    @Flag(help: "With --repeat on a simulator, read the app's memory footprint after each repeat, then run leaks.")
+    var memory = false
+
     @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
 
     func validate() throws {
         if plans.filter({ $0 == "-" }).count > 1 { throw ValidationError("give standard input as - once") }
+        if let repetitions {
+            guard repetitions > 0 else { throw ValidationError("--repeat must be 1 or more") }
+            if matrix != nil { throw ValidationError("--repeat and --matrix exclude each other") }
+        } else {
+            if !freshLaunch { throw ValidationError("--no-fresh-launch goes with --repeat") }
+            if memory { throw ValidationError("--memory goes with --repeat") }
+        }
     }
 
     func run() throws {
         let values = try variables.values()
-        let runs = try plans.map { plan in
-            var run =
+        let loaded = try plans.map { plan in
+            let decoded =
                 plan == "-"
                 ? try Plan.decode(
                     FileHandle.standardInput.readDataToEndOfFile(), source: "standard input",
-                    referencesIn: absolute(".")
-                ).run(variables: values, secrets: Set(variables.secrets))
-                : try Plan.read(absolute(plan)).run(
-                    variables: values, secrets: Set(variables.secrets), file: absolute(plan))
+                    referencesIn: absolute("."))
+                : try Plan.read(absolute(plan))
+            var run = try decoded.run(
+                variables: values, secrets: Set(variables.secrets), file: plan == "-" ? nil : absolute(plan))
             run.updatesBaselines = updateBaselines
             run.measures = measure
-            return run
+            return (app: decoded.bundleIdentifier, run: run)
+        }
+        let runs = loaded.map(\.run)
+        if let repetitions {
+            try repeating(loaded, Repetition(times: repetitions, freshLaunch: freshLaunch))
+            return
         }
         let reports: [Report]
         let names: [String]
@@ -72,6 +100,68 @@ struct RunCommand: ParsableCommand {
         if !reports.allSatisfy(\.succeeded) { throw ExitCode.failure }
     }
 
+    /// Plays each run repetition's times, plan by plan, and prints a
+    /// RepeatReport per plan. With memory, reads the app's footprint after
+    /// each repeat and runs leaks after a plan's last.
+    private func repeating(_ loaded: [(app: String, run: PlanRun)], _ repetition: Repetition) throws {
+        let automation = try execution.destination.automation()
+        if memory, automation.device.kind != .simulator {
+            throw MobileControlError.message(
+                "--memory reads the memory of a simulator's app: \(automation.device.name) is a device")
+        }
+        var runs: [PlanRun] = []
+        var directories: [String] = []
+        for (index, plan) in loaded.enumerated() {
+            for (offset, run) in repetition.runs(of: plan.run).enumerated() {
+                runs.append(run)
+                directories.append(directoryPrefix(index) + "repeat-\(offset + 1)")
+            }
+        }
+        var footprints: [Int?] = []
+        var leaks: [LeaksSummary?] = []
+        let reports = try execution.execute(runs, directories: directories, on: automation) { index, report in
+            let directory = URL(fileURLWithPath: report.artifacts)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try JSONEncoder.prettyPrinted.encode(report).write(to: directory.appending(path: "report.json"))
+            guard memory else { return }
+            let app = loaded[index / repetition.times].app
+            guard let pid = try AppMemory.pid(of: app, on: automation.device) else {
+                note("\(app) does not run after repeat \(index % repetition.times + 1): no footprint")
+                footprints.append(nil)
+                if (index + 1) % repetition.times == 0 { leaks.append(nil) }
+                return
+            }
+            footprints.append(try AppMemory.footprint(of: pid, json: directory.appending(path: "footprint.json")))
+            if (index + 1) % repetition.times == 0 {
+                note("running leaks on \(app), which takes a few seconds")
+                leaks.append(
+                    try AppMemory.leaks(
+                        of: pid, into: directory.deletingLastPathComponent().appending(path: "leaks.txt")))
+            }
+        }
+        var summaries: [RepeatReport] = []
+        var suites: [(name: String, report: Report)] = []
+        for (index, plan) in plans.enumerated() {
+            let range = index * repetition.times..<(index + 1) * repetition.times
+            let ofPlan = Array(reports[range])
+            var summary = RepeatReport(
+                plan: plan, repetition: repetition, reports: ofPlan,
+                footprints: memory ? Array(footprints[range]) : nil)
+            if memory { summary.memory?.leaks = leaks[index] }
+            summaries.append(summary)
+            suites += ofPlan.enumerated().map { (name: "\(plan) repeat \($0 + 1)", report: $1) }
+        }
+        if let junit { try Data(JUnitReport.xml(suites).utf8).write(to: absolute(junit)) }
+        if summaries.count == 1 { try printJSON(summaries[0]) } else { try printJSON(summaries) }
+        if !summaries.allSatisfy(\.succeeded) { throw ExitCode.failure }
+    }
+
+    /// The directory of a plan's runs among several: its position and name.
+    private func directoryPrefix(_ index: Int) -> String {
+        plans.count == 1
+            ? "" : "\(index + 1)-\(URL(fileURLWithPath: plans[index]).deletingPathExtension().lastPathComponent)/"
+    }
+
     /// Plays each run in each combination, plan by plan, and returns the
     /// reports with their JUnit testsuite names: the plan and the
     /// combination's name.
@@ -80,9 +170,7 @@ struct RunCommand: ParsableCommand {
         let simulator = automation.device.kind == .simulator
         var swept: [(run: PlanRun, combination: MatrixCombination, directory: String, name: String)] = []
         for (index, (run, plan)) in zip(runs, plans).enumerated() {
-            let prefix =
-                plans.count == 1
-                ? "" : "\(index + 1)-\(URL(fileURLWithPath: plan).deletingPathExtension().lastPathComponent)/"
+            let prefix = directoryPrefix(index)
             for combination in matrix.combinations {
                 swept.append(
                     (

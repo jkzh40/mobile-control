@@ -21,7 +21,9 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
   back, with variables, secrets and JUnit reports. `crawl` maps an app's
   screens and writes a plan per screen. `run --matrix` sweeps a plan over
   locales, pseudolanguages, appearances, orientations and text sizes, and
-  `assertLayout` finds truncated text and overlapping controls.
+  `assertLayout` finds truncated text and overlapping controls. `run
+  --repeat` measures a plan's flakiness, its timing spread and, on a
+  simulator, the app's memory growth.
 - **Taps that check the screen.** A tap at coordinates from a stale
   screenshot fails. So does a tap on an element that another element
   covers, the keyboard included, or that is disabled.
@@ -220,6 +222,8 @@ mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report
 mobile-control run plan.json --update-baselines  # rewrite the assertScreen baselines that differ
 mobile-control run plan.json --measure           # time the screen's response to each tap
 mobile-control run plan.json --matrix matrix.json  # once per locale, pseudolanguage, appearance, orientation and text size
+mobile-control run plan.json --repeat 10           # each step's failure rate and the spread of its timing
+mobile-control run plan.json --repeat 10 --no-fresh-launch --memory  # a simulator app's footprint after each repeat, then leaks
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
