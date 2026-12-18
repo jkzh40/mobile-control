@@ -15,13 +15,14 @@ enum SimulatorClock {
     static let timeZoneSet = "com.apple.system.timezone"
     static let significantTimeChange = "SignificantTimeChangeNotification"
     static let onDevice = "set the date and time zone in Settings > General > Date & Time"
+    static let statePath = "Library/mobile-control/clock.json"
 
     /// The state file in a simulator's data folder, whether booted or not.
     static func stateFile(of simulator: String) throws -> URL {
         let folder = try ProcessRunner.run(
             ["xcrun", "simctl", "getenv", simulator, "SIMULATOR_SHARED_RESOURCES_DIRECTORY"], capture: true
         ).standardOutput.trimmingCharacters(in: .whitespacesAndNewlines)
-        return URL(fileURLWithPath: folder).appending(path: "Library/mobile-control/clock.json")
+        return URL(fileURLWithPath: folder).appending(path: statePath)
     }
 
     /// Applies change in the simulator, posts what changed and returns what

@@ -21,6 +21,24 @@ final class SimulatorClockTests: XCTestCase {
         XCTAssertEqual(try ClockState.read(fixture), state)
     }
 
+    /// Fails when StandIns/clock/clock.m stops reading a key of the fixture,
+    /// or reads another path or notification than Core writes and posts.
+    func testTheLibraryReadsWhatCoreWrites() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../StandIns/clock")
+        let library = try String(contentsOf: folder.appending(path: "clock.m"), encoding: .utf8)
+        let fixture = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(path: "clock.json"))) as? [String: Any]
+        )
+        let entry = try XCTUnwrap(fixture["device"] as? [String: Any])
+
+        for key in Array(fixture.keys) + Array(entry.keys) {
+            XCTAssertTrue(library.contains("[@\"\(key)\"]"), "clock.m does not read \(key)")
+        }
+        XCTAssertTrue(library.contains("@\"\(SimulatorClock.statePath)\""))
+        XCTAssertTrue(library.contains("notify_register_dispatch(\"\(SimulatorClock.changed)\""))
+    }
+
     /// Fails when a change makes the clock jump: now read in another zone
     /// than the one set with it, a rate that restarts the clock from the
     /// Mac's time, or a reset that keeps the zone.
