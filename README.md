@@ -224,8 +224,12 @@ mobile-control run plan.json --measure           # time the screen's response to
 mobile-control run plan.json --matrix matrix.json  # once per locale, pseudolanguage, appearance, orientation and text size
 mobile-control run plan.json --repeat 10           # each step's failure rate and the spread of its timing
 mobile-control run plan.json --repeat 10 --no-fresh-launch --memory  # a simulator app's footprint after each repeat, then leaks
+git bisect run bin/bisect-plan --project App.xcodeproj --scheme App plan.json  # build, install and play at each commit
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
+
+`bin/bisect-plan` runs in an app's repository under `git bisect run`. It
+skips a commit that does not build. See [Bisecting](docs/plans.md#bisecting).
 
 ### Crawls
 

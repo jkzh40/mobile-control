@@ -92,6 +92,10 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   its `seconds`, `response` and `settled`. On a simulator, `--memory
   --no-fresh-launch` adds the app's footprint after each repeat, its
   growth a repeat, and what `leaks` finds.
+- Find the commit that broke a plan with `git bisect run
+  ~/Developer/tools/mobile-control/bin/bisect-plan --project App.xcodeproj
+  --scheme App plan.json` in the app's repository. It builds, installs and
+  plays the plan at each commit, and skips a commit that does not build.
 - Check a whole screen with one `assertTree` step, not many `assert` steps.
   `tree <bundle-id> --template` prints a starting template. Delete the lines
   that may change, and write `/regex/` for a label that varies.

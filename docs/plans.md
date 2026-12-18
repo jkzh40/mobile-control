@@ -802,6 +802,37 @@ With a fresh launch, each footprint is a new process's, which shows how
 much memory the plan's path takes. With `--no-fresh-launch`, a footprint
 that grows on every repeat points to a leak.
 
+## Bisecting
+
+`bin/bisect-plan` finds the commit that broke a plan, with `git bisect run`.
+At each commit it builds the app's scheme for the device, installs the app
+and plays the plan from a fresh launch:
+
+```sh
+cd ~/Developer/MyApp
+git bisect start HEAD v1.4
+git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan \
+    --project MyApp.xcodeproj --scheme MyApp ~/plans/login.json
+```
+
+- The device is `--device`, else the device of the running session, else the
+  configured device, as for any command. A simulator boots first.
+- The build goes into `.git/bisect-plan` with `-allowProvisioningUpdates`,
+  so each commit's build is incremental. The scheme must build one iOS app.
+  `--configuration` defaults to `Debug`. `--workspace` replaces `--project`.
+- The run uses the device's session, or starts one that ends after
+  `--idle-timeout` seconds (1800) without a request. So one session serves
+  every commit.
+- `--attempts N` plays a flaky plan up to N times. The commit is good at the
+  first pass, and bad when every attempt fails.
+- Keep the plan outside the repository, or the bisect plays each commit's
+  own version of it.
+
+The script exits 0 when the plan passes and 1 when it fails. It exits 125
+when the build fails, so the bisect skips the commit. It exits 128, which
+aborts the bisect, on a usage error, a device that is not ready, a failed
+install, or a run that fails before a step.
+
 ## Response times
 
 A measured step reports how quickly the screen answered its touch, as a user
