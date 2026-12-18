@@ -99,6 +99,20 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(redacted.output, .compactTree(#"e1 textField ="ada@example.com, ${PASSWORD}, ${PIN}""#))
     }
 
+    /// Fails if a secret's value stays where a HAR file holds it encoded: in
+    /// a URL, a form body or a JSON string.
+    func testAHARShowsAnEncodedSecretAsItsName() {
+        let planned = PlanRun(steps: [], variables: ["TOKEN": #"p@ss w"rd/1"#], secrets: ["TOKEN"])
+        let har =
+            #"{"url":"https://example.com/?token=p@ss%20w%22rd/1","text":"token=p%40ss+w%22rd%2F1","#
+            + #""value":"p@ss w\"rd/1","escaped":"p@ss w\"rd\/1"}"#
+
+        XCTAssertEqual(
+            planned.redacting(har),
+            #"{"url":"https://example.com/?token=${TOKEN}","text":"token=${TOKEN}","#
+                + #""value":"${TOKEN}","escaped":"${TOKEN}"}"#)
+    }
+
     /// Fails if a type step whose filled text holds a secret's value among
     /// other text goes to the runner unredacted, so XCTest logs the value,
     /// or if text with no secret is redacted.

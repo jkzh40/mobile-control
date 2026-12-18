@@ -476,8 +476,9 @@ scene of `waitScreen`, and the baseline, actual and diff images of
   value.
 - When the tree cannot be read, such as for an app not in front, the step
   fails and writes no image.
-- A `describe` file and a `har` file show the value as `${NAME}`. A body that
-  CFNetwork logged as base64 still shows it.
+- A `describe` file and a `har` file show the value as `${NAME}`, also where
+  a URL, a form body or a JSON string encodes it. A body that CFNetwork
+  logged as base64 still shows it.
 - Text no element holds, such as text drawn in a game, still shows.
 - `watch`, `record` and `frames` take no secrets.
 
