@@ -1,0 +1,8 @@
+application "Settings"
+ collectionView #com.apple.settings.sidebar.collectionView
+  button /^Wi-Fi/ #com.apple.settings.wifi
+  button /^Bluetooth/ #com.apple.settings.bluetooth
+  cell selected
+   button "General" #com.apple.settings.general selected
+  button "Accessibility"
+ navigationBar #General

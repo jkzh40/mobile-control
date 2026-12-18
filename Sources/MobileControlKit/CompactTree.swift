@@ -360,7 +360,7 @@ public enum CompactTree {
     }
 
     /// text as compact JSON with sorted keys, when it holds a JSON object.
-    private static func json(_ text: String) -> String? {
+    static func json(_ text: String) -> String? {
         guard text.first == "{", let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
             object is [String: Any],
             let data = try? JSONSerialization.data(

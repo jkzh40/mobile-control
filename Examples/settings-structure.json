@@ -1,0 +1,25 @@
+{
+  "version": 17,
+  "bundleIdentifier": "com.apple.Preferences",
+  "commands": [
+    {
+      "id": "open-general",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general"
+      }
+    },
+    {
+      "id": "sidebar",
+      "action": "assertTree",
+      "path": "settings-sidebar.template",
+      "timeout": 2
+    },
+    {
+      "id": "general-rows",
+      "action": "assertTree",
+      "template": "cell\n button \"About\" #com.apple.settings.general.about\ncell\n button \"Software Update\"\nbutton /Storage$/"
+    }
+  ]
+}

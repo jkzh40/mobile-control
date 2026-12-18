@@ -33,7 +33,7 @@ public struct StepRunner: Sendable {
         let written = planned.steps + planned.finally
         let endedFirst = try Self.checkConsoles(planned, written: written, session: session)
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
-        let filled = written.map { step in Result { try planned.playing(step) } }
+        let filled = written.map { step in Result { try Self.prepared(step, planned: planned) } }
         var position = 0
         let names = written.map { step in
             if !step.isPrologue { position += 1 }
@@ -50,7 +50,7 @@ public struct StepRunner: Sendable {
             case .failure(let error):
                 return StepResult(
                     id: written.id ?? written.command.action, action: written.command.action, status: .failed,
-                    seconds: 0, error: "cannot fill the step's variables: \(error)", output: nil)
+                    seconds: 0, error: "\(error)", output: nil)
             }
             app = step.command.bundleIdentifier ?? app
             if let missing = try Self.missingApp(step, session: &session) { return missing }
@@ -132,6 +132,30 @@ public struct StepRunner: Sendable {
         let played = try planned.play(attempt: attempt, finish: finish)
         try store.save(session)
         return played
+    }
+
+    /// The step as it plays: its variables filled, and an assertTree's
+    /// template read from its file.
+    static func prepared(_ step: Step, planned: PlanRun) throws -> Step {
+        var filled: Step
+        do {
+            filled = try planned.playing(step)
+        } catch {
+            throw MobileControlError.message("cannot fill the step's variables: \(error)")
+        }
+        guard case .assertTree(.path(let path), let timeout) = filled.command else { return filled }
+        let text: String
+        do {
+            text = try String(contentsOfFile: path, encoding: .utf8)
+        } catch {
+            throw MobileControlError.message("cannot read the template from \(path): \(error.localizedDescription)")
+        }
+        do {
+            filled.command = .assertTree(.template(try TreeTemplate(text)), timeout: timeout)
+        } catch let error as CommandError {
+            throw MobileControlError.message("\(path): \(error.message)")
+        }
+        return filled
     }
 
     /// Ends the app's running process through the runner, then launches it
@@ -264,7 +288,7 @@ public struct StepRunner: Sendable {
     {
         do {
             if mode == .tree, case .tree(let tree)? = try runner(Step(.tree(maxDepth: nil))).output,
-                let details = FailureDetails(tree: tree, selector: step.command.selector)
+                let details = FailureDetails(tree: tree, selector: Self.nearbySelector(of: step.command, in: tree))
             {
                 return details
             }
@@ -278,6 +302,13 @@ public struct StepRunner: Sendable {
             note("cannot read the screen after \(step.id ?? step.command.action) failed: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// The selector whose nearby elements a failure reports: an
+    /// assertTree's first template line without a match, or the step's own.
+    static func nearbySelector(of command: Command, in tree: ElementNode) -> ElementSelector? {
+        guard case .assertTree(.template(let template), _) = command else { return command.selector }
+        return template.firstUnmatchedLine(in: tree)?.nearbySelector
     }
 
     /// artifact with the secrets' values hidden: a screenshot or a scene
@@ -439,7 +470,7 @@ public struct StepRunner: Sendable {
             case .gesture(let gesture): gesture.seconds
             // A swipe and its snapshot took up to 2.4 s on an iPad Pro.
             case .scrollTo(_, _, let maxSwipes): Double(maxSwipes) * 5
-            case .alert(_, let timeout): timeout
+            case .alert(_, let timeout), .assertTree(_, let timeout): timeout
             case .drag(let drag): drag.pressSeconds + drag.holdSeconds
             default: 0
             }
@@ -508,7 +539,7 @@ extension Command {
     /// screen, so that its failure is explained by what the screen shows.
     fileprivate var looksAtApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+        case .wait, .waitGone, .exists, .assert, .assertTree, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
             .accessibilityAction, .adjust, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable,
             .alert:
             true

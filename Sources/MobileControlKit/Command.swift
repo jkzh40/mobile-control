@@ -115,6 +115,8 @@ public enum Command: Sendable, Equatable {
     /// Fails unless the selector's element, or its count of matches, meets
     /// the expectation within the query's timeout.
     case assert(ElementQuery, ElementExpectation)
+    /// Fails unless a snapshot within timeout matches the template.
+    case assertTree(TreeTemplateSource, timeout: Double)
     case tap(ElementQuery)
     case doubleTap(ElementQuery)
     case press(ElementQuery, seconds: Double)
@@ -217,6 +219,7 @@ public enum Command: Sendable, Equatable {
         case .waitGone: "waitGone"
         case .exists: "exists"
         case .assert: "assert"
+        case .assertTree: "assertTree"
         case .tap: "tap"
         case .doubleTap: "doubleTap"
         case .press: "press"
@@ -307,7 +310,8 @@ public enum Command: Sendable, Equatable {
             .appearance,
             .show:
             true
-        case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
+        case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .assertTree, .elementAt, .pause, .waitStable,
+            .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
             .clipboard, .biometric, .screenshot, .describe, .tree,
             .audit,
@@ -380,7 +384,7 @@ extension Command: Codable {
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
         case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
-        case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
+        case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -395,6 +399,7 @@ extension Command: Codable {
             .selector, .timeout, .exists, .count, .value, .label, .valueContains, .labelContains, .enabled, .selected,
             .hittable,
         ],
+        "assertTree": [.template, .path, .timeout],
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text, .clear], "key": [.key], "hideKeyboard": [],
@@ -501,6 +506,24 @@ extension Command: Codable {
                 hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
             self = .assert(
                 query, try validated(expectation) { expectation in { try expectation.validate(for: query.selector) } })
+        case "assertTree":
+            let text = try c.decodeIfPresent(String.self, forKey: .template)
+            let path = try c.decodeIfPresent(String.self, forKey: .path)
+            let source: TreeTemplateSource
+            switch (text, path) {
+            case (let text?, nil):
+                do {
+                    source = .template(try TreeTemplate(text))
+                } catch let error as CommandError {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .template, in: c, debugDescription: error.message)
+                }
+            case (nil, let path?): source = .path(path)
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .template, in: c, debugDescription: "assertTree needs a template or a path, not both")
+            }
+            self = .assertTree(source, timeout: try seconds(.timeout, default: 0))
         case "tap": self = .tap(try query())
         case "doubleTap": self = .doubleTap(try query())
         case "press": self = .press(try query(), seconds: try seconds(.seconds, default: 1))
@@ -739,6 +762,12 @@ extension Command: Codable {
             try c.encodeIfPresent(expectation.enabled, forKey: .enabled)
             try c.encodeIfPresent(expectation.selected, forKey: .selected)
             try c.encodeIfPresent(expectation.hittable, forKey: .hittable)
+        case .assertTree(let source, let timeout):
+            switch source {
+            case .template(let template): try c.encode(template.text, forKey: .template)
+            case .path(let path): try c.encode(path, forKey: .path)
+            }
+            try c.encode(timeout, forKey: .timeout)
         case .press(let q, let seconds):
             try query(q)
             try c.encode(seconds, forKey: .seconds)

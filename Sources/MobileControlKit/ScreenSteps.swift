@@ -182,8 +182,8 @@ public struct ScreenWait: Sendable, Equatable {
 
 extension Plan {
     /// The plan with each relative reference image path, the path of each
-    /// plan it runs, of each app it installs, of each push payload and of
-    /// each step's screenshot, resolved against directory, the plan file's.
+    /// plan it runs, of each app it installs, of each push payload, of each
+    /// tree template and of each step's screenshot, resolved against directory, the plan file's.
     public func resolvingReferences(relativeTo directory: URL) -> Plan {
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : directory.appending(path: path).standardizedFileURL.path
@@ -200,6 +200,7 @@ extension Plan {
                 call.path = resolved(call.path)
                 return .runPlan(call)
             case .install(let path): return .install(path: resolved(path))
+            case .assertTree(.path(let path), let timeout): return .assertTree(.path(resolved(path)), timeout: timeout)
             case .push(let bundleIdentifier, .path(let path)):
                 return .push(bundleIdentifier: bundleIdentifier, .path(resolved(path)))
             case .resetApp(let bundleIdentifier, let path?):

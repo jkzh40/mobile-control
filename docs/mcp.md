@@ -62,7 +62,8 @@ The output is shaped for a model.
 Returns the compact text with refs, filtered by `interactive`, `root` and
 `maxElements`. `actions: true` adds each element's [accessibility
 actions](plans.md#accessibility-actions). `format: "json"` returns every
-attribute.
+attribute. `template: true` returns the lines as an `assertTree`
+[template](reports.md#tree-templates).
 
 ### `run_steps`
 

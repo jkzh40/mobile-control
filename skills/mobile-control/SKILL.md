@@ -71,6 +71,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
 - Set a picker wheel or a slider with `adjust`, not a drag: `adjust
   <bundle-id> --to "25 min" --type pickerWheel --index 1`, or `--position
   0.5` on a slider. A wheel's row text can differ from the value it shows.
+- Check a whole screen with one `assertTree` step, not many `assert` steps.
+  `tree <bundle-id> --template` prints a starting template. Delete the lines
+  that may change, and write `/regex/` for a label that varies.
 - XCTest drops the time between fingers. For exact timing, write a plan with
   `gesture` steps and `"waitsForIdle": false`, separated by `pause` steps.
 

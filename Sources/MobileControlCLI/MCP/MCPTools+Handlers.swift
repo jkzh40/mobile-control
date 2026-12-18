@@ -6,6 +6,9 @@ import MobileVision
 /// The tools that shape their own replies.
 extension MCPTools {
     func tree(_ request: TreeArguments) throws -> ToolResult {
+        if request.template == true, request.format == .json {
+            return .text("template and format json exclude each other", isError: true)
+        }
         let steps = Plan.steps(
             [.tree(maxDepth: request.maxDepth, actions: request.actions ?? false)], on: request.bundleIdentifier)
         let report = try reportOf(steps, request.device)
@@ -17,6 +20,7 @@ extension MCPTools {
         if let root = filter.root, CompactTree.find(root, in: tree) == nil {
             return .text("the tree has no element \(root)", isError: true)
         }
+        if request.template == true { return .text(TreeTemplate.text(tree, filter: filter)) }
         return .text(CompactTree.text(tree, filter: filter))
     }
 

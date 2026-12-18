@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 16,
+  "version": 17,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -73,8 +73,8 @@ action's error names the actions.
   more, `delay` seconds (default 0.5) after each failure. It retries only when
   the action did not run and the app did not exit. The result lists the
   earlier errors in `attempts`.
-  These actions take a retry: `wait`, `waitGone`, `exists`, `assert`, `tap`,
-  `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
+  These actions take a retry: `wait`, `waitGone`, `exists`, `assert`,
+  `assertTree`, `tap`, `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
   Others do not, since a partial `type`, `gesture` or `drag` changes the
   screen and a repeat would type or move twice.
 - `"retry": {"times": 2, "whenUnchanged": true}` on a `tap`, `doubleTap` or
@@ -123,6 +123,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `wait`, `waitGone` | `selector`, `timeout` (5) | Wait for an element to exist, or to stop existing |
 | `exists` | `selector` | Report the element now |
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
+| `assertTree` | `template` or `path`, `timeout` (0) | Fail unless the tree matches the template within `timeout`. See [Tree templates](#tree-templates) |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, is enabled and nothing covers its centre, or text or an image on the screen. See [How actions find elements](reports.md#how-actions-find-elements) |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
@@ -170,8 +171,8 @@ mobile-control run login.json checkout.json --junit report.xml
 - The reading fields set how Apple Vision reads the screen: `fast` (false),
   `languages`, `minimumTextHeight` (0.006 of the height), `controls` (true),
   `icons`, `objects` and `barcodes` (false).
-- A relative `reference` path, and the `path` of `install`, `resetApp` and
-  `push`, resolve against the plan file's directory.
+- A relative `reference` path, and the `path` of `install`, `resetApp`,
+  `push` and `assertTree`, resolve against the plan file's directory.
 - `space` is `points` (the default), `normalized` (0 to 1 across the app) or
   `pixels` (of a full upright screenshot). Points and normalized coordinates
   follow the app's interface orientation.
@@ -495,3 +496,38 @@ means something. It reads snapshots until one meets every expectation. At
 - `hittable` finds the element again through XCUITest's query, by type and
   identifier or label.
 - The `exists` action only reports and never fails.
+
+## Tree templates
+
+`assertTree` checks a screen's structure in one step, against a template of
+the tree: what the screen must show, not a copy of it.
+
+```json
+{"action": "assertTree", "path": "settings-sidebar.template", "timeout": 2}
+{"action": "assertTree", "template": "cell\n button \"About\"\ncell\n button /Update$/"}
+```
+
+- `template` holds the template's text. `path` names a file that holds it,
+  which resolves against the plan file's directory. The Mac reads the file
+  when the run starts, and the journal keeps the step with its path. `${NAME}`
+  fills in `template` and `path`, but not in the file.
+- [Template lines](reports.md#tree-templates) are compact tree lines without
+  refs and frames. Start from `tree --template`, or MCP `tree` with
+  `template: true`, on the screen as it should be. Then delete the lines
+  that may change, and loosen a label or a value to a regular expression.
+- A template matches the tree's lines, every element the tree shows, not the
+  interactive ones only. A template from `tree --template --interactive`
+  matches too, since a line's element may be any descendant of its parent
+  line's element.
+- The step reads snapshots until one matches, as `assert` does. At `timeout`
+  it fails with the first template line without a match, once the lines
+  before it match:
+  `assertTree within 1.0 s: template line 13 has no match: button "Bluetooth, Off" #com.apple.settings.bluetooth`.
+  With a tree `failureContext`, `nearby` lists the elements whose label or
+  identifier is close to that line's.
+- A template leaves out frames, which differ across devices. It has no size
+  check.
+- A journal exports the step as written.
+
+[Examples/settings-structure.json](../Examples/settings-structure.json)
+checks Settings' sidebar and General's rows.

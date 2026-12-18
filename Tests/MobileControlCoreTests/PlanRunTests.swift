@@ -213,7 +213,7 @@ final class PlanRunTests: XCTestCase {
                 Plan.self,
                 from: Data(
                     #"""
-                    {"version": 16, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
+                    {"version": 17, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
                       {"action": "tap", "selector": {"label": "Go"}, "retry": {"times": 1, "whenUnchanged": true}}]}
                     """#.utf8))
         }
@@ -236,14 +236,14 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
             #"""
-            {"version": 16, "bundleIdentifier": "a", "commands": [
+            {"version": 17, "bundleIdentifier": "a", "commands": [
               {"id": "email", "action": "type", "text": "${EMAIL}"},
               {"id": "password", "action": "type", "text": "${PASSWORD}"}]}
             """#, to: root.appending(path: "flows/login.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 16, "bundleIdentifier": "a", "initialState": "none", "commands": [
+            {"version": 17, "bundleIdentifier": "a", "initialState": "none", "commands": [
               {"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${USER}"}}]}
             """#, to: main)
 
@@ -257,18 +257,40 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(planned.variables, ["USER": "ada", "PASSWORD": "pw"])
     }
 
+    /// A template file sits beside its plan. The run plays the template
+    /// it reads, and the journal keeps the step with the file's path.
+    func testAnAssertTreeReadsItsTemplateFromThePlansDirectoryAsItPlays() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("application\n cell \"${SECTION}\"\n", to: root.appending(path: "screens/general.template"))
+        let main = root.appending(path: "main.json")
+        try write(
+            #"""
+            {"version": 17, "bundleIdentifier": "a", "commands": [
+              {"id": "general", "action": "assertTree", "path": "screens/${SCREEN}.template", "timeout": 2}]}
+            """#, to: main)
+
+        let planned = try Plan.read(main).run(variables: ["SCREEN": "general"], file: main)
+        let written = planned.steps[2]
+
+        XCTAssertEqual(written.command, .assertTree(.path(root.path + "/screens/${SCREEN}.template"), timeout: 2))
+        XCTAssertEqual(
+            try StepRunner.prepared(written, planned: planned).command,
+            .assertTree(.template(try TreeTemplate("application\n cell \"${SECTION}\"\n")), timeout: 2))
+    }
+
     /// Fails if a call to a plan on another app leaves the caller's later
     /// steps on that app.
     func testACallToAPlanOnAnotherAppEndsWithATargetOfTheCallersApp() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
-            #"{"version": 16, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
+            #"{"version": 17, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
             to: root.appending(path: "other.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 16, "bundleIdentifier": "a", "commands": [
+            {"version": 17, "bundleIdentifier": "a", "commands": [
               {"id": "sign-in", "action": "runPlan", "path": "other.json"},
               {"id": "done", "action": "tap", "selector": {"label": "Done"}}]}
             """#, to: main)
@@ -285,7 +307,7 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         for (name, other) in [("a", "b"), ("b", "a")] {
             try write(
-                #"{"version": 16, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
+                #"{"version": 17, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
                 to: root.appending(path: "\(name).json"))
         }
         let a = root.appending(path: "a.json")

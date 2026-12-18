@@ -55,7 +55,7 @@ final class CommandExecutor {
     /// The wait between snapshots while an element action waits for another
     /// element to leave its element's centre, or for its element to be
     /// enabled. A toast or a closing sheet covers the centre for a moment.
-    /// assert waits as long between its snapshots.
+    /// assert and assertTree wait as long between their snapshots.
     static let obstacleRetryWait: TimeInterval = 0.1
     /// How far a slider's position may end from the one adjust asked for:
     /// half a percent, so that a value in whole percent shows the target.
@@ -426,6 +426,10 @@ final class CommandExecutor {
             return .element(ElementFinder.snapshot(of: element))
         case .assert(let query, let expectation):
             return try asserting(query, expectation)
+        case .assertTree(.template(let template), let timeout):
+            return try asserting(template, timeout: timeout)
+        case .assertTree(.path(let path), _):
+            throw RunnerError("the Mac reads the template at \(path) before the step reaches the runner")
         case .tap(let query):
             return try acting(on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
         case .doubleTap(let query):
@@ -855,6 +859,21 @@ final class CommandExecutor {
         }
     }
 
+    /// Reads snapshots until one matches the template, and fails at timeout
+    /// with the first line the last one did not match.
+    private func asserting(_ template: TreeTemplate, timeout: Double) throws -> Output? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            _ = try snapshot()
+            guard let line = template.firstUnmatchedLine(in: lastEntries ?? []) else { return nil }
+            guard Date() < deadline else {
+                let within = timeout > 0 ? " within \(timeout) s" : ""
+                throw RunnerError("assertTree\(within): template line \(line.number) has no match: \(line.text)")
+            }
+            Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
+        }
+    }
+
     /// Swipes the selector's within element, or the app, until a snapshot
     /// shows the selector's element. Fails after maxSwipes, or at a swipe
     /// after which the tree did not change: the end of the content.
@@ -1011,7 +1030,7 @@ extension Command {
     /// which needs the app in front.
     var readsApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+        case .wait, .waitGone, .exists, .assert, .assertTree, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
             .accessibilityAction, .adjust, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable,
             .describe, .tree, .audit:
             true
