@@ -180,6 +180,17 @@ public enum Command: Sendable, Equatable {
     /// Enrolls a simulator in Face ID or Touch ID, or answers its prompt, from
     /// the Mac.
     case biometric(BiometricEvent)
+    /// Removes every item from a simulator's keychain, from the Mac.
+    case resetKeychain
+    /// Adds photos, videos and contacts to a simulator's library, from the
+    /// Mac.
+    case addMedia(paths: [String])
+    /// Sets a simulator's preferred content size, which it keeps, from the
+    /// Mac.
+    case contentSize(ContentSize)
+    /// Turns a simulator's Increase Contrast on or off, which it keeps, from
+    /// the Mac.
+    case increaseContrast(enabled: Bool)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -252,6 +263,10 @@ public enum Command: Sendable, Equatable {
         case .statusBar: "statusBar"
         case .clipboard: "clipboard"
         case .biometric: "biometric"
+        case .resetKeychain: "keychain"
+        case .addMedia: "addMedia"
+        case .contentSize: "contentSize"
+        case .increaseContrast: "increaseContrast"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -274,7 +289,8 @@ public enum Command: Sendable, Equatable {
     public var runsOnHost: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .see, .find, .compare, .assertScreen, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
+            .find, .compare, .assertScreen, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -298,7 +314,7 @@ public enum Command: Sendable, Equatable {
     public var needsSession: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast:
             false
         default: true
         }
@@ -316,7 +332,8 @@ public enum Command: Sendable, Equatable {
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .assertTree, .elementAt, .pause, .waitStable,
             .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
-            .clipboard, .biometric, .screenshot, .describe, .tree,
+            .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .screenshot,
+            .describe, .tree,
             .audit,
             .see, .find, .compare, .assertScreen, .waitScreen, .runPlan:
             false
@@ -388,7 +405,7 @@ extension Command: Codable {
         case exists, count, value, label, valueContains, labelContains, selected, hittable
         case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
-        case mask, maximumDifference
+        case mask, maximumDifference, reset, paths, size
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -421,6 +438,7 @@ extension Command: Codable {
         "push": [.bundleIdentifier, .payload, .path],
         "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
         "clipboard": [.text], "biometric": [.event],
+        "keychain": [.reset], "addMedia": [.paths], "contentSize": [.size], "increaseContrast": [.enabled],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -668,6 +686,21 @@ extension Command: Codable {
             }
         case "clipboard": self = .clipboard(try c.decodeIfPresent(String.self, forKey: .text))
         case "biometric": self = .biometric(try c.decode(BiometricEvent.self, forKey: .event))
+        case "keychain":
+            guard try c.decode(Bool.self, forKey: .reset) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .reset, in: c, debugDescription: "keychain takes reset: true")
+            }
+            self = .resetKeychain
+        case "addMedia":
+            let paths = try c.decode([String].self, forKey: .paths)
+            guard !paths.isEmpty else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .paths, in: c, debugDescription: "addMedia needs at least one path")
+            }
+            self = .addMedia(paths: paths)
+        case "contentSize": self = .contentSize(try c.decode(ContentSize.self, forKey: .size))
+        case "increaseContrast": self = .increaseContrast(enabled: try c.decode(Bool.self, forKey: .enabled))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -760,7 +793,7 @@ extension Command: Codable {
         case .resetApp(let bundleIdentifier, let path):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
             try c.encodeIfPresent(path, forKey: .path)
-        case .idleWaits(let enabled): try c.encode(enabled, forKey: .enabled)
+        case .idleWaits(let enabled), .increaseContrast(let enabled): try c.encode(enabled, forKey: .enabled)
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)
         case .assert(let q, let expectation):
@@ -862,6 +895,9 @@ extension Command: Codable {
             try c.encodeIfPresent(override.operatorName, forKey: .operatorName)
         case .clipboard(let text): try c.encodeIfPresent(text, forKey: .text)
         case .biometric(let event): try c.encode(event, forKey: .event)
+        case .resetKeychain: try c.encode(true, forKey: .reset)
+        case .addMedia(let paths): try c.encode(paths, forKey: .paths)
+        case .contentSize(let size): try c.encode(size, forKey: .size)
         case .openURL(let url): try c.encode(url.absoluteString, forKey: .url)
         case .siri(let text): try c.encode(text, forKey: .text)
         case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)

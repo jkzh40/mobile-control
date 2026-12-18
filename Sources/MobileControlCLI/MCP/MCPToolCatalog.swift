@@ -88,7 +88,8 @@ enum MCPToolCatalog {
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
             cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
-            enroll, unenroll, match or fail): match and fail answer the prompt in front.
+            enroll, unenroll, match or fail): match and fail answer the prompt in front. keychain (reset true). \
+            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
             terminate. idleWaits (enabled). install (.app or .ipa path on the Mac). resetApp (bundleIdentifier, \
             and path on a device) reinstalls the app to clear its data.
@@ -146,6 +147,11 @@ enum MCPToolCatalog {
                                 "type": .string("string"), "enum": .array(Command.actions.sorted().map { .string($0) }),
                             ]), "id": string("Names the result."),
                             "optional": boolean("True reports a failure as skipped and goes on."),
+                            "size": .object([
+                                "type": .string("string"),
+                                "enum": .array(ContentSize.allCases.map { .string($0.rawValue) }),
+                                "description": .string("contentSize's category. large is the default."),
+                            ]),
                             "retry": .object([
                                 "type": .string("object"),
                                 "description": .string(

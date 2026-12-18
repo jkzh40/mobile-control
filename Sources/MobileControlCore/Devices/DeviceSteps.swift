@@ -53,6 +53,25 @@ enum DeviceSteps {
             try simulatorOnly(command, on: device, instead: "enroll and authenticate by hand")
             try ProcessRunner.run(
                 ["xcrun", "simctl", "spawn", device.identifier, "notifyutil"] + event.notifyArguments, capture: true)
+        case .resetKeychain:
+            try simulatorOnly(command, on: device, instead: "delete the items in the app or reinstall it")
+            try ProcessRunner.run(["xcrun", "simctl", "keychain", device.identifier, "reset"], capture: true)
+        case .addMedia(let paths):
+            try simulatorOnly(command, on: device, instead: "copy the files to the device's library by hand")
+            // simctl reports a missing file as a stack trace that does not name it.
+            if let missing = paths.first(where: { !FileManager.default.fileExists(atPath: $0) }) {
+                throw MobileControlError.message("addMedia: no file at \(missing)")
+            }
+            try ProcessRunner.run(["xcrun", "simctl", "addmedia", device.identifier] + paths, capture: true)
+        case .contentSize(let size):
+            try simulatorOnly(command, on: device, instead: "set Larger Text in Settings")
+            try ProcessRunner.run(
+                ["xcrun", "simctl", "ui", device.identifier, "content_size", size.rawValue], capture: true)
+        case .increaseContrast(let enabled):
+            try simulatorOnly(command, on: device, instead: "set Increase Contrast in Settings")
+            try ProcessRunner.run(
+                ["xcrun", "simctl", "ui", device.identifier, "increase_contrast", enabled ? "enabled" : "disabled"],
+                capture: true)
         default:
             preconditionFailure("\(command.action) needs a session")
         }

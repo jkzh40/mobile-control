@@ -54,14 +54,19 @@ shows permission prompts, and in the step's app while it is in front.
 
 ## Simulator controls
 
-`push`, `statusBar`, `clipboard` and `biometric` run simctl on the Mac, with
-or without a session, and fail on a device.
+`push`, `statusBar`, `clipboard`, `biometric`, `keychain`, `addMedia`,
+`contentSize` and `increaseContrast` run simctl on the Mac, with or without a
+session, and fail on a device.
 
 ```json
 {"action": "push", "bundleIdentifier": "com.example.app", "payload": {"aps": {"alert": {"title": "Hi", "body": "There"}}}}
 {"action": "statusBar", "time": "9:41", "batteryLevel": 100, "batteryState": "charged", "wifiBars": 3, "cellularBars": 4}
 {"action": "clipboard", "text": "${CODE}"}
 {"action": "biometric", "event": "match"}
+{"action": "keychain", "reset": true}
+{"action": "addMedia", "paths": ["media/beach.jpg", "media/ada.vcf"]}
+{"action": "contentSize", "size": "accessibility-extra-extra-extra-large"}
+{"action": "increaseContrast", "enabled": true}
 ```
 
 - `push` delivers `payload`, an object with an `aps` key, or the JSON file at
@@ -88,6 +93,30 @@ or without a session, and fail on a device.
     try.
   - While the prompt shows, a step that reads the app's elements fails. Read
     the prompt with `waitScreen` or `find`.
+- `keychain` with `reset: true` removes every item from the simulator's
+  keychain, for every app, through `simctl keychain reset`.
+- `addMedia` adds the files at `paths` to the simulator's library through
+  `simctl addmedia`: images and videos to Photos, vCards to Contacts. A photo
+  with a video of the same name becomes a Live Photo. A relative path
+  resolves against the plan file. simctl cannot remove what it adds, so a
+  plan that first asserts the photo is absent, such as
+  `Examples/pick-added-photo.json`, passes once per erased simulator.
+- `contentSize` sets the preferred content size category through `simctl ui
+  content_size`: `extra-small`, `small`, `medium`, `large`, `extra-large`,
+  `extra-extra-large`, `extra-extra-extra-large`, or the accessibility sizes
+  `accessibility-medium` to `accessibility-extra-extra-extra-large`. `large`
+  is iOS's default.
+- `increaseContrast` turns Increase Contrast on or off through `simctl ui
+  increase_contrast`.
+- The simulator keeps the content size and Increase Contrast after the plan,
+  as it keeps `appearance`. Undo them in `finally`:
+
+  ```json
+  "finally": [
+    {"action": "contentSize", "size": "large"},
+    {"action": "increaseContrast", "enabled": false}
+  ]
+  ```
 
 ## Location, installs and orientation
 

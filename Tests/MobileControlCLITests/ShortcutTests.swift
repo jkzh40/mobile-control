@@ -18,6 +18,8 @@ final class ShortcutTests: XCTestCase {
         "siri": "siri", "appearance": "appearance", "show": "show", "alert": "alert", "permission": "permission",
         "push": "push",
         "statusBar": "status-bar", "clipboard": "clipboard", "biometric": "biometric",
+        "keychain": "keychain", "addMedia": "add-media", "contentSize": "content-size",
+        "increaseContrast": "increase-contrast",
         "screenshot": "screenshot",
         "describe": "describe", "tree": "tree", "audit": "audit", "see": "see", "find": "find",
         "compare": "compare", "waitScreen": "wait-screen",
