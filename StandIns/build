@@ -6,7 +6,8 @@
 # docs/stand-ins.md.
 #
 # Usage: StandIns/build [name...]
-# Exits: 0 when every library builds, 1 when one fails, 2 on an unknown name.
+# Exits: 0 when every library builds, 1 when one fails or has no source,
+#        2 on an unknown name.
 set -eu
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
@@ -25,11 +26,16 @@ for name in "$@"; do
         echo "build: no stand-in named $name in StandIns/" >&2
         exit 2
     fi
+    sources=$(cd "$dir" && find . -maxdepth 1 \( -name '*.m' -o -name '*.c' \) | sort)
+    if [ -z "$sources" ]; then
+        echo "build: StandIns/$name has no .m or .c file" >&2
+        exit 1
+    fi
     # The deployment target matches the runner's in project.yml. Source
     # names are relative to the folder, so the checkout's path may hold spaces.
     (cd "$dir" && xcrun --sdk iphonesimulator clang -dynamiclib -fobjc-arc -fmodules -Wall -Werror \
         -arch arm64 -arch x86_64 -mios-simulator-version-min=17.0 \
         -install_name "@rpath/$name.dylib" -o "$OUT/$name.dylib" \
-        $(find . -maxdepth 1 \( -name '*.m' -o -name '*.c' \) | sort))
+        $sources)
     echo "$OUT/$name.dylib"
 done
