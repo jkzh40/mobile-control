@@ -27,6 +27,7 @@ final class MCPToolsTests: XCTestCase {
         case "report": ReportArguments.keys
         case "watch": WatchArguments.keys
         case "run_plan": RunPlanArguments.keys
+        case "diff_runs": DiffRunsArguments.keys
         case "crawl": CrawlArguments.keys
         default: nil
         }

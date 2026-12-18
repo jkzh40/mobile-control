@@ -224,9 +224,16 @@ mobile-control run plan.json --measure           # time the screen's response to
 mobile-control run plan.json --matrix matrix.json  # once per locale, pseudolanguage, appearance, orientation and text size
 mobile-control run plan.json --repeat 10           # each step's failure rate and the spread of its timing
 mobile-control run plan.json --repeat 10 --no-fresh-launch --memory  # a simulator app's footprint after each repeat, then leaks
+mobile-control run plan.json --screenshot-each --output runs/base  # the screen and the tree after each step
+mobile-control diff runs/base runs/change [--mask '{"region": {...}}']  # the steps whose screen changed, and diff.md
 git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan --project App.xcodeproj --scheme App plan.json  # build, install and play at each commit
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
+
+`diff` compares two runs of a plan step by step: each step's tree and
+screenshot. It writes both screenshots and the diff image of each changed
+step, and `diff.md` for a pull request. See
+[Diffing runs](docs/plans.md#diffing-runs).
 
 `bin/bisect-plan` runs in an app's repository under `git bisect run`. It
 skips a commit that does not build. See [Bisecting](docs/plans.md#bisecting).
@@ -284,7 +291,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | --- | --- |
 | [Sessions](docs/sessions.md) | Session lifetime, device choice, the journal, app logs, screen capture, recordings |
 | [Trees and reports](docs/reports.md) | Tree lines and refs, tree templates, step results, changes, failure context, crashes |
-| [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions, tree templates and screen baselines |
+| [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions, tree templates, screen baselines and diffs of two runs |
 | [Crawls](docs/crawl.md) | `crawl`: the walk, targets and deny patterns, screen fingerprints, the graph and its plans |
 | [Vision](docs/vision.md) | `see`, `find`, `compare`, watching the screen, screen selectors |
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
@@ -298,7 +305,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | Path | Holds |
 | --- | --- |
 | `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs, the compact tree and tree templates |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, crawls, for the CLI and the MCP server |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, crawls, diffs of two runs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |

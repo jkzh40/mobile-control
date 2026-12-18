@@ -87,7 +87,9 @@ public struct Automation: Sendable {
     {
         if video != nil { try planned.checkRecordable() }
         let running = try session()
-        if running == nil, video == nil, !planned.steps.contains(where: \.command.needsSession) {
+        if running == nil, video == nil, !planned.capturesEachStep,
+            !planned.steps.contains(where: \.command.needsSession)
+        {
             let directory = artifacts ?? Self.newArtifactsDirectory()
             let played = try planned.play { StepRunner.onDevice(try planned.playing($1), on: device) }
             return Report(

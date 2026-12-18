@@ -87,7 +87,7 @@ extension ScreenSteps {
     /// come from a tree read after the screenshot.
     private func maskFrames(_ assertion: ScreenAssertion, scale: Double, in image: CGImage) throws -> [Frame] {
         var tree: ElementNode?
-        func read() throws -> ElementNode {
+        return try Self.maskFrames(assertion.mask, space: assertion.space, scale: scale, in: image) {
             if let tree { return tree }
             let result = try runner(Step(.tree(maxDepth: nil)))
             guard result.status == .ok, case .tree(let node)? = result.output else {
@@ -96,13 +96,21 @@ extension ScreenSteps {
             tree = node
             return node
         }
-        return try assertion.mask.flatMap { mask -> [Frame] in
+    }
+
+    /// The frames of masks in image's pixels: regions in space, and the
+    /// elements of the selectors in tree, which runs only for a selector.
+    static func maskFrames(
+        _ masks: [ScreenMask], space: CoordinateSpace, scale: Double, in image: CGImage,
+        tree: () throws -> ElementNode
+    ) throws -> [Frame] {
+        try masks.flatMap { mask -> [Frame] in
             switch mask {
-            case .region(let region): return [Self.pixels(region, assertion.space, scale: scale, in: image)]
+            case .region(let region): return [pixels(region, space, scale: scale, in: image)]
             case .element(let selector):
                 let elements =
                     selector.index != nil || selector.ref != nil
-                    ? [selector.match(in: try read())].compactMap { $0 } : selector.matches(in: try read())
+                    ? [selector.match(in: try tree())].compactMap { $0 } : selector.matches(in: try tree())
                 return elements.map { $0.frame.scaled(by: scale) }
             }
         }

@@ -140,6 +140,8 @@ mobile-control run login.json checkout.json --junit report.xml
   sizes. See [Sweeps](#sweeps).
 - `--repeat 10` plays each plan 10 times and reports each step's failure
   rate and timing spread. See [Repeats](#repeats).
+- `--screenshot-each` captures the screen and the tree after each step, for
+  `diff`. See [Diffing runs](#diffing-runs).
 - Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
   next step. The current step finishes, the finally steps play, a session the
   run started stops, and the process ends with the signal. A second signal
@@ -833,6 +835,68 @@ when the build fails, so the bisect skips the commit. It exits 128, which
 aborts the bisect, on a usage error, an `xcodebuild: error:` such as an
 unknown scheme or destination, a device that is not ready, a failed install,
 or a run that fails before a step.
+
+## Diffing runs
+
+`diff` compares two runs of one plan step by step, such as the base build's
+and the change's, so that a reviewer sees what changed on screen:
+
+```sh
+mobile-control run login.json --screenshot-each --output runs/base
+mobile-control install build/Change.app
+mobile-control run login.json --screenshot-each --output runs/change
+mobile-control diff runs/base runs/change --output runs/diff
+```
+
+- `--screenshot-each` writes `NN-<id>-after.png` and `NN-<id>-after.json`
+  after each step past the prologue: the screen, and the tree with the
+  screenshot's scale. A screenshot that fails leaves no capture and a note.
+  A tree that fails, as when the app is not running, leaves the capture
+  without a tree. Secrets are hidden in both.
+- `diff` reads the two directories and builds nothing. It matches steps by
+  id, so a skipped optional step does not shift the steps after it. A step
+  only one run captured is listed in `onlyInA` or `onlyInB`.
+- Give each step an `id`. A step without one is named by its position, so
+  a step added to the plan moves every later step without an id to
+  `onlyInA` or `onlyInB`, and `diff` compares none of them.
+- A step changed when its tree gained, lost or changed an element, or when
+  a larger share of its screenshot than `--maximum-difference` (0.001)
+  differs, or when the screenshots' sizes differ.
+- Elements match by identifier, then by type and label, first among the
+  elements under ancestors with the same identifiers, then anywhere. A
+  matched element changes in its type, label, identifier, value,
+  placeholder, enabled or selected state, or in a frame edge or side that
+  moved more than `--frame-tolerance` points (2). Elements come from the
+  compact tree, as [tree templates](#tree-templates) read them.
+- The screenshots compare upright, pixel by pixel, as `assertScreen`
+  compares a [baseline](#screen-baselines). `--mask` takes an `assertScreen`
+  mask, `{"region": {...}}` in `--space` or `{"selector": {...}}`, and
+  leaves its pixels out of both screenshots. A selector finds its elements
+  in each step's tree.
+- A device's status bar shows the time, which the app's tree does not
+  hold. On an 11-inch iPad Pro, a changed minute and date differed in 0.15%
+  of the pixels, above the default maximum. Mask the status bar of runs
+  minutes apart: `--mask '{"region": {"x": 0, "y": 0, "width": 834,
+  "height": 24}}'` in portrait. A simulator's `statusBar` step fixes the
+  time instead.
+- `--output` (default `diff`) must be empty or new. For each changed step
+  it gets `NN-<id>-a.png`, `NN-<id>-b.png` and `NN-<id>-diff.png`, the
+  difference with differing pixels red. `diff.md` has a section per
+  changed step with its tree changes and the three images by file name.
+  Upload the images with the github-upload skill and replace the names with
+  the URLs to post it on a pull request.
+- `diff` prints the report. As diff(1) does, it exits 0 when nothing
+  changed, 1 when a step changed or only one run has it, and 2 when it
+  cannot compare the runs, as when a directory holds no captures or
+  `--output` is not empty.
+
+| Field | Holds |
+| --- | --- |
+| `maximumDifference` | The share of a screenshot's pixels that may differ |
+| `compared` | The steps both runs captured |
+| `changed` | Per changed step: `id`, `tree` with `added`, `removed` and `changed` lines, `screen` with `difference`, `differingPixels` and `comparedPixels`, `screenChanged`, true when `difference` is above `maximumDifference`, `sizeMismatch`, `treeMissing`, and `images` |
+| `unchanged`, `onlyInA`, `onlyInB` | Step ids |
+| `markdown` | The path of `diff.md` |
 
 ## Response times
 

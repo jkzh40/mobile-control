@@ -181,11 +181,36 @@ struct RunPlanArguments: ToolArguments {
     var verbose: Bool?
     var updateBaselines: Bool?
     var measure: Bool?
+    var screenshotEach: Bool?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, path, variables, secrets, verbose, updateBaselines, measure
+        case device, path, variables, secrets, verbose, updateBaselines, measure, screenshotEach
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct DiffRunsArguments: ToolArguments {
+    var a: String
+    var b: String
+    var output: String?
+    var mask: [ScreenMask]?
+    var space: CoordinateSpace?
+    var maximumDifference: Double?
+    var frameTolerance: Int?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case a, b, output, mask, space, maximumDifference, frameTolerance
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+
+    var differ: RunDiff {
+        var differ = RunDiff()
+        differ.masks = mask ?? []
+        if let space { differ.space = space }
+        if let maximumDifference { differ.maximumDifference = maximumDifference }
+        if let frameTolerance { differ.frameTolerance = frameTolerance }
+        return differ
+    }
 }
 
 struct CrawlArguments: ToolArguments {

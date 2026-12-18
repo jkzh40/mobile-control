@@ -16,6 +16,9 @@ public struct PlanRun: Sendable {
     /// Whether every step that touches the screen at a stamped time is
     /// measured, as a step with measure is.
     public var measures = false
+    /// Whether each step after the prologue leaves a screenshot and a tree
+    /// of the screen after it, for diff.
+    public var capturesEachStep = false
 
     public init(
         steps: [Step], finally: [Step] = [], variables: [String: String]? = nil, secrets: Set<String> = []
@@ -131,7 +134,7 @@ public struct PlanRun: Sendable {
         return redacting(text) != text
     }
 
-    func redacting(_ result: StepResult) throws -> StepResult {
+    func redacting<Value: Codable>(_ result: Value) throws -> Value {
         guard !secretValues.isEmpty else { return result }
         func redact(_ value: Any) -> Any {
             switch value {
@@ -143,7 +146,7 @@ public struct PlanRun: Sendable {
         }
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result))
         return try JSONDecoder().decode(
-            StepResult.self, from: JSONSerialization.data(withJSONObject: redact(json), options: .fragmentsAllowed))
+            Value.self, from: JSONSerialization.data(withJSONObject: redact(json), options: .fragmentsAllowed))
     }
 }
 

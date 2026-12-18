@@ -120,6 +120,7 @@ public struct StepRunner: Sendable {
                     result.error = error.localizedDescription
                 }
             }
+            if planned.capturesEachStep, !written.isPrologue { capture(after: result.id, name: name, planned: planned) }
             var logErrors: [LogLine] = []
             if let app {
                 let diagnosing = Date()
@@ -356,6 +357,34 @@ public struct StepRunner: Sendable {
         } catch {
             note("cannot read the screen after \(step.id ?? step.command.action) failed: \(error.localizedDescription)")
             return nil
+        }
+    }
+
+    /// Writes the screen after the step as a StepCapture named name and its
+    /// suffix. The capture serves diff and does not decide the step: a
+    /// screenshot that fails is noted and leaves no capture, and a tree that
+    /// fails leaves the capture without one.
+    private func capture(after id: String, name: String, planned: PlanRun) {
+        let base = name + StepCapture.suffix
+        do {
+            let shot = try runner(Step(.screenshot))
+            guard shot.status == .ok, case .artifact(let captured)? = shot.output, captured.data != nil else {
+                throw MobileControlError.message(shot.error ?? "no image")
+            }
+            let artifact = try hidingSecrets(captured, of: planned)
+            let screenshot = "\(base).\(artifact.fileExtension)"
+            try artifact.data?.write(to: artifacts.appending(path: screenshot))
+            var tree: ElementNode?
+            let read = try runner(Step(.tree(maxDepth: nil)))
+            if read.status == .ok, case .tree(let node)? = read.output {
+                tree = try planned.redacting(node)
+            } else {
+                note("cannot read the tree after \(id): \(read.error ?? "no tree")")
+            }
+            let capture = StepCapture(id: id, screenshot: screenshot, scale: artifact.scale ?? 1, tree: tree)
+            try JSONEncoder().encode(capture).write(to: artifacts.appending(path: base + ".json"))
+        } catch {
+            note("cannot capture the screen after \(id): \(error.localizedDescription)")
         }
     }
 

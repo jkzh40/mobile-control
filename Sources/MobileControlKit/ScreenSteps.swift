@@ -161,7 +161,8 @@ public struct ScreenAssertion: Sendable, Equatable {
     public var mask: [ScreenMask] = []
     /// The space of the masks' regions.
     public var space: CoordinateSpace = .points
-    public var maximumDifference = 0.001
+    public var maximumDifference = defaultMaximumDifference
+    public static let defaultMaximumDifference = 0.001
     /// Screenshots are taken until one matches, or timeout passes.
     public var timeout = 0.0
 
