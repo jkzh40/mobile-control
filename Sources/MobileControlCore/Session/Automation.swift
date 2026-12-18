@@ -95,13 +95,15 @@ public struct Automation: Sendable {
     }
 
     /// Plays steps and reports them. artifacts defaults to a new directory in
-    /// the session's. video records the run from the session's frames.
+    /// the session's. video records the run from the session's frames. A
+    /// run with a trace template records an Instruments trace into its
+    /// directory, and returns once xctrace has saved it.
     public func run(_ planned: PlanRun, options: SessionOptions, video: FrameRequest? = nil, artifacts: URL? = nil)
         throws -> Report
     {
         if video != nil { try planned.checkRecordable() }
         let running = try session()
-        if running == nil, video == nil, !planned.capturesEachStep,
+        if running == nil, video == nil, !planned.capturesEachStep, planned.traceTemplate == nil,
             !planned.steps.contains(where: \.command.needsSession)
         {
             let directory = artifacts ?? Self.newArtifactsDirectory()
@@ -112,12 +114,28 @@ public struct Automation: Sendable {
         }
         return try withSession(options: options) { session in
             let directory = artifacts ?? session.newRunDirectory()
-            let (played, videos) = try recording(video, session, into: directory) {
-                try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned)
+            var planned = planned
+            let trace = try planned.traceTemplate.map {
+                try PlanTrace.start(template: $0, planned: &planned, session: session, into: directory)
             }
-            return Report(
+            var spans: [StepSpan] = []
+            let played: (results: [StepResult], finally: [StepResult])
+            let videos: [URL]
+            do {
+                (played, videos) = try recording(video, session, into: directory) {
+                    try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned) {
+                        spans.append($0)
+                    }
+                }
+            } catch {
+                trace?.abandon()
+                throw error
+            }
+            var report = Report(
                 device: device.identifier, artifacts: directory, results: played.results, finally: played.finally,
                 videos: videos)
+            report.trace = try trace?.stop(spans: spans).path
+            return report
         }
     }
 

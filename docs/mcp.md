@@ -73,6 +73,9 @@ attribute. `template: true` returns the lines as an `assertTree`
   otherwise. A context screenshot comes back as a JPEG.
 - `variables` fill the steps' `${NAME}`, and `secrets` names the variables to
   hide. See [Variables and secrets](plans.md#variables-and-secrets).
+- `trace`, an Instruments template such as `Time Profiler`, records a trace
+  of the app on a device while the steps run, and the report's `trace` names
+  it. See [Traces](plans.md#traces).
 
 ### `run_plan`
 

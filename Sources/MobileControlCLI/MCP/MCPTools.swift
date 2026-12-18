@@ -37,9 +37,10 @@ final class MCPTools {
                 return try .json(try automation.launcher.stop(record))
             case "run_steps":
                 let request = try arguments.arguments(RunStepsArguments.self)
-                let planned = try request.plan().run(
+                var planned = try request.plan().run(
                     variables: try Self.values(request.variables, secrets: request.secrets),
                     secrets: Set(request.secrets ?? []))
+                planned.traceTemplate = request.trace
                 return try result(of: try reportOf(planned, request.device), treeAsText: request.treeFormat != .json)
             case "run_plan":
                 return try runPlan(try arguments.arguments(RunPlanArguments.self))

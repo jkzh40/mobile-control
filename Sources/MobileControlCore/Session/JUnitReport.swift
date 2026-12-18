@@ -18,7 +18,7 @@ public enum JUnitReport {
                     + #"failures="\#(results.count { $0.status == .failed })" "#
                     + #"skipped="\#(results.count { $0.status == .skipped })" time="\#(seconds(results))">"#)
             for result in results { lines += testcase(result, suite: name) }
-            let suiteFiles = [report.artifacts] + report.videos
+            let suiteFiles = [report.artifacts] + report.videos + [report.trace].compactMap { $0 }
             lines.append("    <system-out>\(escaped(suiteFiles.joined(separator: "\n")))</system-out>")
             lines.append("  </testsuite>")
         }

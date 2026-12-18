@@ -19,6 +19,9 @@ public struct PlanRun: Sendable {
     /// Whether each step after the prologue leaves a screenshot and a tree
     /// of the screen after it, for diff.
     public var capturesEachStep = false
+    /// The Instruments template to record a trace of the plan's app with
+    /// while the run plays. Nil records none.
+    public var traceTemplate: String?
     /// The plan's devices, by the name its steps give. Empty when the run
     /// plays on one device.
     public var devices: [String: String]

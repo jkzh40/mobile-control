@@ -137,7 +137,7 @@ mobile-control run login.json checkout.json --junit report.xml
   2. A skipped step has `skipped`.
   3. Each testcase's `system-out` lists the step's measurement, files,
      context screenshot, crash report and log errors.
-  4. The suite's `system-out` lists the run's directory and videos.
+  4. The suite's `system-out` lists the run's directory, videos and trace.
 - `--update-baselines` rewrites the baseline of each `assertScreen` step
   whose screen differs from it. See [Screen baselines](#screen-baselines).
 - `--measure` measures each `tap`, `doubleTap`, `press`, `tapAt` and
@@ -149,6 +149,8 @@ mobile-control run login.json checkout.json --junit report.xml
   rate and timing spread. See [Repeats](#repeats).
 - `--screenshot-each` captures the screen and the tree after each step, for
   `diff`. See [Diffing runs](#diffing-runs).
+- `--trace "Time Profiler"` records an Instruments trace of the plan's app
+  while it runs. See [Traces](#traces).
 - Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
   next step. The current step finishes, the finally steps play, a session the
   run started stops, and the process ends with the signal. A second signal
@@ -1032,3 +1034,50 @@ after the press.
 
 [Examples/measure-settings.json](../Examples/measure-settings.json) measures
 taps in Settings.
+
+## Traces
+
+`run --trace <template>` records an Instruments trace of the plan's app on
+a device while the plan runs. The template is any that `xcrun xctrace list
+templates` names, such as `"Time Profiler"`.
+
+```sh
+mobile-control run plan.json --trace "Time Profiler"
+```
+
+1. Before the first step, `xctrace record` launches the app when the plan's
+   `initialState` is `launch` or the app does not run, so startup is in the
+   trace. The start step then activates the app. Otherwise xctrace attaches
+   to the running app.
+2. The run waits until xctrace reports that the recording has started.
+3. After the last step, finally steps included, the run stops the recording
+   and waits for xctrace to save it, for up to 300 s. The report's `trace`
+   and the JUnit suite's `system-out` name it.
+
+The run's directory then holds:
+
+| File | Holds |
+| --- | --- |
+| `trace.trace` | The trace. Open it in Instruments, or read it with `xcrun xctrace export` |
+| `trace-steps.json` | `started`, the trace's start, and per step its `id`, `action`, `status`, `prologue`, and `start` and `end` in seconds on the trace's timeline |
+| `trace.txt` | xctrace's output |
+
+A step's span runs from its first attempt to the end of its result, the
+app's log and crash report included.
+
+- xctrace attaches only to a development-signed app. A run on another app
+  fails before the first step:
+  `--trace needs a development-signed app, and com.apple.Preferences is not:
+  xctrace cannot attach to it`.
+- xctrace ends an app it launched when the recording stops.
+- xctrace's command line holds the start step's launch arguments and
+  environment, and `ps` shows it. A run whose launch holds a secret's value
+  fails before the first step.
+- The trace records on a device, not a simulator.
+- A session with a device log refuses a trace: a Time Profiler recording
+  failed to start while the device log recorded on the same iPad.
+- A `launch` step inside the commands ends the traced process.
+- With `--repeat` or `--matrix`, each run records its own trace into its
+  directory.
+- A plan with `devices` takes no `--trace`.
+- MCP `run_steps` takes `trace`, the template.

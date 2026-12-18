@@ -25,7 +25,12 @@ struct RunCommand: ParsableCommand {
             prologue leaves NN-<id>-after.png and NN-<id>-after.json, the screen and the tree after it, which \
             diff compares between two runs. A plan with devices starts or reuses a session on each, and plays \
             each step on the device it names after the step before it. It runs as the only plan, without \
-            --device, --matrix, --repeat, --video and --screenshot.
+            --device, --matrix, --repeat, --video, --screenshot and --trace. With --trace, xctrace records an \
+            Instruments trace of the plan's app on a device, which must be development-signed, into trace.trace \
+            in the run's directory, and each step's start and end on the trace's timeline into trace-steps.json. \
+            It launches the app when the plan's initialState is launch or the app does not run, and attaches to \
+            it otherwise. The run waits for xctrace to save the trace. With --repeat or --matrix, each run \
+            records its own.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -42,6 +47,12 @@ struct RunCommand: ParsableCommand {
 
     @Flag(help: "Capture the screenshot and the tree after each step, for diff.")
     var screenshotEach = false
+
+    @Option(
+        help: ArgumentHelp(
+            "Record an Instruments trace of the plan's app with this template, such as \"Time Profiler\".",
+            valueName: "template"))
+    var trace: String?
 
     @Option(help: "A matrix file: play each plan once in each combination of its axes' values.")
     var matrix: String?
@@ -85,6 +96,7 @@ struct RunCommand: ParsableCommand {
             run.updatesBaselines = updateBaselines
             run.measures = measure
             run.capturesEachStep = screenshotEach
+            run.traceTemplate = trace
             return (app: decoded.bundleIdentifier, run: run)
         }
         let runs = loaded.map(\.run)
@@ -117,7 +129,7 @@ struct RunCommand: ParsableCommand {
         let excluded = [
             (runs.count > 1, "other plans"), (execution.destination.device != nil, "--device"),
             (matrix != nil, "--matrix"), (repetitions != nil, "--repeat"), (execution.video, "--video"),
-            (execution.screenshot, "--screenshot"),
+            (execution.screenshot, "--screenshot"), (trace != nil, "--trace"),
         ].filter(\.0).map(\.1)
         if !excluded.isEmpty {
             throw ValidationError(
