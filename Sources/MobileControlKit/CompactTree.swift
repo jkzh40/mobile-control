@@ -194,8 +194,9 @@ public enum CompactTree {
         return limited(added: added, changed: changedLines, removed: removed, settled: settled, limit: limit)
     }
 
-    /// The attribute changes from before to after, in line order.
-    private static func differences(from before: Entry, to after: Entry) -> [String] {
+    /// The attribute changes from before to after, in line order. A frame
+    /// changes when an edge or a side moves by more than frameTolerance points.
+    public static func differences(from before: Entry, to after: Entry, frameTolerance: Int = 0) -> [String] {
         var differences: [String] = []
         if before.type != after.type { differences.append("type \(before.type)→\(after.type)") }
         if before.label != after.label { differences.append("label \(quoted(before.label))→\(quoted(after.label))") }
@@ -207,7 +208,11 @@ public enum CompactTree {
             let quote = { (text: String?) in text.map { quoted($0) } ?? "none" }
             differences.append("placeholder \(quote(before.placeholder))→\(quote(after.placeholder))")
         }
-        if before.frame != after.frame {
+        let frameMoved = [
+            (before.frame.x, after.frame.x), (before.frame.y, after.frame.y),
+            (before.frame.width, after.frame.width), (before.frame.height, after.frame.height),
+        ].contains { abs($0 - $1) > frameTolerance }
+        if frameMoved {
             differences.append("@\(Entry.text(before.frame))→\(Entry.text(after.frame))")
         }
         if before.enabled != after.enabled { differences.append(after.enabled ? "enabled" : "disabled") }

@@ -21,7 +21,9 @@ struct RunCommand: ParsableCommand {
             --no-fresh-launch, each into a directory repeat-<n>. The run then prints, per plan, each step's \
             failure rate and errors, and the median and range of its seconds, response and settled. --memory, \
             on a simulator, adds the app's footprint after each repeat, its growth a repeat, and what leaks \
-            finds at the end, whose report goes to leaks.txt.
+            finds at the end, whose report goes to leaks.txt. With --screenshot-each, each step after the \
+            prologue leaves NN-<id>-after.png and NN-<id>-after.json, the screen and the tree after it, which \
+            diff compares between two runs.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -35,6 +37,9 @@ struct RunCommand: ParsableCommand {
 
     @Flag(help: "Measure the screen's response to each step that touches it.")
     var measure = false
+
+    @Flag(help: "Capture the screenshot and the tree after each step, for diff.")
+    var screenshotEach = false
 
     @Option(help: "A matrix file: play each plan once in each combination of its axes' values.")
     var matrix: String?
@@ -77,6 +82,7 @@ struct RunCommand: ParsableCommand {
                 variables: values, secrets: Set(variables.secrets), file: plan == "-" ? nil : absolute(plan))
             run.updatesBaselines = updateBaselines
             run.measures = measure
+            run.capturesEachStep = screenshotEach
             return (app: decoded.bundleIdentifier, run: run)
         }
         let runs = loaded.map(\.run)

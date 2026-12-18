@@ -43,6 +43,11 @@ final class MCPTools {
                 return try result(of: try reportOf(planned, request.device), treeAsText: request.treeFormat != .json)
             case "run_plan":
                 return try runPlan(try arguments.arguments(RunPlanArguments.self))
+            case "diff_runs":
+                let request = try arguments.arguments(DiffRunsArguments.self)
+                let report = try request.differ.compare(
+                    absolute(request.a), absolute(request.b), into: absolute(request.output ?? RunDiff.defaultOutput))
+                return try .json(report)
             case "crawl":
                 let request = try arguments.arguments(CrawlArguments.self)
                 let automation = try automation(request.device)

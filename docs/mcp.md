@@ -6,7 +6,7 @@ standard input and output:
 | Group | Tools |
 | --- | --- |
 | Devices and sessions | `list_devices`, `list_apps`, `start_session`, `stop_session` |
-| Steps | `run_steps`, `run_plan`, `crawl` |
+| Steps | `run_steps`, `run_plan`, `diff_runs`, `crawl` |
 | Reading | `screenshot`, `tree`, `element_at` |
 | Vision | `see`, `find`, `compare`, `wait_for_screen`, `watch` |
 | Device | `location` |
@@ -89,8 +89,17 @@ returns:
 `verbose` returns every result, as `run_steps` does. `updateBaselines`
 rewrites `assertScreen` baselines, as `run --update-baselines` does.
 `measure` times the screen's response to each tap, as `run --measure` does.
+`screenshotEach` captures the screen and the tree after each step, as `run
+--screenshot-each` does.
 A sweep over a matrix and repeats run from the CLI only: `run plan.json
 --matrix matrix.json` and `run plan.json --repeat 10`.
+
+### `diff_runs`
+
+Compares two run directories of one plan as CLI `diff` does, and returns
+its report. `a`, `b` and `output` resolve against the server's working
+directory. `mask` takes `assertScreen` masks. See
+[Diffing runs](plans.md#diffing-runs).
 
 ### `crawl`
 

@@ -191,7 +191,34 @@ enum MCPToolCatalog {
                 "measure": boolean(
                     "Measure the screen's response to each tap, doubleTap, press, tapAt and gesture, as run "
                         + "--measure does."),
+                "screenshotEach": boolean(
+                    "Capture the screenshot and the tree after each step, for diff_runs, as run --screenshot-each "
+                        + "does."),
             ], required: ["path"]),
+        tool(
+            "diff_runs",
+            """
+            Compare two run directories of one plan played with screenshotEach, such as the base build's and \
+            the change's, as the CLI's diff does. Steps match by id. A step changed when its tree gained, lost \
+            or changed an element, matched by identifier, then by type and label, or when more of its screenshot \
+            than maximumDifference differs outside the masks. Writes both screenshots and the diff image of each \
+            changed step, and diff.md for a pull request comment, into output. Returns the changed steps with \
+            their tree changes and pixel shares, and the steps only one run has.
+            """,
+            [
+                "a": string("Run A's directory, as run_plan's report gives it."),
+                "b": string("Run B's directory."),
+                "output": string("An empty or new directory to write. Defaults to diff in the working directory."),
+                "mask": .object([
+                    "type": .string("array"), "items": .object(["type": .string("object")]),
+                    "description": .string(
+                        "Parts of the screen to leave out, as assertScreen's masks: {selector} or {region}."),
+                ]),
+                "space": string("points, pixels or normalized: what the masks' regions are in. Defaults to points."),
+                "maximumDifference": number(
+                    "The share of a screenshot's pixels that may differ, from 0 to 1. Defaults to 0.001."),
+                "frameTolerance": integer("Points a frame may move or resize without a change. Defaults to 2."),
+            ], required: ["a", "b"], readOnly: true),
         tool(
             "crawl",
             """

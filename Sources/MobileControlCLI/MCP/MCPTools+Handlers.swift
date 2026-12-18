@@ -39,6 +39,7 @@ extension MCPTools {
             secrets: Set(request.secrets ?? []), file: plan)
         planned.updatesBaselines = request.updateBaselines == true
         planned.measures = request.measure == true
+        planned.capturesEachStep = request.screenshotEach == true
         let report = try reportOf(planned, request.device)
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(
