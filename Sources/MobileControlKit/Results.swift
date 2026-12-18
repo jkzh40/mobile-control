@@ -220,12 +220,15 @@ extension ElementNode {
 
     /// For a tap on this element that changed nothing: the enabled controls
     /// inside it as tree lines, at most hintControls, which may be what the
-    /// tap meant to reach. Nil when it holds none.
+    /// tap meant to reach. Nil when it holds none. A control another one's
+    /// tap acts on, such as a Settings row's toggle, is left out.
     public var unchangedTapHint: String? {
-        let controls = descendants.filter {
+        let enabled = descendants.filter {
             CompactTree.interactiveTypes.contains($0.type) && $0.type != ElementTypeName.keyboard.rawValue
                 && $0.enabled && !$0.frame.isEmpty
         }
+        let redirected = enabled.compactMap { $0.tapTarget == $0 ? nil : $0.tapTarget }
+        let controls = enabled.filter { !redirected.contains($0) }
         guard !controls.isEmpty else { return nil }
         let name = [ref, type].compactMap { $0 }.joined(separator: " ")
         let more = controls.count - Self.hintControls

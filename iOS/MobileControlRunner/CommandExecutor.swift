@@ -959,7 +959,9 @@ final class CommandExecutor {
             let tree = current.tree
             if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: matched, in: tree) }
             if current.checksTarget {
-                // The snapshot read only the matched element again, not the switch inside it.
+                // The snapshot read only the matched element again, not the switch inside it. A
+                // full one costs a Settings row nothing more: the hit test at its toggle finds an
+                // element the snapshot lacks, so reaches fails for the toggle itself too.
                 guard node == matched else {
                     snapshot = try timedCapture()
                     continue

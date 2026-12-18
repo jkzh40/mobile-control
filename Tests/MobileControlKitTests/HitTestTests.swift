@@ -148,8 +148,9 @@ final class HitTestTests: XCTestCase {
         XCTAssertEqual(cell.tapTarget, cell)
     }
 
-    /// Fails if the hint lists a disabled control, text, or more than
-    /// hintControls lines, or appears for an element without controls.
+    /// Fails if the hint lists a disabled control, text, a row's toggle
+    /// beside the row, or more than hintControls lines, or appears for an
+    /// element without controls.
     func testAnUnchangedTapHintListsTheEnabledControlsInside() {
         var disabled = typed("button", "Off", 10)
         disabled.enabled = false
@@ -161,6 +162,10 @@ final class HitTestTests: XCTestCase {
             "nothing changed. e1 cell holds enabled controls that may take the tap: "
                 + buttons.prefix(5).map(CompactTree.line).joined(separator: "; ") + "; and 1 more")
         XCTAssertNil(typed("cell", "", 0, [typed("staticText", "Title", 0)]).unchangedTapHint)
+        let row = typed("switch", "Moving Map", 0, [typed("switch", "", 700)])
+        XCTAssertEqual(
+            typed("cell", "", 0, [row]).unchangedTapHint,
+            "nothing changed. cell holds enabled controls that may take the tap: " + CompactTree.line(row))
     }
 
     func testAPointOutsideFindsNothingAndTheResultHasNoChildren() {

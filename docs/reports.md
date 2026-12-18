@@ -186,7 +186,8 @@ A report lists at most 120 lines and counts the rest in `omitted`.
 On a `tap`, `doubleTap` or `press` whose `changes` settled with nothing
 added, changed or removed: the enabled controls inside the element, as tree
 lines, at most 5, and how many more. One of them may be what the tap meant
-to reach:
+to reach. A Settings switch row is listed without its toggle, since a tap on
+the row acts on the toggle:
 
 ```
 nothing changed. e12 cell holds enabled controls that may take the tap: e14 button "Info" @700,10,40x40
