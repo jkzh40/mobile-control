@@ -189,6 +189,18 @@ to settle.
 - `removed`: the ref, type, label and identifier of each element that is
   gone.
 
+A step that removed more than half of the elements of the snapshot before
+it, or added more than half of the elements after it, opened a new screen
+or covered most of one. Its changes have the new screen in place of
+`added`, `changed` and `removed`:
+
+- `screen`: the tree lines of the elements on the screen, indented as
+  `tree` shows them. An element shows when its frame meets the part of the
+  app's frame that its ancestors' frames leave visible. So a list's rows
+  scrolled out of the list are left out, with their texts. `tree` lists
+  them, and `scrollTo` reaches them.
+- `removedCount`: how many elements are gone.
+
 A report lists at most 120 lines and counts the rest in `omitted`.
 
 ### `pixels`

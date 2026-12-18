@@ -132,7 +132,50 @@ final class CompactTreeTests: XCTestCase {
         XCTAssertEqual(changes.added, [#"e9 button "B e9" #id-e9 @0,20,10x10"#])
         XCTAssertEqual(changes.removed, [#"e3 button "B e3" #id-e3"#])
         XCTAssertEqual(changes.changed, [])
-        XCTAssertEqual(CompactTree.changes(from: nil, to: after, settled: true, limit: 10).added.count, 3)
+    }
+
+    /// FliteDeckPro's APP button opened a chart list over the map: a diff
+    /// of 156 lines that the limit cut. The changes are the screen instead,
+    /// without the rows scrolled out of the list. XCTest placed the texts of
+    /// rows below the list at the list's top.
+    func testAnActionThatAddsMostOfTheTreeReturnsTheScreen() {
+        let map = (2..<6).map { button("e\($0)", y: Double($0) * 20) }
+        let rows = (10..<20).map { index in
+            let y = Double(index - 10) * 100
+            return node(
+                "e\(index)", "cell", id: "row\(index)", frame: Frame(x: 80, y: y, width: 280, height: 100),
+                [
+                    node(
+                        "e\(index + 100)", "staticText", label: "Chart \(index)",
+                        frame: Frame(x: 95, y: index < 17 ? y + 10 : 110, width: 200, height: 18))
+                ])
+        }
+        let list = node("e7", "table", id: "list", frame: Frame(x: 80, y: 100, width: 280, height: 600), rows)
+        let screen = Frame(x: 0, y: 0, width: 1194, height: 834)
+        let before = CompactTree.entries(node("e1", "application", frame: screen, map)).entries
+        let after = CompactTree.entries(node("e1", "application", frame: screen, map + [list])).entries
+
+        let changes = CompactTree.changes(from: before, to: after, settled: true, limit: 120)
+        XCTAssertEqual(changes.screen?.count, 1 + map.count + 1 + 6 * 2)
+        XCTAssertEqual(changes.screen?[6], #"  e11 cell #row11 @80,100,280x100"#)
+        XCTAssertEqual(changes.screen?.last, #"   e116 staticText "Chart 16" @95,610,200x18"#)
+        XCTAssertEqual(changes.removedCount, 0)
+        XCTAssertNil(changes.omitted)
+        XCTAssertFalse(changes.isEmpty)
+    }
+
+    /// A new screen's removed elements are of no use to an agent: they are
+    /// counted. Without a snapshot before, every element is new.
+    func testAnActionThatRemovesMostOfTheTreeCountsWhatWentAndCutsTheScreen() {
+        let before = entries((2..<12).map { button("e\($0)") })
+        let after = entries([button("e2"), button("e3"), button("e4"), button("e30"), button("e31")])
+
+        let changes = CompactTree.changes(from: before, to: after, settled: true, limit: 4)
+        XCTAssertEqual(changes.removedCount, 7)
+        XCTAssertEqual(changes.screen?.count, 4)
+        XCTAssertEqual(changes.omitted, 2)
+        XCTAssertEqual(changes.added, [])
+        XCTAssertNotNil(CompactTree.changes(from: nil, to: after, settled: true, limit: 10).screen)
     }
 
     /// The pixels inside these frames are what the changes describe: a
@@ -160,15 +203,17 @@ final class CompactTreeTests: XCTestCase {
     }
 
     func testOverTheLimitNewElementsKeepHalfTheRoom() {
-        let before = entries((2..<12).map { button("e\($0)", y: Double($0) * 20) })
+        let before = entries((2..<22).map { button("e\($0)", y: Double($0) * 20) })
         let after = entries(
-            (2..<4).map { button("e\($0)", y: Double($0) * 20, selected: true) } + (20..<30).map { button("e\($0)") })
+            (2..<4).map { button("e\($0)", y: Double($0) * 20, selected: true) }
+                + (4..<16).map { button("e\($0)", y: Double($0) * 20) } + (30..<40).map { button("e\($0)") })
 
         let changes = CompactTree.changes(from: before, to: after, settled: true, limit: 8)
+        XCTAssertNil(changes.screen)
         XCTAssertEqual(changes.added.count, 4)
         XCTAssertEqual(changes.changed.count, 2)
         XCTAssertEqual(changes.removed.count, 2)
-        XCTAssertEqual(changes.omitted, 12)
+        XCTAssertEqual(changes.omitted, 10)
     }
 
     func testRepeatedLogLinesFoldIntoTheFirstWithACount() {
