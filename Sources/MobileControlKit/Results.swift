@@ -551,6 +551,9 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var appState: AppState?
     public var appExited: Bool?
     public var changes: ScreenChanges?
+    /// For an action whose changes the runner read: how the screen changed
+    /// where the changes do not explain it.
+    public var pixels: PixelChange?
     /// For a tap, doubleTap or press whose changes settled empty: the
     /// enabled controls inside its element, which may take the tap instead.
     public var hint: String?
@@ -607,6 +610,10 @@ public struct StepTiming: Codable, Sendable, Equatable {
     public var action: Double?
     /// The runner waiting for the tree to hold still, and reading the changes.
     public var settle: Double?
+    /// The runner waiting for the capture of the screen before the action,
+    /// which runs while it reads the app, and comparing it with the capture
+    /// after, which is part of settle.
+    public var pixels: Double?
     /// The request's round trip outside the runner's step: the connection,
     /// coding, and waiting behind another request.
     public var transport: Double?
@@ -618,12 +625,13 @@ public struct StepTiming: Codable, Sendable, Equatable {
     public var diagnostics: Double?
 
     public init(
-        lookup: Double? = nil, action: Double? = nil, settle: Double? = nil, transport: Double? = nil,
-        check: Double? = nil, context: Double? = nil, diagnostics: Double? = nil
+        lookup: Double? = nil, action: Double? = nil, settle: Double? = nil, pixels: Double? = nil,
+        transport: Double? = nil, check: Double? = nil, context: Double? = nil, diagnostics: Double? = nil
     ) {
         self.lookup = lookup
         self.action = action
         self.settle = settle
+        self.pixels = pixels
         self.transport = transport
         self.check = check
         self.context = context

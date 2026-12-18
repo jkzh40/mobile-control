@@ -331,6 +331,18 @@ public enum Command: Sendable, Equatable {
         }
     }
 
+    /// Whether the command acts inside the app's screen, so that a change of
+    /// pixels that its changes do not explain is worth reporting. A command
+    /// that switches apps or turns the screen changes every pixel.
+    public var comparesPixels: Bool {
+        switch self {
+        case .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction, .adjust, .swipe, .scrollTo,
+            .tapAt, .drag, .gesture, .alert:
+            true
+        default: false
+        }
+    }
+
     /// Whether the command acts on the app, so that what it changed on the
     /// screen is worth reporting.
     public var changesScreen: Bool {

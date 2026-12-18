@@ -181,6 +181,38 @@ to settle.
 
 A report lists at most 120 lines and counts the rest in `omitted`.
 
+### `pixels`
+
+How the screen changed where the step's `changes` do not explain it, such
+as a chart that a pinch zoomed or one that a tap opened, whose frequencies
+and minimums are pixels. It comes on a `tap`, `doubleTap`, `press`, `type`,
+`key`, `hideKeyboard`, `accessibilityAction`, `adjust`, `swipe`,
+`scrollTo`, `tapAt`, `drag`, `gesture` or `alert` that reports its changes.
+
+- The runner captures the screen as JPEG while it reads the app before the
+  action, and again once the tree holds still, in place of a wait between
+  snapshots. It compares the two as 64 by 64 cells of grey.
+- After a step that switched apps or turned the screen, the capture before
+  the next action waits until the screen holds still for 0.2 s, for up to
+  1 s. Without the wait, Settings' first tap after FliteDeckPro returned
+  the app switch as pixels. An `activate` of the app in front, as each MCP
+  call starts with, moves nothing and needs no wait.
+- A cell changed when its grey moved by 12 or more of 255. The frame of
+  each element that `changes` names explains the cells it touches: added,
+  removed, and changed ones where they were and where they are. A frame
+  over a quarter of the screen, such as a PDF or a map view, explains
+  nothing.
+- `pixels` comes when 1 % or more of the cells changed outside those
+  frames. FliteDeckPro's pulsing position on its map changed 0.6 to 0.7 %
+  on an iPad Pro.
+- `region` bounds those cells in points. Over half the screen, it is the
+  whole screen. `share` is their share of the cells.
+- `image` is the region as a JPEG at most 1024 px on its long edge, written
+  next to the step's files as `NN-<id>-pixels.jpg`. A secret's element is
+  filled, as in a screenshot. MCP tools return the image after the result.
+- A step with `"reportsPixels": false` captures nothing and has no
+  `pixels`. So does one that turns the screen.
+
 ### `hint`
 
 On a `tap`, `doubleTap` or `press` whose `changes` settled with nothing
@@ -211,7 +243,8 @@ leave `timing` out, and the journal keeps it.
 | --- | --- | --- |
 | `lookup` | runner | The check that the app is in front, the read of the element and the hit test, the snapshot, and XCUITest's query |
 | `action` | runner | The action itself |
-| `settle` | runner | The wait for the tree to hold still, and the changes |
+| `settle` | runner | The wait for the tree to hold still, and the changes, with the capture for [`pixels`](#pixels) after the action |
+| `pixels` | runner | The wait for the capture before the action, which runs during `lookup`, and the comparison |
 | `transport` | Mac | The round trip outside the runner: connection, coding, and waits behind other requests |
 | `check` | Mac | A [screenshot check](plans.md#coordinates-from-a-screenshot) |
 | `context` | Mac | The failure context |

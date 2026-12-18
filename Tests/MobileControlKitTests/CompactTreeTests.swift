@@ -135,6 +135,16 @@ final class CompactTreeTests: XCTestCase {
         XCTAssertEqual(CompactTree.changes(from: nil, to: after, settled: true, limit: 10).added.count, 3)
     }
 
+    /// The pixels inside these frames are what the changes describe: a
+    /// moved element's old place changed as much as its new one.
+    func testChangedFramesAreTheNewTheGoneAndBothPlacesOfTheChanged() {
+        let before = entries([button("e2"), button("e3", y: 20), button("e4", y: 40)])
+        let after = entries([button("e2"), button("e3", y: 30), button("e9", y: 60)])
+
+        XCTAssertEqual(
+            CompactTree.changedFrames(from: before, to: after).map(\.y).sorted(), [20, 30, 40, 60])
+    }
+
     func testOverTheLimitNewElementsKeepHalfTheRoom() {
         let before = entries((2..<12).map { button("e\($0)", y: Double($0) * 20) })
         let after = entries(
