@@ -261,7 +261,11 @@ struct ClockCommand: ParsableCommand {
     @Argument(help: "The app whose own clock changes. Without it, the clock of every app without its own.")
     var bundleIdentifier: String?
 
-    @Flag(help: "Return to the Mac's time, rate and time zone first. Without an app, end each app's own clock too.")
+    @Flag(
+        help: """
+            Start from the Mac's time, rate and zone. Without an app, end each app's own clock too. \
+            With an app alone, it follows the clock of every app again.
+            """)
     var reset = false
 
     @Option(help: "A time zone identifier, such as Europe/Stockholm.")

@@ -620,8 +620,10 @@ public struct ClockChange: Sendable, Equatable {
     /// The app whose own clock changes. With nil, the clock of every app
     /// without its own.
     public var bundleIdentifier: String?
-    /// Returns the clock to the Mac's time, rate and time zone first. Without
-    /// bundleIdentifier, it also ends every app's own clock.
+    /// Ends the clock's changes first, so that the changes that follow start
+    /// from the Mac's time, rate and time zone. Without bundleIdentifier, it
+    /// also ends every app's own clock. With it alone, the app follows the
+    /// clock of every app again.
     public var reset: Bool
     /// A time zone identifier, such as Europe/Stockholm.
     public var zone: String?

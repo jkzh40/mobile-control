@@ -157,10 +157,13 @@ and `rate` in that order, and the clock runs on from where it shows.
 - `rate` is seconds of the app's clock per real second. `0` stops it, which
   keeps screenshots of the time stable.
 - With `bundleIdentifier`, the step moves that app's own clock. Without it,
-  it moves the clock of every app without its own. `reset` without
-  `bundleIdentifier` also ends each app's own clock.
+  it moves the clock of every app without its own.
+- `reset` makes the changes after it start from the Mac's time, rate and
+  zone. Without `bundleIdentifier`, it also ends each app's own clock. With
+  `bundleIdentifier` and no other change, the app follows the clock of every
+  app again, not the Mac's.
 - The simulator keeps the clock across launches and boots. Reset it in
-  `finally`.
+  `finally`. A shut-down simulator takes the change at its next boot.
 
 Core writes the state to `Library/mobile-control/clock.json` in the
 simulator's data folder, and posts `dev.local.mobilecontrol.clock`, on which

@@ -26,7 +26,8 @@ enum SimulatorClock {
     }
 
     /// Applies change in the simulator, posts what changed and returns what
-    /// the changed clock shows.
+    /// the changed clock shows. A shut-down simulator runs no app to hear the
+    /// posts, so it takes the change at its next boot.
     static func set(_ change: ClockChange, on simulator: String) throws -> String {
         let file = try stateFile(of: simulator)
         var state = try ClockState.read(file)
@@ -40,6 +41,9 @@ enum SimulatorClock {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try state.encoded().write(to: file, options: .atomic)
+        let description = ClockState.describe(
+            after, at: Date().timeIntervalSince1970, for: change.bundleIdentifier)
+        guard try SimulatorControl.state(of: simulator) == "Booted" else { return description }
 
         let spawn = ["xcrun", "simctl", "spawn", simulator, "notifyutil"]
         try ProcessRunner.run(spawn + ["-p", changed], capture: true)
@@ -54,7 +58,7 @@ enum SimulatorClock {
         if !posts.isEmpty {
             try ProcessRunner.run(spawn + (posts + [significantTimeChange]).flatMap { ["-p", $0] }, capture: true)
         }
-        return ClockState.describe(after, at: Date().timeIntervalSince1970, for: change.bundleIdentifier)
+        return description
     }
 }
 
