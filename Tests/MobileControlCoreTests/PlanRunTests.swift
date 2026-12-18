@@ -177,13 +177,13 @@ final class PlanRunTests: XCTestCase {
 
     /// Fails if a whenUnchanged retry ignores a tap that ran and changed
     /// nothing, or repeats one whose changes show it took effect or did not
-    /// settle.
+    /// settle, or whose hint names the controls it missed.
     func testAWhenUnchangedRetryPlaysATapAgainOnlyWhileItChangedNothing() throws {
         let tap = Command.tap(ElementQuery(ElementSelector(identifier: "go")))
         let retry = Retry(times: 3, delay: 0, whenUnchanged: true)
         let planned = PlanRun(steps: [
             Step(id: "ignored", tap, retry: retry), Step(id: "moving", tap, retry: retry),
-            Step(id: "plain", tap, retry: Retry(times: 3, delay: 0)),
+            Step(id: "plain", tap, retry: Retry(times: 3, delay: 0)), Step(id: "hinted", tap, retry: retry),
         ])
         var attempts: [String: Int] = [:]
 
@@ -191,6 +191,7 @@ final class PlanRunTests: XCTestCase {
             attempts[step.id ?? "", default: 0] += 1
             var played = result(step, .ok)
             let unchanged = ScreenChanges(added: [], removed: [], settled: true)
+            if step.id == "hinted" { played.hint = "nothing changed. e1 cell holds enabled controls: e2 button" }
             switch step.id {
             case "ignored" where attempts["ignored"] == 2:
                 played.changes = ScreenChanges(added: ["e1 navigationBar #About"], removed: [], settled: true)
@@ -200,8 +201,8 @@ final class PlanRunTests: XCTestCase {
             return played
         }
 
-        XCTAssertEqual(attempts, ["ignored": 2, "moving": 1, "plain": 1])
-        XCTAssertEqual(results.map(\.status), [.ok, .ok, .ok])
+        XCTAssertEqual(attempts, ["ignored": 2, "moving": 1, "plain": 1, "hinted": 1])
+        XCTAssertEqual(results.map(\.status), [.ok, .ok, .ok, .ok])
         XCTAssertEqual(results[0].attempts, ["the tap ran and changed nothing"])
         XCTAssertNil(results[1].attempts)
     }

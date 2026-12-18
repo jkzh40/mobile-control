@@ -181,7 +181,7 @@ enum MCPToolCatalog {
             """
             Run a plan file, such as a saved login flow, in the device's session, as the CLI's run does. Returns \
             succeeded, the count of steps played with the finally steps, the first failed step with its error and \
-            context, and the last command's changes. \
+            context, and the last command's changes and hint. \
             The full report stays in report.json in the run's directory, whose path the reply gives. A plan with \
             devices runs in a session on each, its steps in order across them, without device.
             """,
