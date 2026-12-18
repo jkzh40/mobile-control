@@ -39,6 +39,9 @@ route is a `locationRoute` step.
   `codemode` script as `tools.mcp__mobile_control__<tool>`. A result is the
   MCP `CallToolResult`: print its text and pass its images to `image()`.
   `describeTool("mcp__mobile_control__run_steps")` returns a tool's schema.
+- In a script, do not call `tree` after `run_steps`, and do not slice or
+  drop the `run_steps` text. End the script with the whole result, read
+  its `changes`, and decide on the next call. Leave `reportsChanges` on.
 
 ```js
 const r = await tools.mcp__mobile_control__run_steps({
@@ -62,8 +65,10 @@ for (const c of r.content) c.type === "image" ? image(c) : text(c.text);
    "selector": {"ref": "e12"}}`. Without a ref, select by `identifier`,
    then `label`, with `type`. Batch a path whose screens you know, such as tab, then
    menu, then row, into one call.
-4. Read each action's `changes` instead of calling `tree` again. Call
-   `tree` only when `changes.settled` is false or lines were omitted.
+4. Read each action's `changes` instead of calling `tree` again. After a
+   tap that opens a screen, `changes.added` lists the new screen's
+   elements with their refs. Call `tree` only when `changes.settled` is
+   false or lines were omitted.
    A tap that changed nothing lists the controls inside its element in
    `hint`: tap one of those instead of guessing coordinates.
 5. Check `status`, `appExited`, `crash` and `logErrors` in every result.
@@ -91,7 +96,8 @@ harnesses without MCP. `~/Developer/tools/mobile-control/README.md`
    <query> --device <UDID>` find the device and the app. The stderr line
    `using <device>: …` names the device each command chose.
 2. Run `mobile-control session start --device <UDID>` before more than one
-   command, and `mobile-control session stop` at the end.
+   command, and `mobile-control session stop` at the end. A command without
+   a session starts one that ends after 60 s without a request.
 3. `tree`, `tap <bundle-id> --ref e12`, `steps <bundle-id> '<JSON steps>'`
    and `run plan.json` print a JSON report. Read its `changes`, `error`,
    `context` and `hint`. Do not discard them with `>/dev/null`, `2>&1 |
