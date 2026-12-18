@@ -830,8 +830,9 @@ git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan \
 
 The script exits 0 when the plan passes and 1 when it fails. It exits 125
 when the build fails, so the bisect skips the commit. It exits 128, which
-aborts the bisect, on a usage error, a device that is not ready, a failed
-install, or a run that fails before a step.
+aborts the bisect, on a usage error, an `xcodebuild: error:` such as an
+unknown scheme or destination, a device that is not ready, a failed install,
+or a run that fails before a step.
 
 ## Response times
 

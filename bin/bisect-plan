@@ -5,13 +5,14 @@
 # git directory, so each commit's build is incremental. The device's session
 # outlives the run by --idle-timeout, so the next commit reuses it.
 #
-# Usage: git bisect run bin/bisect-plan (--project P.xcodeproj | --workspace W.xcworkspace)
+# Usage: git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan (--project P.xcodeproj | --workspace W.xcworkspace)
 #            --scheme S [--configuration Debug] [--device NAME_OR_UDID] [--attempts 1]
 #            [--idle-timeout 1800] plan.json
 # Exits: 0 when an attempt passes the plan, 1 when every attempt fails it,
 # 125 when the build fails, so git bisect skips the commit, and 128, which
-# aborts the bisect, on a usage error or when the device, the install or
-# the run fails for a reason other than a step.
+# aborts the bisect, on a usage error, an xcodebuild error such as an
+# unknown scheme, or when the device, the install or the run fails for a
+# reason other than a step.
 set -eu
 
 ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)
@@ -84,6 +85,11 @@ rm -rf "$derived/Build/Products"
 if ! xcodebuild "$container_option" "$container" -scheme "$scheme" -configuration "$configuration" -destination "id=$udid" \
     -derivedDataPath "$derived" -allowProvisioningUpdates -quiet build >"$derived/build.log" 2>&1; then
     tail -n 20 "$derived/build.log" >&2
+    # xcodebuild itself, not the compiler, reports an unknown scheme or
+    # destination. These fail at every commit, so skipping would test them all.
+    if grep -q '^xcodebuild: error:' "$derived/build.log"; then
+        fail "xcodebuild refused the build at $commit: see the error above"
+    fi
     echo "bisect-plan: $commit does not build: skip" >&2
     exit 125
 fi
@@ -112,7 +118,9 @@ while [ "$attempt" -le "$attempts" ]; do
     fi
     index=0
     while id=$(plutil -extract "steps.$index.id" raw -o - -- "$report" 2>/dev/null); do
-        if error=$(plutil -extract "steps.$index.errors.0.error" raw -o - -- "$report" 2>/dev/null); then
+        # An optional step that failed has errors too, but failed 0.
+        if [ "$(plutil -extract "steps.$index.failed" raw -o - -- "$report")" -gt 0 ] &&
+            error=$(plutil -extract "steps.$index.errors.0.error" raw -o - -- "$report" 2>/dev/null); then
             echo "bisect-plan: step $id failed: $error" >&2
         fi
         index=$((index + 1))
