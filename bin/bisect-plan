@@ -1,0 +1,132 @@
+#!/bin/sh
+# Builds an app's scheme at the current commit, installs it with
+# mobile-control and plays a plan from a fresh launch, for `git bisect run`.
+# Runs in the app's repository. Builds into a fixed derived data path in its
+# git directory, so each commit's build is incremental. The device's session
+# outlives the run by --idle-timeout, so the next commit reuses it.
+#
+# Usage: git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan (--project P.xcodeproj | --workspace W.xcworkspace)
+#            --scheme S [--configuration Debug] [--device NAME_OR_UDID] [--attempts 1]
+#            [--idle-timeout 1800] plan.json
+# Exits: 0 when an attempt passes the plan, 1 when every attempt fails it,
+# 125 when the build fails, so git bisect skips the commit, and 128, which
+# aborts the bisect, on a usage error, an xcodebuild error such as an
+# unknown scheme, or when the device, the install or the run fails for a
+# reason other than a step.
+set -eu
+
+ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")/.." && pwd)
+MOBILE_CONTROL="$ROOT/bin/mobile-control"
+ABORT=128
+
+fail() {
+    echo "bisect-plan: $1" >&2
+    exit "$ABORT"
+}
+
+container_option=
+container=
+scheme=
+configuration=Debug
+device=
+attempts=1
+idle_timeout=1800
+plan=
+while [ $# -gt 0 ]; do
+    case $1 in
+    --project | --workspace)
+        [ $# -ge 2 ] || fail "$1 needs a value"
+        [ -z "$container" ] || fail "give one --project or --workspace"
+        container_option=-${1#--}
+        container=$2
+        shift 2
+        ;;
+    --scheme | --configuration | --device | --attempts | --idle-timeout)
+        [ $# -ge 2 ] || fail "$1 needs a value"
+        case $1 in
+        --scheme) scheme=$2 ;;
+        --configuration) configuration=$2 ;;
+        --device) device=$2 ;;
+        --attempts) attempts=$2 ;;
+        --idle-timeout) idle_timeout=$2 ;;
+        esac
+        shift 2
+        ;;
+    -*) fail "unknown option $1" ;;
+    *)
+        [ -z "$plan" ] || fail "give one plan"
+        plan=$1
+        shift
+        ;;
+    esac
+done
+[ -n "$container" ] || fail "give --project or --workspace"
+[ -n "$scheme" ] || fail "give --scheme"
+[ -n "$plan" ] || fail "give a plan"
+[ -f "$plan" ] || fail "$plan does not exist"
+case $attempts in
+'' | *[!0-9]* | 0) fail "--attempts must be 1 or more" ;;
+esac
+plan=$(cd -- "$(dirname -- "$plan")" && pwd)/$(basename -- "$plan")
+commit=$(git rev-parse --short HEAD)
+derived=$(git rev-parse --absolute-git-dir)/bisect-plan
+mkdir -p "$derived"
+
+# activate-device boots a simulator, refuses a locked device and ends with
+# the UDID in parentheses.
+if [ -n "$device" ]; then set -- --device "$device"; else set --; fi
+activated=$("$MOBILE_CONTROL" activate-device "$@") || fail "the device is not ready"
+udid=$(printf '%s\n' "$activated" | sed -n 's/.*(\([^()]*\))$/\1/p')
+[ -n "$udid" ] || fail "no UDID in: $activated"
+
+echo "bisect-plan: building $commit" >&2
+# A product a removed target left behind would make two apps.
+rm -rf "$derived/Build/Products"
+if ! xcodebuild "$container_option" "$container" -scheme "$scheme" -configuration "$configuration" -destination "id=$udid" \
+    -derivedDataPath "$derived" -allowProvisioningUpdates -quiet build >"$derived/build.log" 2>&1; then
+    tail -n 20 "$derived/build.log" >&2
+    # xcodebuild itself, not the compiler, reports an unknown scheme or
+    # destination. These fail at every commit, so skipping would test them all.
+    if grep -q '^xcodebuild: error:' "$derived/build.log"; then
+        fail "xcodebuild refused the build at $commit: see the error above"
+    fi
+    echo "bisect-plan: $commit does not build: skip" >&2
+    exit 125
+fi
+apps=$(find "$derived/Build/Products" -mindepth 2 -maxdepth 2 -name '*.app' -path '*-iphone*')
+[ -n "$apps" ] || fail "the scheme built no iOS app"
+[ "$(printf '%s\n' "$apps" | wc -l)" -eq 1 ] || fail "the scheme built several apps: $apps"
+
+"$MOBILE_CONTROL" install "$apps" --device "$udid" >/dev/null ||
+    fail "the install of $apps failed"
+
+# --repeat 1 launches the app afresh even when the plan starts with activate.
+report="$derived/report.json"
+attempt=1
+while [ "$attempt" -le "$attempts" ]; do
+    echo "bisect-plan: playing $plan, attempt $attempt of $attempts" >&2
+    status=0
+    "$MOBILE_CONTROL" run "$plan" --repeat 1 --device "$udid" --idle-timeout "$idle_timeout" >"$report" ||
+        status=$?
+    if [ "$status" -eq 0 ]; then
+        echo "bisect-plan: $commit passes the plan: good" >&2
+        exit 0
+    fi
+    # A failed step prints a report. Any other failure prints none.
+    if [ "$status" -ne 1 ] || ! plutil -extract passed raw -o - -- "$report" >/dev/null 2>&1; then
+        fail "the run failed before a step: see the error above"
+    fi
+    index=0
+    while id=$(plutil -extract "steps.$index.id" raw -o - -- "$report" 2>/dev/null); do
+        # An optional step that failed has errors too, but failed 0.
+        if [ "$(plutil -extract "steps.$index.failed" raw -o - -- "$report")" -gt 0 ] &&
+            error=$(plutil -extract "steps.$index.errors.0.error" raw -o - -- "$report" 2>/dev/null); then
+            echo "bisect-plan: step $id failed: $error" >&2
+        fi
+        index=$((index + 1))
+    done
+    echo "bisect-plan: the run's files are in $(plutil -extract runs.0.artifacts raw -o - -- "$report")" >&2
+    attempt=$((attempt + 1))
+done
+echo "bisect-plan: $commit fails the plan: bad" >&2
+exit 1
