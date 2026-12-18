@@ -188,6 +188,19 @@ extension MCPTools {
             ).joined(separator: "\n"))
     }
 
+    func report(_ request: ReportArguments) throws -> ToolResult {
+        let automation = try automation(request.device)
+        guard let session = try automation.session() else {
+            return .text("\(automation.device.name) has no session", isError: true)
+        }
+        let written = try BugReport.write(
+            session.journal,
+            failure: try ReportedFailure(run: request.run, lastRun: request.lastRun ?? false, seq: request.seq),
+            seconds: request.seconds ?? BugReport.defaultSeconds, into: request.output.map { URL(fileURLWithPath: $0) },
+            session: session)
+        return .text(written.lines.joined(separator: "\n"))
+    }
+
     func screenStep(_ request: CommandArguments) throws -> ToolResult {
         let report = try reportOf(try steps(request), request.device)
         var result = try ToolResult.json(report.compacted(), isError: !report.succeeded)

@@ -265,6 +265,18 @@ struct WatchArguments: ToolArguments {
         ScreenReading.CodingKeys.allCases.map(\.rawValue))
 }
 
+struct ReportArguments: ToolArguments {
+    var device: String?
+    var run: String?
+    var lastRun: Bool?
+    var seq: Int?
+    var seconds: Double?
+    var output: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, run, lastRun, seq, seconds, output }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
 struct JournalArguments: ToolArguments {
     struct Mark: Decodable {
         var edge: JournalMark.Edge

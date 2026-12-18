@@ -88,6 +88,8 @@ final class MCPTools {
                 return .text(clip.path)
             case "journal":
                 return try journal(try arguments.arguments(JournalArguments.self))
+            case "report":
+                return try report(try arguments.arguments(ReportArguments.self))
             default:
                 return .text("no tool \(name)", isError: true)
             }

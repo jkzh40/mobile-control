@@ -24,6 +24,7 @@ final class MCPToolsTests: XCTestCase {
         case "start_recording": RecordingArguments.keys
         case "clip_video": ClipArguments.keys
         case "journal": JournalArguments.keys
+        case "report": ReportArguments.keys
         case "watch": WatchArguments.keys
         case "run_plan": RunPlanArguments.keys
         case "crawl": CrawlArguments.keys

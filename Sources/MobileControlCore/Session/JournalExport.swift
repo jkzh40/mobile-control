@@ -9,6 +9,8 @@ public enum JournalRange: Equatable, Sendable {
     case lastRun
     /// The entries inside the last mark of a name.
     case mark(String)
+    /// The entries at these positions.
+    case positions(ClosedRange<Int>)
 
     /// The range at most one of run, lastRun and mark names, or all.
     public init(run: String?, lastRun: Bool, mark: String?) throws {
@@ -41,6 +43,8 @@ public enum JournalRange: Equatable, Sendable {
                 throw MobileControlError.message("the journal has no mark \(name)")
             }
             return Array(mark.start..<((mark.stop ?? entries.count + 1) - 1))
+        case .positions(let positions):
+            return positions.filter(entries.indices.contains)
         }
     }
 }
@@ -81,9 +85,11 @@ public enum JournalExport {
     /// - skipped lists the steps that failed before they acted, that cannot
     ///   replay, or whose selector needs an index, which elements added
     ///   before it shift.
-    public static func plan(_ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false) throws
-        -> Export
-    {
+    /// - The step at the position kept stays even when it failed before it
+    ///   acted or only reads.
+    public static func plan(
+        _ entries: [JournalEntry], range: JournalRange = .all, keepsReads: Bool = false, keeping kept: Int? = nil
+    ) throws -> Export {
         var export = Export(skipped: [])
         var commands: [Step] = []
         var bundleIdentifier: String?
@@ -107,7 +113,7 @@ public enum JournalExport {
                 }
                 if result.appState != .runningForeground || result.appExited == true { inFront = nil }
             }
-            guard result.status != .failed || result.performed == true else {
+            guard result.status != .failed || result.performed == true || position == kept else {
                 export.skipped.append("\(result.id): \(step.command.action) failed before it acted")
                 continue
             }
@@ -115,7 +121,7 @@ public enum JournalExport {
                 export.prologueLeftOut += 1
                 continue
             }
-            if !keepsReads, onlyReads(step.command) {
+            if !keepsReads, onlyReads(step.command), position != kept {
                 export.readsLeftOut += 1
                 continue
             }
@@ -159,6 +165,23 @@ public enum JournalExport {
             export.plan = plan
         }
         return export
+    }
+
+    /// The plan that reproduces the step at failure: the steps from the
+    /// last launch of its app before it, or else from the journal's start,
+    /// through the step itself, which stays whether or not it acted.
+    public static func repro(_ entries: [JournalEntry], failure: Int) throws -> Export {
+        try plan(entries, range: .positions(reproStart(entries, failure: failure)...failure), keeping: failure)
+    }
+
+    /// The position repro starts at: the last successful launch of the
+    /// failed step's app before it, or else 0.
+    static func reproStart(_ entries: [JournalEntry], failure: Int) -> Int {
+        let app = entries[failure].bundleIdentifier
+        return entries[..<failure].lastIndex { entry in
+            guard case .launch(let launch)? = entry.step?.command else { return false }
+            return launch.bundleIdentifier == app && entry.result?.status == .ok
+        } ?? 0
     }
 
     /// The longest an exported waitStable waits. The session's step settled

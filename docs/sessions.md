@@ -170,6 +170,52 @@ The pauses between an agent's calls let the screen settle, and a replay has
 none. A step whose changes did not settle, or were not reported, gets no
 wait, since the screen may never hold still.
 
+## Bug reports
+
+```sh
+mobile-control report                 # the journal's last failed step or crash
+mobile-control report --seq 42        # the failed step #42
+mobile-control report --last-run      # the first failure of the last run, or --run ID
+```
+
+`report` writes `report-<seq>` in the session directory, `<seq>` the failed
+step's sequence number, or `--output DIR`, which must be empty or new. A
+second report of the same step replaces `report-<seq>`. A failure is a failed step or a
+step during which the app exited. `--file journal.jsonl` reports from a
+session that has ended. MCP `report` does the same.
+
+- `repro.json`: the plan of the steps from the app's last successful
+  `launch` before the failure, or from the session's start, through the
+  failed step. It is exported as `--export-plan` exports, so a first launch
+  becomes `initialState: "launch"`. The failed step stays even when it
+  failed before it acted. `run repro.json` replays it to the failure. A
+  secret a step typed stays a `${NAME}` variable: `report.md` lists the
+  `--var NAME=… --secret NAME` the replay needs.
+- `clip.mp4`: the `--seconds` (default 10) before the failure, cut from the
+  recording that ran then. Without one, record the replay:
+  `run repro.json --video`. A recording that still runs has no file yet:
+  stop it and write the report again. A recording during which a step's run
+  held a secret gives no clip, as `--video` refuses a secret.
+- `screen.png` and `tree.txt`: the step's failure context. When the context
+  has no screenshot, the report reads the screen now, if the session runs,
+  no step ran after the failure, the app was in front, and no run of a
+  `repro.json` step held a secret. A context screenshot has the secrets of
+  its own run masked. Each CLI call is its own run, so the report leaves out
+  the context when an earlier run of a `repro.json` step held a secret.
+- The crash report, the `.ips` as the device wrote it. It is not
+  symbolicated.
+- `log-errors.txt`: the log errors of the steps that ended in the
+  `--seconds` before the failure, folded.
+- `report.md`: the failure, the device, its iOS and the app's version, the
+  steps to reproduce as JSON, the notes and marks from the `--seconds`
+  before the failure to the next step, and links to the files. It is written
+  to paste into a GitHub issue. The GitHub API has no attachment upload, so
+  upload `screen.png` and `clip.mp4` in the web page, or with the
+  github-upload skill.
+
+The journal records on each step the names of the secrets its run held, for
+the clip and the screen to check.
+
 ## App logs
 
 On a simulator, the first step on an app starts `log stream` for the app's

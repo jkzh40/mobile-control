@@ -26,6 +26,7 @@ struct MobileControl: ParsableCommand {
             WaitStableCommand.self, WatchCommand.self, WaitScreenCommand.self,
             OrientationCommand.self, LocationCommand.self, FramesCommand.self, RecordCommand.self,
             RecordWorkerCommand.self, NarrateWorkerCommand.self, ClipCommand.self, JournalCommand.self,
+            ReportCommand.self,
             MCPCommand.self,
         ]
     )

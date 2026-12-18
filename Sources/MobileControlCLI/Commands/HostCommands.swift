@@ -242,6 +242,46 @@ struct JournalCommand: ParsableCommand {
     }
 }
 
+struct ReportCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "report", abstract: "Write a bug report of a failed step or a crash, to paste into an issue.",
+        discussion: """
+            Writes report-<seq> in the session directory: repro.json, the plan that replays the steps from the \
+            app's last launch to the failure, clip.mp4, the seconds before the failure from the recording that \
+            ran then, the screen and tree after it, the crash report, log-errors.txt and report.md. Reports the \
+            journal's last failed step or crash, or the one --run, --last-run or --seq names.
+            """)
+
+    @OptionGroup var destination: DestinationOptions
+
+    @Option(help: "A journal.jsonl file, of a session that has ended.")
+    var file: String?
+
+    @Option(name: .customLong("run"), help: "Report the first failure of this run.")
+    var runId: String?
+
+    @Flag(help: "Report the first failure of the last run.")
+    var lastRun = false
+
+    @Option(help: "Report the failed step at this sequence number.")
+    var seq: Int?
+
+    @Option(help: "Seconds before the failure that the clip, the log errors and the notes cover.")
+    var seconds = BugReport.defaultSeconds
+
+    @Option(help: "An empty or new directory to write. Defaults to report-<seq> in the journal's directory.")
+    var output: String?
+
+    func run() throws {
+        let failure = try ReportedFailure(run: runId, lastRun: lastRun, seq: seq)
+        let journal = try JournalCommand.journal(file: file, destination: destination)
+        let session = file == nil ? try destination.automation().session() : nil
+        let written = try BugReport.write(
+            journal, failure: failure, seconds: seconds, into: output.map(absolute), session: session)
+        for line in written.lines { print(line) }
+    }
+}
+
 extension JournalMark.Edge: ExpressibleByArgument {}
 
 extension JournalCommand {

@@ -11,7 +11,7 @@ standard input and output:
 | Vision | `see`, `find`, `compare`, `wait_for_screen`, `watch` |
 | Device | `location` |
 | Recordings | `start_recording`, `stop_recording`, `clip_video` |
-| Journal | `journal` |
+| Journal | `journal`, `report` |
 
 The [README](../README.md#mcp-server) shows the server configuration.
 
@@ -130,3 +130,9 @@ Follows the screen as CLI `watch` does, for `seconds` (up to 60) or until
 Takes the CLI's options as `since`, `lastSteps`, `exportPlan`, `run`,
 `lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or `{"stop": name}` starts or stops a
 mark. `note: text` adds a note at the current time.
+
+### `report`
+
+Takes the CLI's options as `run`, `lastRun`, `seq`, `seconds` and `output`,
+for the device's running session. See
+[Bug reports](sessions.md#bug-reports).

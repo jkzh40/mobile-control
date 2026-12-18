@@ -45,6 +45,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
    `logs/<bundle-id>.console` in the session directory holds all.
 6. `mobile-control journal` summarizes the session.
    `journal --export-plan plan.json` turns it into a replayable plan.
+7. When a step fails or the app crashes, `mobile-control report` writes a
+   bug bundle in the session directory: `repro.json`, `clip.mp4` when a
+   recording ran, the screen, logs and `report.md` for the issue.
 
 ## Gotchas
 
