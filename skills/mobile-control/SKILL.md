@@ -96,7 +96,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
   --screenshot-each --output runs/base` on each build, then `diff
   runs/base runs/change`. It lists the steps whose tree or screenshot
   changed, and writes `diff.md` with both screenshots and the diff image
-  of each, for a pull request comment.
+  of each, for a pull request comment. Give each step an `id`: a step
+  without one is matched by its position, so an added step hides the
+  later ones from the diff.
 - Find the commit that broke a plan with `git bisect run
   ~/Developer/tools/mobile-control/bin/bisect-plan --project App.xcodeproj
   --scheme App plan.json` in the app's repository. It builds, installs and

@@ -281,6 +281,53 @@ extension SessionTests {
         XCTAssertEqual(try session.journal.entries().last?.step?.command, .type(nil, text: "${PASSWORD}"))
     }
 
+    /// Fails when a capture keeps a secret's value in its tree, when the
+    /// prologue gets a capture, or when a finally step loses its capture.
+    func testEachStepsCaptureHidesSecretsAndSkipsThePrologue() throws {
+        let screen = try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 20, y: 20))
+        let tree = ElementNode(
+            type: "application", identifier: "", label: "", title: "", value: nil, placeholder: nil, enabled: true,
+            selected: false, frame: Frame(x: 0, y: 0, width: 150, height: 150),
+            children: [
+                ElementNode(
+                    type: "textField", identifier: "code", label: "Code", title: "", value: "zebra7", placeholder: nil,
+                    enabled: true, selected: false, frame: Frame(x: 10, y: 10, width: 100, height: 20), children: nil)
+            ])
+        let runner = try FakeRunner { step in
+            let output: Output? =
+                switch step.command {
+                case .screenshot: .artifact(Artifact(fileExtension: "png", data: screen, scale: 2))
+                case .tree: .tree(tree)
+                default: nil
+                }
+            return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: output)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = root.appending(path: "run")
+        var planned = PlanRun(
+            steps: [
+                Step(id: "launch", .target(bundleIdentifier: "com.example.app"), isPrologue: true),
+                Step(id: "code", .type(nil, text: "${CODE}")),
+            ],
+            finally: [Step(id: "restore", .appearance(.light))], variables: ["CODE": "zebra7"], secrets: ["CODE"])
+        planned.capturesEachStep = true
+
+        _ = try StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts
+        )
+        .run(planned)
+
+        let captures = try StepCapture.read(in: artifacts)
+        XCTAssertEqual(captures.map(\.capture.id), ["code", "restore"])
+        for name in captures.map(\.name) {
+            let json = try String(
+                contentsOf: artifacts.appending(path: name + StepCapture.suffix + ".json"), encoding: .utf8)
+            XCTAssertFalse(json.contains("zebra7"), name)
+            XCTAssertTrue(json.contains("${CODE}"), name)
+        }
+    }
+
     /// A second run in the session lists only the log error no earlier
     /// result listed, and the journal keeps every step's errors.
     func testLogErrorsAreListedOnceASessionAndJournaledInFull() throws {

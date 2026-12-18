@@ -53,7 +53,8 @@ public struct RunDiff: Sendable {
         let byIdB = Dictionary(runB.map { ($0.capture.id, $0) }) { first, _ in first }
         let idsA = Set(runA.map(\.capture.id))
         var report = RunDiffReport(
-            a: a.path, b: b.path, output: output.path, markdown: output.appending(path: "diff.md").path)
+            a: a.path, b: b.path, output: output.path, markdown: output.appending(path: "diff.md").path,
+            maximumDifference: maximumDifference)
         for (name, capture) in runA {
             guard let (_, other) = byIdB[capture.id] else {
                 report.onlyInA.append(capture.id)
@@ -129,6 +130,8 @@ public struct RunDiffReport: Codable, Sendable {
     public var b: String
     public var output: String
     public var markdown: String
+    /// The share of pixels a step's screen may differ before it counts as changed.
+    public var maximumDifference: Double
     /// The steps both runs captured.
     public var compared = 0
     public var changed: [StepDiff] = []
@@ -138,11 +141,12 @@ public struct RunDiffReport: Codable, Sendable {
 
     public var differs: Bool { !changed.isEmpty || !onlyInA.isEmpty || !onlyInB.isEmpty }
 
-    init(a: String, b: String, output: String, markdown: String) {
+    init(a: String, b: String, output: String, markdown: String, maximumDifference: Double) {
         self.a = a
         self.b = b
         self.output = output
         self.markdown = markdown
+        self.maximumDifference = maximumDifference
     }
 
     /// A page for a pull request comment: a section per changed step with
@@ -194,10 +198,8 @@ public struct StepDiff: Codable, Sendable, Equatable {
     public var sizeMismatch: String?
     /// The files written for a changed step, in the output directory.
     public var images: StepImages?
-    /// Whether more of the screen differs than the maximum allows.
-    var screenChanged = false
-
-    enum CodingKeys: String, CodingKey { case id, tree, treeMissing, screen, sizeMismatch, images }
+    /// Whether more of the screen differs than the report's maximumDifference allows.
+    public var screenChanged = false
 
     init(id: String) { self.id = id }
 

@@ -11,7 +11,8 @@ struct DiffCommand: ParsableCommand {
             changed when its tree gained, lost or changed an element, or when more of its screenshot than \
             --maximum-difference differs outside the masks. Elements match by identifier, then by type and \
             label. Writes both screenshots and the diff image of each changed step, and diff.md, into --output. \
-            Prints the report, and exits 1 when a step changed or only one run has it.
+            Prints the report. Exits 0 when nothing changed, 1 when a step changed or only one run has it, and 2 \
+            when it cannot compare the runs.
             """)
 
     @Argument(help: "The directory of run A, such as the base build's.")
@@ -61,9 +62,19 @@ struct DiffCommand: ParsableCommand {
         return differ
     }
 
+    /// Exit 1 means the runs differ, so a run that cannot compare exits 2,
+    /// as diff(1) does.
+    static let troubleExitCode = ExitCode(2)
+
     func run() throws {
-        let report = try differ().compare(absolute(runA), absolute(runB), into: absolute(output))
-        try printJSON(report)
+        let report: RunDiffReport
+        do {
+            report = try differ().compare(absolute(runA), absolute(runB), into: absolute(output))
+            try printJSON(report)
+        } catch {
+            FileHandle.standardError.write(Data("Error: \(Self.message(for: error))\n".utf8))
+            throw Self.troubleExitCode
+        }
         if report.differs { throw ExitCode.failure }
     }
 }

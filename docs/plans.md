@@ -856,6 +856,9 @@ mobile-control diff runs/base runs/change --output runs/diff
 - `diff` reads the two directories and builds nothing. It matches steps by
   id, so a skipped optional step does not shift the steps after it. A step
   only one run captured is listed in `onlyInA` or `onlyInB`.
+- Give each step an `id`. A step without one is named by its position, so
+  a step added to the plan moves every later step without an id to
+  `onlyInA` or `onlyInB`, and `diff` compares none of them.
 - A step changed when its tree gained, lost or changed an element, or when
   a larger share of its screenshot than `--maximum-difference` (0.001)
   differs, or when the screenshots' sizes differ.
@@ -882,13 +885,16 @@ mobile-control diff runs/base runs/change --output runs/diff
   changed step with its tree changes and the three images by file name.
   Upload the images with the github-upload skill and replace the names with
   the URLs to post it on a pull request.
-- `diff` prints the report and exits 1 when a step changed or only one run
-  has it, as diff(1) does.
+- `diff` prints the report. As diff(1) does, it exits 0 when nothing
+  changed, 1 when a step changed or only one run has it, and 2 when it
+  cannot compare the runs, as when a directory holds no captures or
+  `--output` is not empty.
 
 | Field | Holds |
 | --- | --- |
+| `maximumDifference` | The share of a screenshot's pixels that may differ |
 | `compared` | The steps both runs captured |
-| `changed` | Per changed step: `id`, `tree` with `added`, `removed` and `changed` lines, `screen` with `difference`, `differingPixels` and `comparedPixels`, `sizeMismatch`, `treeMissing`, and `images` |
+| `changed` | Per changed step: `id`, `tree` with `added`, `removed` and `changed` lines, `screen` with `difference`, `differingPixels` and `comparedPixels`, `screenChanged`, true when `difference` is above `maximumDifference`, `sizeMismatch`, `treeMissing`, and `images` |
 | `unchanged`, `onlyInA`, `onlyInB` | Step ids |
 | `markdown` | The path of `diff.md` |
 
