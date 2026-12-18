@@ -190,11 +190,16 @@ extension ElementNode {
     /// hit on such an ancestor reaches the element.
     public func tapObstacle(hit: [ElementNode]) -> TapObstacle? {
         guard enabled else { return .disabled }
-        guard let nearest = hit.last else { return nil }
-        if hit.contains(self) { return nil }
-        let answersForChildren =
-            hit.count > 1 && nearest.type != ElementTypeName.window.rawValue && nearest.holds(self)
-        return answersForChildren ? nil : .covered(nearest)
+        guard let nearest = hit.last, !isReached(by: hit) else { return nil }
+        return .covered(nearest)
+    }
+
+    /// Whether a tap whose hit test found hit, as in tapObstacle, lands on
+    /// this element, enabled or not.
+    public func isReached(by hit: [ElementNode]) -> Bool {
+        guard let nearest = hit.last else { return true }
+        if hit.contains(self) { return true }
+        return hit.count > 1 && nearest.type != ElementTypeName.window.rawValue && nearest.holds(self)
     }
 }
 
@@ -231,10 +236,53 @@ extension ElementNode {
         let controls = enabled.filter { !redirected.contains($0) }
         guard !controls.isEmpty else { return nil }
         let name = [ref, type].compactMap { $0 }.joined(separator: " ")
-        let more = controls.count - Self.hintControls
         return "nothing changed. \(name) holds enabled controls that may take the tap: "
-            + controls.prefix(Self.hintControls).map(CompactTree.line).joined(separator: "; ")
+            + Self.lines(controls, atMost: Self.hintControls)
+    }
+
+    /// The most elements a covered tap's error lists.
+    public static let coverContents = 8
+
+    /// The texts and buttons this element holds, in tree order: what a
+    /// dialog that covers a tap says and offers.
+    public var heldTextsAndButtons: [ElementNode] { (children ?? []).flatMap(\.textsAndButtons) }
+
+    /// The texts and buttons of this tree whose centres lie inside frame, in
+    /// tree order: what may show in front of a cover that holds none, such
+    /// as a transparent backdrop the app lists beside its dialog.
+    public func textsAndButtons(inside frame: Frame) -> [ElementNode] {
+        textsAndButtons.filter { frame.contains($0.frame.center) }
+    }
+
+    /// For a tap's error: the elements that show on its cover, as tree lines,
+    /// at most coverContents, and how many more. Nil when there are none.
+    /// held tells whether the cover holds them or they lie in front of it.
+    public static func coverHint(_ elements: [ElementNode], held: Bool) -> String? {
+        guard !elements.isEmpty else { return nil }
+        return (held ? "It holds: " : "In front of it: ") + lines(elements, atMost: coverContents)
+    }
+
+    /// This element and its descendants that are texts or buttons, without
+    /// the texts inside a button, which repeat its label.
+    private var textsAndButtons: [ElementNode] {
+        guard type != ElementTypeName.button.rawValue else { return isTextOrButton ? [self] : [] }
+        return (isTextOrButton ? [self] : []) + (children ?? []).flatMap(\.textsAndButtons)
+    }
+
+    /// Tree lines joined by semicolons, at most limit, and how many more.
+    private static func lines(_ elements: [ElementNode], atMost limit: Int) -> String {
+        let more = elements.count - limit
+        return elements.prefix(limit).map(CompactTree.line).joined(separator: "; ")
             + (more > 0 ? "; and \(more) more" : "")
+    }
+
+    private var isTextOrButton: Bool {
+        guard !frame.isEmpty else { return false }
+        switch type {
+        case ElementTypeName.staticText.rawValue: return !label.isEmpty
+        case ElementTypeName.button.rawValue: return !label.isEmpty || !identifier.isEmpty
+        default: return false
+        }
     }
 
     private var descendants: [ElementNode] {

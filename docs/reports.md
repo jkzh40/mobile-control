@@ -119,6 +119,16 @@ some SwiftUI buttons that the snapshot types as buttons.
   its tree line, or the element is disabled. An element of another app's
   process shows as `another app's` and its line. The hit
   test took 3 to 4 ms on an iPad Pro.
+- When the tree holds the element at the centre, the error adds what shows
+  on it, as at most 8 tree lines and how many more. These are the texts and
+  buttons it holds, such as a dialog's message and its OK button. A cover
+  that holds none, such as a transparent backdrop that the app lists beside
+  its dialog, gets the texts and buttons inside its frame that the hit test
+  at their centre finds. A button's own text is left out:
+
+  ```
+  the centre of e8 button is under e21 other #dialogCover @0,0,1194x834 after 5.0 s, which would take the tap. It holds: e24 staticText "Displaying Ownship…" @411,372,372x41; e25 button "OK" #dialogOK @411,429,372x35
+  ```
 - An element that XCUITest's query found, when the snapshot did not show it,
   goes through XCUITest's own tap without this check. When a retry's
   snapshot no longer shows the element, the query waits only for the rest

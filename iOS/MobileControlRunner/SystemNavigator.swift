@@ -74,8 +74,8 @@ struct SystemNavigator {
 
     /// Taps the button labelled label on the first alert that shows within
     /// timeout: SpringBoard's, such as a permission prompt, or app's. Returns
-    /// the alert as it was before the tap.
-    func answerAlert(_ label: String, timeout: Double, in app: XCUIApplication?) throws -> ElementSnapshot {
+    /// the alert as it was before the tap, or nil when none showed.
+    func answerAlert(_ label: String, timeout: Double, in app: XCUIApplication?) throws -> ElementSnapshot? {
         let owners = [Self.springboard] + [app].compactMap { $0 }.filter { $0.state == .runningForeground }
         let deadline = Date().addingTimeInterval(timeout)
         while true {
@@ -90,7 +90,7 @@ struct SystemNavigator {
                 button.tap()
                 return alertSnapshot
             }
-            guard Date() < deadline else { throw RunnerError("no alert within \(timeout) s") }
+            guard Date() < deadline else { return nil }
             Thread.sleep(forTimeInterval: Self.alertPoll)
         }
     }

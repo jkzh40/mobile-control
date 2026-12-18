@@ -75,6 +75,9 @@ shows permission prompts, and in the step's app while it is in front.
 - An alert without that button fails the step and lists the buttons it has.
 - No alert fails the step too. Make the step `optional` for a prompt that
   shows only sometimes.
+- When no alert shows but the app in front shows a button with that label,
+  such as an in-app dialog's OK, the error gives the button's tree line. Tap
+  it with a selector or its ref.
 - An alert is an element of type `alert`. Safari's page dialogs are not
   alerts: tap their buttons with a selector.
 
