@@ -25,6 +25,35 @@ folded:
 - actions that repeat the shown parent's, as a row's children report them
 - a keyboard, which shows as one line
 
+## Tree templates
+
+A template is what an [`assertTree`](plans.md#tree-templates) step expects of
+the tree. `tree --template` prints the tree in template form: its lines
+without refs, frames, placeholders and actions, with whole labels and values.
+
+```
+application "Settings"
+ collectionView #com.apple.settings.sidebar.collectionView
+  button /^Wi-Fi/ #com.apple.settings.wifi
+  cell selected
+   button "General" selected
+ cell "Screen brightness" =/%$/
+```
+
+- A line holds any of the type, `"label"`, `#identifier`, `="value"`,
+  `disabled` and `selected`. A field the line leaves out matches anything.
+  `disabled` and `selected` match only an element that is.
+- A label or a value between slashes, `/^Wi-Fi/`, is a regular expression
+  that the text holds somewhere. `\/` is a slash in it.
+- In quotes, `\"` is a quote and `\\` a backslash. An identifier with a
+  space is quoted, `#"Display & Brightness"`. A JSON value is written as
+  the tree shows it, `={"selected":"true"}`, in any key order.
+- A line indented more than the line before it is that line's child. It
+  matches a descendant of its parent line's element, at any depth.
+- Lines under the same parent match elements in tree order. Each matches
+  after the element of the line before it, outside that element's subtree.
+- Elements the template leaves out are allowed. Blank lines are skipped.
+
 ## Refs
 
 A ref names an element for the session: `--ref e25`, or `{"ref": "e25"}` as a
@@ -168,6 +197,14 @@ leave `timing` out, and the journal keeps it.
 | `context` | Mac | The failure context |
 | `diagnostics` | Mac | The app's log and crash reports |
 
+### `measurement`
+
+How quickly the screen answered the touch of a step with `measure`, or of
+a run with `--measure`: `response` and `settled` in seconds from the touch,
+`quiet`, `timeout`, `frames`, `framesPerSecond` and `captureSeconds`. A
+still screen gives `"response": null`. See
+[Response times](plans.md#response-times).
+
 ### `attempts`
 
 The errors of earlier attempts, for a step that retried, and "the tap ran
@@ -178,7 +215,7 @@ step's `seconds` and `timing` cover only its last play. See
 ### `performed`
 
 True on a failed step whose action ran, such as a tap whose changes cannot be
-read.
+read, or an `adjust` that moved its element and missed the target.
 
 ### `context`
 
@@ -206,8 +243,8 @@ that stops it. The step fails.
 
 When the exit came before the step, the step did not run. The exceptions are
 steps that do not need the app as it was: `launch`, `activate`, `terminate`,
-`target`, `button`, `openURL`, `siri`, `appearance` and `show`. They run and
-keep `appExited`. So the prologue's `activate` brings forward an app
+`forceClose`, `target`, `button`, `openURL`, `siri`, `appearance` and
+`show`. They run and keep `appExited`. So the prologue's `activate` brings forward an app
 relaunched outside mobile-control.
 
 The runner tracks the app's process, since XCTest reports a crashed app as

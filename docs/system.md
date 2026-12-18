@@ -23,6 +23,43 @@ changes.
   camera buttons. XCTest reports an action button on an iPad Pro 11-inch
   (4th generation), whose press takes about 6 s.
 
+## Force-closing an app
+
+```json
+{"action": "forceClose"}
+```
+
+`forceClose` closes the step's app as a person does:
+
+1. It opens the App Switcher with `show`'s gesture.
+2. It swipes up each of the app's cards. A card's identifier in SpringBoard
+   starts with `card:<bundle identifier>:`. An app with several windows has
+   a card for each.
+3. It waits for the app's process to end, then presses Home.
+
+The step fails when the App Switcher shows no card of the app on screen, or
+the app still runs 5 s after its cards left. It presses Home on a failure
+too. The app's card must be among the cards the App Switcher shows first,
+as the app in front or one of the last apps used. It needs a device without a Home
+button, as `show appSwitcher` does.
+[Examples/force-close-settings.json](../Examples/force-close-settings.json)
+force-closes Settings and opens it again.
+
+`terminate` ends the process at once through XCTest's `terminate()`. A bug
+that depends on what the app saves when it leaves the front needs
+`forceClose`. A sample app logged its lifecycle on an iPad Pro, iPadOS
+27.2.1. It was in front at the step:
+
+| Event | `terminate` | `forceClose` |
+| --- | --- | --- |
+| `sceneWillResignActive` | no | yes, as the App Switcher opens |
+| `sceneDidEnterBackground` | no | yes, as the card leaves |
+| `sceneDidDisconnect` | no | yes |
+| `applicationWillTerminate` | no | yes |
+
+A suspended app, such as one sent Home 15 s before the step, ends with no
+more callbacks. iOS ends it the same way when a person swipes its card.
+
 ## Alerts and permissions
 
 ```json
@@ -54,14 +91,19 @@ shows permission prompts, and in the step's app while it is in front.
 
 ## Simulator controls
 
-`push`, `statusBar`, `clipboard` and `biometric` run simctl on the Mac, with
-or without a session, and fail on a device.
+`push`, `statusBar`, `clipboard`, `biometric`, `keychain`, `addMedia`,
+`contentSize` and `increaseContrast` run simctl on the Mac, with or without a
+session, and fail on a device.
 
 ```json
 {"action": "push", "bundleIdentifier": "com.example.app", "payload": {"aps": {"alert": {"title": "Hi", "body": "There"}}}}
 {"action": "statusBar", "time": "9:41", "batteryLevel": 100, "batteryState": "charged", "wifiBars": 3, "cellularBars": 4}
 {"action": "clipboard", "text": "${CODE}"}
 {"action": "biometric", "event": "match"}
+{"action": "keychain", "reset": true}
+{"action": "addMedia", "paths": ["media/beach.jpg", "media/ada.vcf"]}
+{"action": "contentSize", "size": "accessibility-extra-extra-extra-large"}
+{"action": "increaseContrast", "enabled": true}
 ```
 
 - `push` delivers `payload`, an object with an `aps` key, or the JSON file at
@@ -88,6 +130,30 @@ or without a session, and fail on a device.
     try.
   - While the prompt shows, a step that reads the app's elements fails. Read
     the prompt with `waitScreen` or `find`.
+- `keychain` with `reset: true` removes every item from the simulator's
+  keychain, for every app, through `simctl keychain reset`.
+- `addMedia` adds the files at `paths` to the simulator's library through
+  `simctl addmedia`: images and videos to Photos, vCards to Contacts. A photo
+  with a video of the same name becomes a Live Photo. A relative path
+  resolves against the plan file. simctl cannot remove what it adds, so a
+  plan that first asserts the photo is absent, such as
+  `Examples/pick-added-photo.json`, passes once per erased simulator.
+- `contentSize` sets the preferred content size category through `simctl ui
+  content_size`: `extra-small`, `small`, `medium`, `large`, `extra-large`,
+  `extra-extra-large`, `extra-extra-extra-large`, or the accessibility sizes
+  `accessibility-medium` to `accessibility-extra-extra-extra-large`. `large`
+  is iOS's default.
+- `increaseContrast` turns Increase Contrast on or off through `simctl ui
+  increase_contrast`.
+- The simulator keeps the content size and Increase Contrast after the plan,
+  as it keeps `appearance`. Undo them in `finally`:
+
+  ```json
+  "finally": [
+    {"action": "contentSize", "size": "large"},
+    {"action": "increaseContrast", "enabled": false}
+  ]
+  ```
 
 ## Location, installs and orientation
 

@@ -111,6 +111,19 @@ final class ElementRefsTests: XCTestCase {
             "the root does not count, as XCUITest's descendants")
     }
 
+    /// A picker wheel has neither an identifier nor a label, so adjust finds
+    /// it again by its index among the wheels.
+    func testAnElementWithoutIdentifierOrLabelIsFoundAgainByItsTypeAndIndex() {
+        var registry = ElementRefs()
+        let tree = registry.assign(
+            node("application", label: "Clock", [node("picker", [node("pickerWheel"), node("pickerWheel")])]))
+        let minutes = tree.children![0].children![1]
+        XCTAssertNil(ElementSelector(findingAgain: minutes, in: tree))
+        XCTAssertEqual(
+            ElementSelector(findingAgainByType: minutes, in: tree), ElementSelector(type: .pickerWheel, index: 1))
+        XCTAssertEqual(ElementSelector(findingAgainByType: minutes, in: tree)?.match(in: tree), minutes)
+    }
+
     /// A misspelt identifier points at the element it meant, not at every
     /// element that shares a word with it.
     func testASelectorThatFindsNothingNamesTheElementsItMayHaveMeant() {

@@ -27,13 +27,88 @@ public struct StepRunner: Sendable {
     /// carries the path. The journal names the steps' run by the time it
     /// started, and records each step as written, before its variables are
     /// filled. Throws before any step plays when the run has a secret and
-    /// a console could write its value to a file.
-    public func run(_ planned: PlanRun) throws -> (results: [StepResult], finally: [StepResult]) {
+    /// a console could write its value to a file. stepEnded takes each
+    /// step's span once its result is complete.
+    public func run(_ planned: PlanRun, stepEnded: (StepSpan) -> Void = { _ in }) throws -> (
+        results: [StepResult], finally: [StepResult]
+    ) {
+        precondition(planned.devices.isEmpty, "a run with devices plays through StepRunner.run(_:on:)")
+        let player = try player(planned, run: Timestamp.directoryName(Date()), device: nil)
+        var playing: Int?
+        var started = Date()
+        let played = try planned.play(
+            attempt: { index, step in
+                if playing != index {
+                    playing = index
+                    started = Date()
+                }
+                return try player.attempt(index, step)
+            },
+            finish: { index, step, result in
+                let finished = try player.finish(index, step, result)
+                stepEnded(
+                    StepSpan(
+                        id: finished.id, action: finished.action, status: finished.status, prologue: step.isPrologue,
+                        started: started, ended: Date()))
+                return finished
+            })
+        try player.save()
+        return played
+    }
+
+    /// Plays a run with devices: each step on the runner of the device it
+    /// names, after the step before it, whatever that step's device. The
+    /// runners share the files' names and the run's name. Each session's
+    /// journal records its own steps, each with its device's name and the
+    /// journal of every device, so that an export of the run from either
+    /// rebuilds the whole plan. runners has a runner for each of the run's
+    /// devices. The finally steps play on their devices, as play says, also
+    /// after one device's runner broke.
+    public static func run(_ planned: PlanRun, on runners: [String: StepRunner]) throws -> (
+        results: [StepResult], finally: [StepResult]
+    ) {
+        precondition(Set(runners.keys) == Set(planned.devices.keys), "a runner for each of the run's devices")
         let run = Timestamp.directoryName(Date())
+        let devices = Dictionary(
+            uniqueKeysWithValues: planned.devices.compactMap { name, device in
+                runners[name].map {
+                    (name, JournalEntry.RunDevice(device: device, journal: $0.session.journal.file.path))
+                }
+            })
+        var players: [String: Player] = [:]
+        for (name, runner) in runners {
+            players[name] = try runner.player(planned, run: run, device: name, devices: devices)
+        }
+        func player(_ step: Step) -> Player {
+            guard let device = step.device, let player = players[device] else {
+                preconditionFailure("\(step.id ?? step.command.action) names no device of the run")
+            }
+            return player
+        }
+        let played = try planned.play(
+            attempt: { try player($1).attempt($0, $1) }, finish: { try player($1).finish($0, $1, $2) })
+        for player in players.values { try player.save() }
+        return played
+    }
+
+    /// One session's part of a run: how it plays a step, and how it finishes
+    /// the step's result. save stores the session once the run ends.
+    private struct Player {
+        let attempt: (_ index: Int, Step) throws -> StepResult
+        let finish: (_ index: Int, Step, StepResult) throws -> StepResult
+        let save: () throws -> Void
+    }
+
+    /// The player of the steps of planned that name device, nil when the
+    /// run has no devices. Its journal entries carry device and devices.
+    private func player(
+        _ planned: PlanRun, run: String, device: String?, devices: [String: JournalEntry.RunDevice]? = nil
+    ) throws -> Player {
         let written = planned.steps + planned.finally
-        let endedFirst = try Self.checkConsoles(planned, written: written, session: session)
+        let endedFirst = try Self.checkConsoles(
+            planned, written: written.filter { $0.device == device }, session: session)
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
-        let filled = written.map { step in Result { try planned.playing(step) } }
+        let filled = written.map { step in Result { try Self.prepared(step, planned: planned) } }
         var position = 0
         let names = written.map { step in
             if !step.isPrologue { position += 1 }
@@ -50,9 +125,15 @@ public struct StepRunner: Sendable {
             case .failure(let error):
                 return StepResult(
                     id: written.id ?? written.command.action, action: written.command.action, status: .failed,
-                    seconds: 0, error: "cannot fill the step's variables: \(error)", output: nil)
+                    seconds: 0, error: "\(error)", output: nil)
             }
             app = step.command.bundleIdentifier ?? app
+            guard step.measures || (planned.measures && Step.measureActions.contains(step.command.action)) else {
+                return try play(index, step)
+            }
+            return try measured(step, session: session) { try play(index, step) }
+        }
+        func play(_ index: Int, _ step: Step) throws -> StepResult {
             if let missing = try Self.missingApp(step, session: &session) { return missing }
             if let app {
                 Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
@@ -64,7 +145,7 @@ public struct StepRunner: Sendable {
             case .launch(let launch):
                 AppConsole.stop(launch.bundleIdentifier, session: &session)
                 if launch.console, let failed = try startConsole(step, launch, session: &session) { return failed }
-            case .terminate:
+            case .terminate, .forceClose:
                 if let app { AppConsole.stop(app, session: &session) }
             default: break
             }
@@ -86,6 +167,7 @@ public struct StepRunner: Sendable {
         }
         func finish(_ index: Int, _ written: Step, _ result: StepResult) throws -> StepResult {
             var result = result
+            result.touchedAt = nil
             let name = names[index]
             if result.status == .failed, case .success(let step) = filled[index], let mode = step.failureContext,
                 mode != .none, step.command.looksAtApp, result.appState == .runningForeground,
@@ -113,6 +195,7 @@ public struct StepRunner: Sendable {
                     result.error = error.localizedDescription
                 }
             }
+            if planned.capturesEachStep, !written.isPrologue { capture(after: result.id, name: name, planned: planned) }
             var logErrors: [LogLine] = []
             if let app {
                 let diagnosing = Date()
@@ -120,18 +203,89 @@ public struct StepRunner: Sendable {
                 result.timing = result.timing ?? StepTiming()
                 result.timing?.diagnostics = Date().timeIntervalSince(diagnosing)
             }
+            result.device = device
             result = try planned.redacting(result)
             for index in logErrors.indices { logErrors[index].message = planned.redacting(logErrors[index].message) }
             try session.journal.append(
                 .step(
                     written, result: result, run: run, bundleIdentifier: app,
                     log: app.map { AppLog.file($0, session: session) },
-                    logOffset: app.flatMap { session.logOffsets[$0] }, logErrors: logErrors))
+                    logOffset: app.flatMap { session.logOffsets[$0] }, logErrors: logErrors,
+                    secrets: planned.secretValues.map(\.name), device: device, devices: devices))
             return result
         }
-        let played = try planned.play(attempt: attempt, finish: finish)
-        try store.save(session)
-        return played
+        return Player(attempt: attempt, finish: finish, save: { try store.save(session) })
+    }
+
+    /// The step as it plays: its variables filled, and an assertTree's
+    /// template read from its file.
+    static func prepared(_ step: Step, planned: PlanRun) throws -> Step {
+        var filled: Step
+        do {
+            filled = try planned.playing(step)
+        } catch {
+            throw MobileControlError.message("cannot fill the step's variables: \(error)")
+        }
+        guard case .assertTree(.path(let path), let timeout) = filled.command else { return filled }
+        let text: String
+        do {
+            text = try String(contentsOfFile: path, encoding: .utf8)
+        } catch {
+            throw MobileControlError.message("cannot read the template from \(path): \(error.localizedDescription)")
+        }
+        do {
+            filled.command = .assertTree(.template(try TreeTemplate(text)), timeout: timeout)
+        } catch let error as CommandError {
+            throw MobileControlError.message("\(path): \(error.message)")
+        }
+        return filled
+    }
+
+    /// The result of play, a step that touches the screen, with the
+    /// screen's response to the touch from the frames that the session
+    /// streams meanwhile. A step that asks to be measured fails when its
+    /// touch went through XCTest, which the runner does not stamp. One that
+    /// --measure marks is then left unmeasured.
+    private func measured(_ step: Step, session: SessionRecord, _ play: () throws -> StepResult) throws
+        -> StepResult
+    {
+        func failing(_ result: StepResult, _ error: String) -> StepResult {
+            var result = result
+            result.status = .failed
+            result.error = error
+            result.performed = true
+            return result
+        }
+        let meter: ResponseMeter
+        do {
+            meter = try ResponseMeter(session: session)
+        } catch {
+            return StepResult(
+                id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+                error: "cannot measure the step: \(error.localizedDescription)", output: nil)
+        }
+        var result = try play()
+        guard result.status == .ok else {
+            meter.stop()
+            return result
+        }
+        guard let touched = result.touchedAt else {
+            meter.stop()
+            guard step.measures else { return result }
+            return failing(
+                result,
+                "the step's touch went through XCTest, which the runner does not stamp, so its response is not measured"
+            )
+        }
+        do {
+            result.measurement = try meter.measure(touchedAt: touched)
+        } catch {
+            return failing(result, "the step ran, but its response cannot be measured: \(error.localizedDescription)")
+        }
+        if let maximum = step.maximumResponse, let failure = result.measurement?.failure(maximumResponse: maximum) {
+            return failing(result, failure)
+        }
+        return result
     }
 
     /// Ends the app's running process through the runner, then launches it
@@ -264,7 +418,7 @@ public struct StepRunner: Sendable {
     {
         do {
             if mode == .tree, case .tree(let tree)? = try runner(Step(.tree(maxDepth: nil))).output,
-                let details = FailureDetails(tree: tree, selector: step.command.selector)
+                let details = FailureDetails(tree: tree, selector: Self.nearbySelector(of: step.command, in: tree))
             {
                 return details
             }
@@ -278,6 +432,41 @@ public struct StepRunner: Sendable {
             note("cannot read the screen after \(step.id ?? step.command.action) failed: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// Writes the screen after the step as a StepCapture named name and its
+    /// suffix. The capture serves diff and does not decide the step: a
+    /// screenshot that fails is noted and leaves no capture, and a tree that
+    /// fails leaves the capture without one.
+    private func capture(after id: String, name: String, planned: PlanRun) {
+        let base = name + StepCapture.suffix
+        do {
+            let shot = try runner(Step(.screenshot))
+            guard shot.status == .ok, case .artifact(let captured)? = shot.output, captured.data != nil else {
+                throw MobileControlError.message(shot.error ?? "no image")
+            }
+            let artifact = try hidingSecrets(captured, of: planned)
+            let screenshot = "\(base).\(artifact.fileExtension)"
+            try artifact.data?.write(to: artifacts.appending(path: screenshot))
+            var tree: ElementNode?
+            let read = try runner(Step(.tree(maxDepth: nil)))
+            if read.status == .ok, case .tree(let node)? = read.output {
+                tree = try planned.redacting(node)
+            } else {
+                note("cannot read the tree after \(id): \(read.error ?? "no tree")")
+            }
+            let capture = StepCapture(id: id, screenshot: screenshot, scale: artifact.scale ?? 1, tree: tree)
+            try JSONEncoder().encode(capture).write(to: artifacts.appending(path: base + ".json"))
+        } catch {
+            note("cannot capture the screen after \(id): \(error.localizedDescription)")
+        }
+    }
+
+    /// The selector whose nearby elements a failure reports: an
+    /// assertTree's first template line without a match, or the step's own.
+    static func nearbySelector(of command: Command, in tree: ElementNode) -> ElementSelector? {
+        guard case .assertTree(.template(let template), _) = command else { return command.selector }
+        return template.firstUnmatchedLine(in: tree)?.nearbySelector
     }
 
     /// artifact with the secrets' values hidden: a screenshot or a scene
@@ -352,11 +541,13 @@ public struct StepRunner: Sendable {
                 last = result
                 if inner.command != .screenshot { action = result }
                 return result
-            }, hidingSecrets: { try hidingSecrets($0, of: planned) }, reportsChanges: step.reportsChanges)
+            }, hidingSecrets: { try hidingSecrets($0, of: planned) }, reportsChanges: step.reportsChanges,
+            updatesBaselines: planned.updatesBaselines)
         var result = Self.timed(step) { try steps.run(step.command) }
         result.appState = last?.appState
         result.appExited = last?.appExited
         result.changes = action?.changes
+        result.touchedAt = action?.touchedAt
         if result.status == .failed { result.performed = action?.performed }
         return result
     }
@@ -430,7 +621,7 @@ public struct StepRunner: Sendable {
         let waits: TimeInterval =
             switch command {
             case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query),
-                .accessibilityAction(let query, _):
+                .accessibilityAction(let query, _), .adjust(let query, _):
                 query.timeout
             case .type(let query, _, _): query?.timeout ?? 0
             case .press(let query, let seconds): query.timeout + seconds
@@ -439,7 +630,7 @@ public struct StepRunner: Sendable {
             case .gesture(let gesture): gesture.seconds
             // A swipe and its snapshot took up to 2.4 s on an iPad Pro.
             case .scrollTo(_, _, let maxSwipes): Double(maxSwipes) * 5
-            case .alert(_, let timeout): timeout
+            case .alert(_, let timeout), .assertTree(_, let timeout): timeout
             case .drag(let drag): drag.pressSeconds + drag.holdSeconds
             default: 0
             }
@@ -453,13 +644,21 @@ public struct StepRunner: Sendable {
 
 /// What a run reports: one result per step played, and where its files are.
 public struct Report: Codable, Sendable {
-    public var device: String
+    /// The UDID of the run's device, nil in a run with devices.
+    public var device: String?
+    /// The UDID of each device of a run with devices, by the plan's name.
+    public var devices: [String: String]?
     public var succeeded: Bool
     public var artifacts: String
     public var results: [StepResult]
     /// The results of the finally steps, nil when the run has none.
     public var finally: [StepResult]?
     public var videos: [String]
+    /// The Instruments trace of the run, nil without one. trace-steps.json
+    /// beside it holds each step's span on its timeline.
+    public var trace: String?
+    /// The matrix combination the run played in, nil outside a sweep.
+    public var combination: MatrixCombination?
 
     public init(device: String, artifacts: URL, results: [StepResult], finally: [StepResult] = [], videos: [URL]) {
         self.device = device
@@ -467,6 +666,17 @@ public struct Report: Codable, Sendable {
         self.results = results
         self.finally = finally.isEmpty ? nil : finally
         self.videos = videos.map(\.path)
+        succeeded = (results + finally).allSatisfy { $0.status != .failed }
+    }
+
+    public init(
+        devices: [String: String], artifacts: URL, results: [StepResult], finally: [StepResult] = []
+    ) {
+        self.devices = devices
+        self.artifacts = artifacts.path
+        self.results = results
+        self.finally = finally.isEmpty ? nil : finally
+        videos = []
         succeeded = (results + finally).allSatisfy { $0.status != .failed }
     }
 
@@ -508,8 +718,9 @@ extension Command {
     /// screen, so that its failure is explained by what the screen shows.
     fileprivate var looksAtApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
-            .accessibilityAction, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .alert:
+        case .wait, .waitGone, .exists, .assert, .assertTree, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+            .accessibilityAction, .adjust, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable,
+            .alert:
             true
         default: false
         }

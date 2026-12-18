@@ -24,8 +24,12 @@ final class MCPToolsTests: XCTestCase {
         case "start_recording": RecordingArguments.keys
         case "clip_video": ClipArguments.keys
         case "journal": JournalArguments.keys
+        case "report": ReportArguments.keys
         case "watch": WatchArguments.keys
         case "run_plan": RunPlanArguments.keys
+        case "diff_runs": DiffRunsArguments.keys
+        case "crawl": CrawlArguments.keys
+        case "deep_links": DeepLinksArguments.keys
         default: nil
         }
     }

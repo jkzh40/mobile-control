@@ -10,7 +10,7 @@ import MobileControlKit
 /// screenshots as JPEG scaled to 1024 px on the long edge, and each action's
 /// screen changes so that a tree after every action is not needed.
 final class MCPTools {
-    private let projectRoot: String?
+    let projectRoot: String?
     private var started: [(launcher: SessionLauncher, record: SessionRecord)] = []
 
     init(projectRoot: String?) { self.projectRoot = projectRoot }
@@ -37,12 +37,37 @@ final class MCPTools {
                 return try .json(try automation.launcher.stop(record))
             case "run_steps":
                 let request = try arguments.arguments(RunStepsArguments.self)
-                let planned = try request.plan().run(
+                var planned = try request.plan().run(
                     variables: try Self.values(request.variables, secrets: request.secrets),
                     secrets: Set(request.secrets ?? []))
+                planned.traceTemplate = request.trace
                 return try result(of: try reportOf(planned, request.device), treeAsText: request.treeFormat != .json)
             case "run_plan":
                 return try runPlan(try arguments.arguments(RunPlanArguments.self))
+            case "diff_runs":
+                let request = try arguments.arguments(DiffRunsArguments.self)
+                let report = try request.differ.compare(
+                    absolute(request.a), absolute(request.b), into: absolute(request.output ?? RunDiff.defaultOutput))
+                return try .json(report)
+            case "crawl":
+                let request = try arguments.arguments(CrawlArguments.self)
+                let automation = try automation(request.device)
+                try ensureSession(automation)
+                let crawler = Crawler(automation: automation, options: try request.options(), session: SessionOptions())
+                let report = try StopSignals.during(beforeEnding: shutdown) { try crawler.run() }
+                return try .json(report, isError: report.plansReaching != report.plansChecked)
+            case "deep_links":
+                let request = try arguments.arguments(DeepLinksArguments.self)
+                if let fromApp = request.fromApp {
+                    guard request.urls == nil else { return .text("give urls or fromApp, not both", isError: true) }
+                    return try .json(try AppLinks.read(absolute(fromApp), expecting: request.bundleIdentifier))
+                }
+                let automation = try automation(request.device)
+                try ensureSession(automation)
+                let checker = DeepLinkChecker(
+                    automation: automation, options: try request.options(), session: SessionOptions())
+                let report = try StopSignals.during(beforeEnding: shutdown) { try checker.run() }
+                return try .json(report, isError: !report.succeeded)
             case "screenshot":
                 return try screenshot(try arguments.arguments(ScreenshotArguments.self))
             case "tree":
@@ -81,6 +106,8 @@ final class MCPTools {
                 return .text(clip.path)
             case "journal":
                 return try journal(try arguments.arguments(JournalArguments.self))
+            case "report":
+                return try report(try arguments.arguments(ReportArguments.self))
             default:
                 return .text("no tool \(name)", isError: true)
             }

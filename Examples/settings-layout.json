@@ -1,0 +1,48 @@
+{
+  "version": 23,
+  "bundleIdentifier": "com.apple.Preferences",
+  "initialState": "launch",
+  "commands": [
+    {
+      "id": "general",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general"
+      }
+    },
+    {
+      "action": "wait",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general.about"
+      }
+    },
+    {
+      "action": "waitStable"
+    },
+    {
+      "id": "general-layout",
+      "action": "assertLayout",
+      "overlay": true,
+      "optional": true
+    },
+    {
+      "id": "about",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "identifier": "com.apple.settings.general.about"
+      }
+    },
+    {
+      "action": "waitStable"
+    },
+    {
+      "id": "about-layout",
+      "action": "assertLayout",
+      "overlay": true,
+      "optional": true
+    }
+  ]
+}

@@ -6,12 +6,12 @@ standard input and output:
 | Group | Tools |
 | --- | --- |
 | Devices and sessions | `list_devices`, `list_apps`, `start_session`, `stop_session` |
-| Steps | `run_steps`, `run_plan` |
+| Steps | `run_steps`, `run_plan`, `diff_runs`, `crawl`, `deep_links` |
 | Reading | `screenshot`, `tree`, `element_at` |
 | Vision | `see`, `find`, `compare`, `wait_for_screen`, `watch` |
 | Device | `location` |
 | Recordings | `start_recording`, `stop_recording`, `clip_video` |
-| Journal | `journal` |
+| Journal | `journal`, `report` |
 
 The [README](../README.md#mcp-server) shows the server configuration.
 
@@ -62,7 +62,8 @@ The output is shaped for a model.
 Returns the compact text with refs, filtered by `interactive`, `root` and
 `maxElements`. `actions: true` adds each element's [accessibility
 actions](plans.md#accessibility-actions). `format: "json"` returns every
-attribute.
+attribute. `template: true` returns the lines as an `assertTree`
+[template](reports.md#tree-templates).
 
 ### `run_steps`
 
@@ -72,6 +73,9 @@ attribute.
   otherwise. A context screenshot comes back as a JPEG.
 - `variables` fill the steps' `${NAME}`, and `secrets` names the variables to
   hide. See [Variables and secrets](plans.md#variables-and-secrets).
+- `trace`, an Instruments template such as `Time Profiler`, records a trace
+  of the app on a device while the steps run, and the report's `trace` names
+  it. See [Traces](plans.md#traces).
 
 ### `run_plan`
 
@@ -85,7 +89,37 @@ returns:
 - `report`, the path of the full report in `report.json` in the run's
   directory
 
-`verbose` returns every result, as `run_steps` does.
+`verbose` returns every result, as `run_steps` does. `updateBaselines`
+rewrites `assertScreen` baselines, as `run --update-baselines` does.
+`measure` times the screen's response to each tap, as `run --measure` does.
+`screenshotEach` captures the screen and the tree after each step, as `run
+--screenshot-each` does.
+A plan with `devices` runs in a session on each, without `device`. See
+[Plans across devices](plans.md#plans-across-devices).
+A sweep over a matrix and repeats run from the CLI only: `run plan.json
+--matrix matrix.json` and `run plan.json --repeat 10`.
+
+### `diff_runs`
+
+Compares two run directories of one plan as CLI `diff` does, and returns
+its report. `a`, `b` and `output` resolve against the server's working
+directory. `mask` takes `assertScreen` masks. See
+[Diffing runs](plans.md#diffing-runs).
+
+### `crawl`
+
+Walks an app's screens as CLI `crawl` does, and returns its counts. The
+graph, screenshots and plans go to `output`, relative to the server's
+working directory. `variables` holds the text to type, by field, without
+the server's environment. The call takes minutes: bound it with
+`maxScreens`, `maxDepth` and `seconds`. See [Crawls](crawl.md).
+
+### `deep_links`
+
+Opens each URL of `urls` as CLI `deep-links` does, and returns its report.
+The report and screenshots go to `output`, relative to the server's working
+directory. With `fromApp` instead of `urls`, it opens nothing and returns
+the built app's schemes and domains. See [Deep links](deep-links.md).
 
 ### Vision tools
 
@@ -116,4 +150,10 @@ Follows the screen as CLI `watch` does, for `seconds` (up to 60) or until
 
 Takes the CLI's options as `since`, `lastSteps`, `exportPlan`, `run`,
 `lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or `{"stop": name}` starts or stops a
-mark.
+mark. `note: text` adds a note at the current time.
+
+### `report`
+
+Takes the CLI's options as `run`, `lastRun`, `seq`, `seconds` and `output`,
+for the device's running session. See
+[Bug reports](sessions.md#bug-reports).

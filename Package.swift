@@ -26,9 +26,10 @@ let package = Package(
                 "MobileControlCore", "MobileControlKit", "MobileVision",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]),
-        .testTarget(name: "MobileControlKitTests", dependencies: ["MobileControlKit"]),
+        .testTarget(name: "MobileControlKitTests", dependencies: ["MobileControlKit"], exclude: ["Fixtures"]),
         .testTarget(
-            name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit", "MobileVision"]),
+            name: "MobileControlCoreTests", dependencies: ["MobileControlCore", "MobileControlKit", "MobileVision"],
+            exclude: ["Fixtures"]),
         .testTarget(name: "MobileControlCLITests", dependencies: ["MobileControlCLI", "MobileControlKit"]),
         .testTarget(name: "MobileVisionTests", dependencies: ["MobileVision", "MobileControlKit"]),
     ]

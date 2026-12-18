@@ -7,6 +7,9 @@ import Foundation
 public struct Step: Codable, Sendable, Equatable {
     /// The actions that take a screenshot to check their coordinates against.
     public static let screenshotActions: Set<String> = ["tapAt", "drag", "gesture"]
+    /// The actions whose touch the runner synthesizes and stamps, which a
+    /// measurement times from.
+    public static let measureActions: Set<String> = ["tap", "doubleTap", "press", "tapAt", "gesture"]
 
     public var id: String?
     public var command: Command
@@ -18,25 +21,41 @@ public struct Step: Codable, Sendable, Equatable {
     /// The screenshot the step's coordinates were read from. The step fails
     /// without touching the screen when the screen now differs there.
     public var screenshot: String?
+    /// Whether the run times the screen's response to the step's touch.
+    public var measure: Bool
+    /// The longest response, in seconds, that the step passes with. It
+    /// implies measure.
+    public var maximumResponse: Double?
     /// Whether a plan added the step before its commands to set the app up.
     /// It is not coded: a plan's own steps are never prologue.
     public var isPrologue: Bool
+    /// The name, from the plan's devices, of the device the step plays on.
+    /// Nil in a plan without devices.
+    public var device: String?
 
     public init(
         id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, failureContext: FailureContext? = nil,
-        optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil, isPrologue: Bool = false
+        optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil, measure: Bool = false,
+        maximumResponse: Double? = nil, isPrologue: Bool = false, device: String? = nil
     ) {
         self.id = id
+        self.device = device
         self.command = command
         self.reportsChanges = reportsChanges
         self.failureContext = failureContext
         self.optional = optional
         self.retry = retry
         self.screenshot = screenshot
+        self.measure = measure
+        self.maximumResponse = maximumResponse
         self.isPrologue = isPrologue
     }
 
-    enum Key: String, CodingKey, CaseIterable { case id, reportsChanges, failureContext, optional, retry, screenshot }
+    public var measures: Bool { measure || maximumResponse != nil }
+
+    enum Key: String, CodingKey, CaseIterable {
+        case id, reportsChanges, failureContext, optional, retry, screenshot, measure, maximumResponse, device
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
@@ -46,6 +65,9 @@ public struct Step: Codable, Sendable, Equatable {
         optional = try container.decodeIfPresent(Bool.self, forKey: .optional) ?? false
         retry = try container.decodeIfPresent(Retry.self, forKey: .retry)
         screenshot = try container.decodeIfPresent(String.self, forKey: .screenshot)
+        measure = try container.decodeIfPresent(Bool.self, forKey: .measure) ?? false
+        maximumResponse = try container.decodeIfPresent(Double.self, forKey: .maximumResponse)
+        device = try container.decodeIfPresent(String.self, forKey: .device)
         command = try Command(from: decoder, alongside: Set(Key.allCases.map(\.rawValue)))
         isPrologue = false
         if optional, case .runPlan = command {
@@ -72,6 +94,18 @@ public struct Step: Codable, Sendable, Equatable {
                 debugDescription:
                     "\(command.action) takes no screenshot: only tapAt, drag and gesture act at coordinates")
         }
+        if let maximumResponse, !(maximumResponse > 0 && maximumResponse.isFinite) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .maximumResponse, in: container, debugDescription: "maximumResponse must be above 0")
+        }
+        if measures, !Self.measureActions.contains(command.action) {
+            throw DecodingError.dataCorruptedError(
+                forKey: maximumResponse == nil ? .measure : .maximumResponse, in: container,
+                debugDescription:
+                    "\(command.action) is not measured: only "
+                    + Self.measureActions.sorted().joined(separator: ", ")
+                    + " touch the screen at a time the runner stamps")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -83,6 +117,9 @@ public struct Step: Codable, Sendable, Equatable {
         if optional { try container.encode(optional, forKey: .optional) }
         try container.encodeIfPresent(retry, forKey: .retry)
         try container.encodeIfPresent(screenshot, forKey: .screenshot)
+        if measure { try container.encode(measure, forKey: .measure) }
+        try container.encodeIfPresent(maximumResponse, forKey: .maximumResponse)
+        try container.encodeIfPresent(device, forKey: .device)
     }
 }
 
@@ -96,8 +133,8 @@ public struct Retry: Codable, Sendable, Equatable {
     /// once their target is found, and an attempt whose action ran is not
     /// repeated.
     public static let actions: Set<String> = [
-        "wait", "waitGone", "exists", "assert", "tap", "doubleTap", "press", "waitStable", "find", "compare",
-        "waitScreen",
+        "wait", "waitGone", "exists", "assert", "assertTree", "assertLayout", "tap", "doubleTap", "press",
+        "waitStable", "find", "compare", "waitScreen",
     ]
     /// The actions whose changes show whether the app took them.
     public static let unchangedActions: Set<String> = ["tap", "doubleTap", "press"]
@@ -157,7 +194,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 15
+    public static let version = 23
 
     /// Whether steps report what they changed on the screen when nothing
     /// says. A plan file does not, since a replay checks its steps' results
@@ -189,12 +226,16 @@ public struct Plan: Codable, Sendable, Equatable {
     /// Steps played after the commands, whether they succeed or fail, such
     /// as a clearLocation that undoes a location.
     public var finally: [Step]
+    /// The devices a plan drives in one run, by the name its steps give,
+    /// each a device name or UDID. Empty for a plan that plays on the run's
+    /// one device.
+    public var devices: [String: String]
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
         launchEnvironment: [String: String] = [:], launchConsole: Bool = false, waitsForIdle: Bool = true,
         reportsChanges: Bool = fileReportsChanges, failureContext: FailureContext = fileFailureContext,
-        commands: [Step], finally: [Step] = []
+        commands: [Step], finally: [Step] = [], devices: [String: String] = [:]
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.initialState = initialState
@@ -206,11 +247,12 @@ public struct Plan: Codable, Sendable, Equatable {
         self.failureContext = failureContext
         self.commands = commands
         self.finally = finally
+        self.devices = devices
     }
 
     enum Key: String, CodingKey, CaseIterable {
         case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, launchConsole, waitsForIdle
-        case reportsChanges, failureContext, commands, finally
+        case reportsChanges, failureContext, commands, finally, devices
     }
 
     public init(from decoder: any Decoder) throws {
@@ -236,12 +278,14 @@ public struct Plan: Codable, Sendable, Equatable {
             try c.decodeIfPresent(FailureContext.self, forKey: .failureContext) ?? Self.fileFailureContext
         commands = try c.decode([Step].self, forKey: .commands)
         finally = try c.decodeIfPresent([Step].self, forKey: .finally) ?? []
+        devices = try c.decodeIfPresent([String: String].self, forKey: .devices) ?? [:]
         if finally.contains(where: { if case .runPlan = $0.command { true } else { false } }) {
             throw DecodingError.dataCorruptedError(
                 forKey: .finally, in: c, debugDescription: "a finally step does not run a plan")
         }
         do {
             try checkIds()
+            try Self.checkDevices(commands + finally, devices: devices)
         } catch let error as CommandError {
             throw DecodingError.dataCorruptedError(forKey: .commands, in: c, debugDescription: error.message)
         }
@@ -255,6 +299,26 @@ public struct Plan: Codable, Sendable, Equatable {
         var seen = Set<String>()
         for case let id? in steps.map(\.id) where !seen.insert(id).inserted {
             throw CommandError("two steps have the id \(id)")
+        }
+    }
+
+    /// Throws when a plan with devices has a step that names none of them,
+    /// or a plan without devices has a step that names one. A step that
+    /// plays on its own device makes the order across devices explicit.
+    public static func checkDevices(_ steps: [Step], devices: [String: String]) throws {
+        let names = devices.keys.sorted().joined(separator: ", ")
+        for step in steps {
+            let name = step.id ?? step.command.action
+            switch (step.device, devices.isEmpty) {
+            case (nil, true): continue
+            case (let device?, true):
+                throw CommandError("\(name) names the device \(device), but the plan has no devices")
+            case (nil, false):
+                throw CommandError("\(name) names no device: each step of a plan with devices names one of \(names)")
+            case (let device?, false) where devices[device] == nil:
+                throw CommandError("\(name) names the device \(device), which is not one of \(names)")
+            default: continue
+            }
         }
     }
 
@@ -281,6 +345,7 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(failureContext, forKey: .failureContext)
         try c.encode(commands, forKey: .commands)
         if !finally.isEmpty { try c.encode(finally, forKey: .finally) }
+        if !devices.isEmpty { try c.encode(devices, forKey: .devices) }
     }
 
     /// The steps that start the app as initialState says, then run commands.
@@ -300,8 +365,19 @@ public struct Plan: Codable, Sendable, Equatable {
     /// between runs. Steps without an id get their position among the
     /// commands, and steps without reportsChanges or failureContext get the
     /// plan's. The prologue reports no changes and no failure context.
+    /// With devices, the prologue plays on each device in the order of
+    /// their names, each step's id after the device's name and a slash.
     public var steps: [Step] {
-        [startStep, Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)] + commandSteps
+        let prologue = [startStep, Step(id: "idle-waits", .idleWaits(enabled: waitsForIdle), isPrologue: true)]
+        guard !devices.isEmpty else { return prologue + commandSteps }
+        return devices.keys.sorted().flatMap { device in
+            prologue.map { step in
+                var step = step
+                step.id = "\(device)/\(step.id ?? step.command.action)"
+                step.device = device
+                return step
+            }
+        } + commandSteps
     }
 
     public var startStep: Step {
@@ -328,7 +404,8 @@ public struct Plan: Codable, Sendable, Equatable {
                 id: step.id ?? "\(prefix)\(index + 1)-\(step.command.action)", step.command,
                 reportsChanges: step.reportsChanges ?? reportsChanges,
                 failureContext: step.failureContext ?? failureContext, optional: step.optional, retry: step.retry,
-                screenshot: step.screenshot)
+                screenshot: step.screenshot, measure: step.measure, maximumResponse: step.maximumResponse,
+                device: step.device)
         }
     }
 }

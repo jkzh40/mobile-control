@@ -78,6 +78,7 @@ struct RunStepsArguments: ToolArguments {
     var treeFormat: TreeFormat?
     var variables: [String: String]?
     var secrets: [String]?
+    var trace: String?
     var steps: [Step]
 
     func plan() throws -> Plan {
@@ -102,7 +103,7 @@ struct RunStepsArguments: ToolArguments {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case device, bundleIdentifier, initialState, launchArguments, launchEnvironment, launchConsole, waitsForIdle
-        case reportsChanges, failureContext, treeFormat, variables, secrets, steps
+        case reportsChanges, failureContext, treeFormat, variables, secrets, trace, steps
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
@@ -135,6 +136,7 @@ struct TreeArguments: ToolArguments {
     var maxElements: Int?
     var actions: Bool?
     var format: TreeFormat?
+    var template: Bool?
 
     var filter: TreeFilter {
         var filter = TreeFilter(root: root, maxElements: maxElements)
@@ -143,7 +145,7 @@ struct TreeArguments: ToolArguments {
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, bundleIdentifier, maxDepth, interactive, root, maxElements, actions, format
+        case device, bundleIdentifier, maxDepth, interactive, root, maxElements, actions, format, template
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }
@@ -178,9 +180,87 @@ struct RunPlanArguments: ToolArguments {
     var variables: [String: String]?
     var secrets: [String]?
     var verbose: Bool?
+    var updateBaselines: Bool?
+    var measure: Bool?
+    var screenshotEach: Bool?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case device, path, variables, secrets, verbose }
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, path, variables, secrets, verbose, updateBaselines, measure, screenshotEach
+    }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
+struct DiffRunsArguments: ToolArguments {
+    var a: String
+    var b: String
+    var output: String?
+    var mask: [ScreenMask]?
+    var space: CoordinateSpace?
+    var maximumDifference: Double?
+    var frameTolerance: Int?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case a, b, output, mask, space, maximumDifference, frameTolerance
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+
+    var differ: RunDiff {
+        var differ = RunDiff()
+        differ.masks = mask ?? []
+        if let space { differ.space = space }
+        if let maximumDifference { differ.maximumDifference = maximumDifference }
+        if let frameTolerance { differ.frameTolerance = frameTolerance }
+        return differ
+    }
+}
+
+struct CrawlArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String
+    var deny: String?
+    var maxScreens: Int?
+    var maxDepth: Int?
+    var seconds: Double?
+    var variables: [String: String]?
+    var output: String?
+    var checkPlans: Bool?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, bundleIdentifier, deny, maxScreens, maxDepth, seconds, variables, output, checkPlans
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+
+    func options() throws -> CrawlOptions {
+        CrawlOptions(
+            bundleIdentifier: bundleIdentifier,
+            rules: try CrawlRules(deny: deny, variables: variables ?? [:]),
+            maxScreens: maxScreens ?? CrawlOptions.defaultMaxScreens,
+            maxDepth: maxDepth ?? CrawlOptions.defaultMaxDepth,
+            seconds: seconds ?? CrawlOptions.defaultSeconds, output: absolute(output ?? CrawlOptions.defaultOutput),
+            checksPlans: checkPlans == true)
+    }
+}
+
+struct DeepLinksArguments: ToolArguments {
+    var device: String?
+    var bundleIdentifier: String?
+    var urls: [String]?
+    var fromApp: String?
+    var output: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, bundleIdentifier, urls, fromApp, output
+    }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+
+    func options() throws -> DeepLinkOptions {
+        guard let bundleIdentifier, let urls else {
+            throw MobileControlError.message("give bundleIdentifier and urls, or fromApp")
+        }
+        return DeepLinkOptions(
+            bundleIdentifier: bundleIdentifier, urls: try LinksFile.urls(in: urls.joined(separator: "\n")),
+            output: absolute(output ?? DeepLinkOptions.defaultOutput))
+    }
 }
 
 /// A watch through MCP blocks the call, so it is bounded: a client waits for
@@ -233,6 +313,18 @@ struct WatchArguments: ToolArguments {
         ScreenReading.CodingKeys.allCases.map(\.rawValue))
 }
 
+struct ReportArguments: ToolArguments {
+    var device: String?
+    var run: String?
+    var lastRun: Bool?
+    var seq: Int?
+    var seconds: Double?
+    var output: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case device, run, lastRun, seq, seconds, output }
+    static let keys = Set(CodingKeys.allCases.map(\.rawValue))
+}
+
 struct JournalArguments: ToolArguments {
     struct Mark: Decodable {
         var edge: JournalMark.Edge
@@ -260,9 +352,10 @@ struct JournalArguments: ToolArguments {
     var since: Int?
     var lastSteps: Int?
     var mark: Mark?
+    var note: String?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, exportPlan, run, lastRun, marked, keepReads, since, lastSteps, mark
+        case device, exportPlan, run, lastRun, marked, keepReads, since, lastSteps, mark, note
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }

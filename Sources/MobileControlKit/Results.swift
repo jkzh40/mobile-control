@@ -250,15 +250,22 @@ public enum Output: Codable, Sendable, Equatable {
     case seen(MobileVisionResult, overlay: String?)
     case found(MobileVisionFindResult, overlay: String?)
     case compared(RegionComparison, overlay: String?)
+    case screenCompared(BaselineComparison)
+    case layout(LayoutReport)
     case scene(ScreenScene)
     /// How many elements an assert's selector matched, and the one it names.
     case asserted(count: Int, element: ElementSnapshot?)
-    /// Text a step read, such as the clipboard's.
+    /// Text a step read, such as the clipboard's. After openURL, the names
+    /// of the apps in front, one per line, with SpringBoard only when no
+    /// other app is in front.
     case text(String)
+
+    /// SpringBoard's name among the apps in front after openURL.
+    public static let springBoardName = "SpringBoard"
 
     enum Key: String, CodingKey {
         case kind, element, tree, text, artifact, fingers, seconds, elements, hittable
-        case seen, found, compared, scene, overlay, count
+        case seen, found, compared, screenCompared, layout, scene, overlay, count
     }
 
     public init(from decoder: any Decoder) throws {
@@ -289,6 +296,9 @@ public enum Output: Codable, Sendable, Equatable {
             self = .compared(
                 try c.decode(RegionComparison.self, forKey: .compared),
                 overlay: try c.decodeIfPresent(String.self, forKey: .overlay))
+        case "screenCompared":
+            self = .screenCompared(try c.decode(BaselineComparison.self, forKey: .screenCompared))
+        case "layout": self = .layout(try c.decode(LayoutReport.self, forKey: .layout))
         case "scene": self = .scene(try c.decode(ScreenScene.self, forKey: .scene))
         case "text": self = .text(try c.decode(String.self, forKey: .text))
         case "asserted":
@@ -341,6 +351,12 @@ public enum Output: Codable, Sendable, Equatable {
             try c.encode("compared", forKey: .kind)
             try c.encode(comparison, forKey: .compared)
             try c.encodeIfPresent(overlay, forKey: .overlay)
+        case .screenCompared(let comparison):
+            try c.encode("screenCompared", forKey: .kind)
+            try c.encode(comparison, forKey: .screenCompared)
+        case .layout(let report):
+            try c.encode("layout", forKey: .kind)
+            try c.encode(report, forKey: .layout)
         case .scene(let scene):
             try c.encode("scene", forKey: .kind)
             try c.encode(scene, forKey: .scene)
@@ -360,6 +376,7 @@ extension Output {
     public var overlay: String? {
         switch self {
         case .seen(_, let overlay), .found(_, let overlay), .compared(_, let overlay): overlay
+        case .layout(let report): report.overlay
         default: nil
         }
     }
@@ -464,12 +481,13 @@ public struct LogLine: Codable, Sendable, Equatable {
 }
 
 /// The outcome of one step. A failed step has an error, and an output only
-/// when the output shows why: a find's matches or a compare's score.
+/// when the output shows why: a find's matches, a compare's score or an
+/// assertScreen's files.
 ///
 /// The runner reports the app's state after the step, and appExited when the
-/// app stopped without a terminate step since the previous step ended. The
-/// Mac adds the crash report, the log's new errors and faults, and the
-/// console's new lines.
+/// app stopped without a terminate or forceClose step since the previous step
+/// ended. The Mac adds the crash report, the log's new errors and faults, and
+/// the console's new lines.
 public struct StepResult: Codable, Sendable, Equatable {
     public enum Status: String, Codable, Sendable {
         case ok, failed
@@ -486,7 +504,8 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// The errors of the attempts before the last, of a step that retries.
     public var attempts: [String]?
     /// True on a failed step whose action ran: a tap whose changes cannot
-    /// be read, or an action during which XCTest reported an issue.
+    /// be read, an action during which XCTest reported an issue, or an
+    /// adjust that moved its element and missed the target.
     public var performed: Bool?
     public var output: Output?
     /// For a step on a ref, the selector the runner found its element by.
@@ -511,6 +530,13 @@ public struct StepResult: Codable, Sendable, Equatable {
     /// True on a step of the prologue that sets up the app for a run.
     public var prologue: Bool?
     public var timing: StepTiming?
+    /// The device's uptime when the runner synthesized the step's first
+    /// touch, the clock of a frame's time. The Mac reads it to measure, and
+    /// leaves it out of the report.
+    public var touchedAt: Double?
+    public var measurement: ResponseMeasurement?
+    /// The name, from the plan's devices, of the device the step played on.
+    public var device: String?
 
     public init(
         id: String, action: String, status: Status, seconds: Double, error: String? = nil, output: Output?,
@@ -561,6 +587,81 @@ public struct StepTiming: Codable, Sendable, Equatable {
         self.check = check
         self.context = context
         self.diagnostics = diagnostics
+    }
+}
+
+/// How quickly the screen answered a step's touch, from the frames the
+/// runner captured. Times count from the touch to a frame's capture, so they
+/// do not depend on idle waits, which only lengthen the step's seconds. A
+/// frame's time is when its capture finished, and its pixels come from some
+/// time during the capture. One capture interval plus captureSeconds bounds
+/// their precision.
+public struct ResponseMeasurement: Codable, Sendable, Equatable {
+    /// Seconds to the first frame that differs from the screen before the
+    /// touch. Nil when no frame differed within timeout.
+    public var response: Double?
+    /// Seconds to the frame after which the screen held still for quiet
+    /// seconds. Nil without a response, or when the screen still changed
+    /// at timeout.
+    public var settled: Double?
+    public var quiet: Double
+    public var timeout: Double
+    /// Frames from the response to the settled frame, both included, or to
+    /// the timeout.
+    public var frames: Int
+    /// The capture rate the stream reached from the frame before the touch
+    /// to the last of those frames. Nil without a response.
+    public var framesPerSecond: Double?
+    /// The longest capture of those frames. Nil without a response.
+    public var captureSeconds: Double?
+
+    public init(
+        response: Double?, settled: Double?, quiet: Double, timeout: Double, frames: Int, framesPerSecond: Double?,
+        captureSeconds: Double?
+    ) {
+        self.response = response
+        self.settled = settled
+        self.quiet = quiet
+        self.timeout = timeout
+        self.frames = frames
+        self.framesPerSecond = framesPerSecond
+        self.captureSeconds = captureSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case response, settled, quiet, timeout, frames, framesPerSecond, captureSeconds
+    }
+
+    /// Writes response and settled as null when nil, so a reader finds them
+    /// in every measurement.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(response, forKey: .response)
+        try container.encode(settled, forKey: .settled)
+        try container.encode(quiet, forKey: .quiet)
+        try container.encode(timeout, forKey: .timeout)
+        try container.encode(frames, forKey: .frames)
+        try container.encodeIfPresent(framesPerSecond, forKey: .framesPerSecond)
+        try container.encodeIfPresent(captureSeconds, forKey: .captureSeconds)
+    }
+
+    /// Why a step with maximumResponse fails, or nil when it passes.
+    public func failure(maximumResponse: Double) -> String? {
+        guard let response else {
+            return "the screen did not change within \(timeout) s of the touch, so the response is above "
+                + "maximumResponse \(maximumResponse) s"
+        }
+        guard response > maximumResponse else { return nil }
+        return String(format: "the screen responded in %.3f s, above maximumResponse %g s", response, maximumResponse)
+    }
+
+    /// One line for a report that is not JSON, such as JUnit's system-out.
+    public var summary: String {
+        func seconds(_ value: Double?) -> String { value.map { String(format: "%.3f s", $0) } ?? "none" }
+        let rate = framesPerSecond.map { String(format: " captured at %.0f fps", $0) } ?? ""
+        let capture = captureSeconds.map { String(format: ", in up to %.0f ms each", $0 * 1000) } ?? ""
+        return "response \(seconds(response)), settled \(seconds(settled)) (quiet \(quiet) s), "
+            + "\(frames) \(frames == 1 ? "frame" : "frames")\(rate)\(capture)"
     }
 }
 

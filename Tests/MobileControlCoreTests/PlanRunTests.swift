@@ -213,7 +213,7 @@ final class PlanRunTests: XCTestCase {
                 Plan.self,
                 from: Data(
                     #"""
-                    {"version": 15, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
+                    {"version": 23, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
                       {"action": "tap", "selector": {"label": "Go"}, "retry": {"times": 1, "whenUnchanged": true}}]}
                     """#.utf8))
         }
@@ -236,14 +236,14 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
             #"""
-            {"version": 15, "bundleIdentifier": "a", "commands": [
+            {"version": 23, "bundleIdentifier": "a", "commands": [
               {"id": "email", "action": "type", "text": "${EMAIL}"},
               {"id": "password", "action": "type", "text": "${PASSWORD}"}]}
             """#, to: root.appending(path: "flows/login.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 15, "bundleIdentifier": "a", "initialState": "none", "commands": [
+            {"version": 23, "bundleIdentifier": "a", "initialState": "none", "commands": [
               {"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${USER}"}}]}
             """#, to: main)
 
@@ -257,18 +257,40 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(planned.variables, ["USER": "ada", "PASSWORD": "pw"])
     }
 
+    /// A template file sits beside its plan. The run plays the template
+    /// it reads, and the journal keeps the step with the file's path.
+    func testAnAssertTreeReadsItsTemplateFromThePlansDirectoryAsItPlays() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("application\n cell \"${SECTION}\"\n", to: root.appending(path: "screens/general.template"))
+        let main = root.appending(path: "main.json")
+        try write(
+            #"""
+            {"version": 23, "bundleIdentifier": "a", "commands": [
+              {"id": "general", "action": "assertTree", "path": "screens/${SCREEN}.template", "timeout": 2}]}
+            """#, to: main)
+
+        let planned = try Plan.read(main).run(variables: ["SCREEN": "general"], file: main)
+        let written = planned.steps[2]
+
+        XCTAssertEqual(written.command, .assertTree(.path(root.path + "/screens/${SCREEN}.template"), timeout: 2))
+        XCTAssertEqual(
+            try StepRunner.prepared(written, planned: planned).command,
+            .assertTree(.template(try TreeTemplate("application\n cell \"${SECTION}\"\n")), timeout: 2))
+    }
+
     /// Fails if a call to a plan on another app leaves the caller's later
     /// steps on that app.
     func testACallToAPlanOnAnotherAppEndsWithATargetOfTheCallersApp() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
-            #"{"version": 15, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
+            #"{"version": 23, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
             to: root.appending(path: "other.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 15, "bundleIdentifier": "a", "commands": [
+            {"version": 23, "bundleIdentifier": "a", "commands": [
               {"id": "sign-in", "action": "runPlan", "path": "other.json"},
               {"id": "done", "action": "tap", "selector": {"label": "Done"}}]}
             """#, to: main)
@@ -285,7 +307,7 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         for (name, other) in [("a", "b"), ("b", "a")] {
             try write(
-                #"{"version": 15, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
+                #"{"version": 23, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
                 to: root.appending(path: "\(name).json"))
         }
         let a = root.appending(path: "a.json")
@@ -293,5 +315,50 @@ final class PlanRunTests: XCTestCase {
         XCTAssertThrowsError(try Plan.read(a).run(variables: [:], file: a)) {
             XCTAssertTrue("\($0)".contains("runs itself"), "\($0)")
         }
+    }
+
+    /// Fails if a sweep's combination misses the launch, sets the device up
+    /// at another point, reads another language, or compares every
+    /// combination with one baseline.
+    func testASweepSetsEachCombinationUpAroundTheLaunch() throws {
+        let plan = Plan(
+            bundleIdentifier: "a", initialState: .launch, launchArguments: ["-x"],
+            commands: [
+                Step(id: "layout", .assertLayout(LayoutAssertion())),
+                Step(id: "home", .assertScreen(ScreenAssertion(path: "/plans/baselines/home.png"))),
+            ])
+        var combination = MatrixCombination()
+        combination.locale = "de_DE"
+        combination.appearance = .dark
+        combination.contentSize = .extraLarge
+
+        let swept = try plan.run(variables: [:]).sweeping(combination, simulator: true)
+
+        XCTAssertEqual(
+            swept.steps.map { $0.id ?? "" },
+            ["matrix-contentSize", "launch", "idle-waits", "matrix-appearance", "layout", "home"])
+        guard case .launch(let launch) = swept.steps[1].command else { return XCTFail("no launch") }
+        XCTAssertEqual(launch.arguments, ["-x"] + combination.launchArguments)
+        guard case .assertLayout(let layout) = swept.steps[4].command,
+            case .assertScreen(let baseline) = swept.steps[5].command
+        else { return XCTFail("the checks changed") }
+        XCTAssertEqual(layout.reading.languages, ["de-DE", "en-US"])
+        XCTAssertEqual(baseline.path, "/plans/baselines/de_DE-dark-extra-large/home.png")
+        XCTAssertEqual(
+            try plan.run(variables: [:]).sweeping(combination, simulator: false).steps.first?.id, "launch")
+    }
+
+    /// Fails if a locale reaches a plan that keeps its running app, which
+    /// would play in the language it already shows.
+    func testASweepWithLaunchArgumentsNeedsALaunch() throws {
+        var combination = MatrixCombination()
+        combination.pseudo = .doubleLength
+        let plan = Plan(bundleIdentifier: "a", commands: [Step(.screenshot)])
+        XCTAssertThrowsError(try plan.run(variables: [:]).sweeping(combination, simulator: false))
+        combination = MatrixCombination()
+        combination.orientation = .landscapeLeft
+        XCTAssertEqual(
+            try plan.run(variables: [:]).sweeping(combination, simulator: false).steps.map { $0.id ?? "" },
+            ["activate", "idle-waits", "matrix-orientation", "1-screenshot"])
     }
 }

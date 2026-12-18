@@ -51,6 +51,14 @@ public struct Drag: Sendable, Equatable {
     }
 }
 
+/// What adjust sets an element to.
+public enum Adjustment: Sendable, Equatable {
+    /// The text of the row a picker wheel scrolls to.
+    case value(String)
+    /// A slider's position, from 0 to 1.
+    case position(Double)
+}
+
 /// Finger paths played as one synthesized event. Each finger's first sample
 /// presses it down and its last lifts it. Fingers whose times overlap touch
 /// together.
@@ -97,7 +105,13 @@ public enum Command: Sendable, Equatable {
     case activate(bundleIdentifier: String)
     /// Acts on the app from now on, without changing its state.
     case target(bundleIdentifier: String)
+    /// Ends the app's process at once, without the app's lifecycle events.
     case terminate
+    /// Swipes the app's cards away in the app switcher, as a person
+    /// force-closes it. An app in front resigns active, enters the
+    /// background and gets applicationWillTerminate. A suspended app gets no
+    /// callbacks.
+    case forceClose
     /// False stops XCTest waiting for the app to idle before and after each
     /// action, until a later idleWaits true.
     case idleWaits(enabled: Bool)
@@ -107,6 +121,8 @@ public enum Command: Sendable, Equatable {
     /// Fails unless the selector's element, or its count of matches, meets
     /// the expectation within the query's timeout.
     case assert(ElementQuery, ElementExpectation)
+    /// Fails unless a snapshot within timeout matches the template.
+    case assertTree(TreeTemplateSource, timeout: Double)
     case tap(ElementQuery)
     case doubleTap(ElementQuery)
     case press(ElementQuery, seconds: Double)
@@ -121,6 +137,9 @@ public enum Command: Sendable, Equatable {
     /// as a row's Delete, and fails with the element's actions when it has
     /// none of that name.
     case accessibilityAction(ElementQuery, name: String)
+    /// Scrolls a picker wheel to a value or moves a slider to a position,
+    /// and fails unless the element then shows it.
+    case adjust(ElementQuery, Adjustment)
     case swipe(SwipeDirection, on: ElementSelector?)
     /// Swipes the selector's within element, or the app, until the
     /// selector's element shows inside it, at most maxSwipes times.
@@ -167,6 +186,17 @@ public enum Command: Sendable, Equatable {
     /// Enrolls a simulator in Face ID or Touch ID, or answers its prompt, from
     /// the Mac.
     case biometric(BiometricEvent)
+    /// Removes every item from a simulator's keychain, from the Mac.
+    case resetKeychain
+    /// Adds photos, videos and contacts to a simulator's library, from the
+    /// Mac.
+    case addMedia(paths: [String])
+    /// Sets a simulator's preferred content size, which it keeps, from the
+    /// Mac.
+    case contentSize(ContentSize)
+    /// Turns a simulator's Increase Contrast on or off, which it keeps, from
+    /// the Mac.
+    case increaseContrast(enabled: Bool)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -188,6 +218,11 @@ public enum Command: Sendable, Equatable {
     case find(ScreenSearch)
     /// Compares a region of a screenshot with a reference image, on the Mac.
     case compare(ScreenComparison)
+    /// Compares the whole screenshot with a baseline image, on the Mac.
+    case assertScreen(ScreenAssertion)
+    /// Checks the screen for truncated text, overlapping controls and
+    /// controls off the screen, from the tree and OCR on the Mac.
+    case assertLayout(LayoutAssertion)
     /// Waits on the frames stream until the screen settles or shows text, on
     /// the Mac.
     case waitScreen(ScreenWait)
@@ -201,11 +236,13 @@ public enum Command: Sendable, Equatable {
         case .activate: "activate"
         case .target: "target"
         case .terminate: "terminate"
+        case .forceClose: "forceClose"
         case .idleWaits: "idleWaits"
         case .wait: "wait"
         case .waitGone: "waitGone"
         case .exists: "exists"
         case .assert: "assert"
+        case .assertTree: "assertTree"
         case .tap: "tap"
         case .doubleTap: "doubleTap"
         case .press: "press"
@@ -213,6 +250,7 @@ public enum Command: Sendable, Equatable {
         case .key: "key"
         case .hideKeyboard: "hideKeyboard"
         case .accessibilityAction: "accessibilityAction"
+        case .adjust: "adjust"
         case .swipe: "swipe"
         case .scrollTo: "scrollTo"
         case .tapAt: "tapAt"
@@ -235,6 +273,10 @@ public enum Command: Sendable, Equatable {
         case .statusBar: "statusBar"
         case .clipboard: "clipboard"
         case .biometric: "biometric"
+        case .resetKeychain: "keychain"
+        case .addMedia: "addMedia"
+        case .contentSize: "contentSize"
+        case .increaseContrast: "increaseContrast"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -246,6 +288,8 @@ public enum Command: Sendable, Equatable {
         case .see: "see"
         case .find: "find"
         case .compare: "compare"
+        case .assertScreen: "assertScreen"
+        case .assertLayout: "assertLayout"
         case .waitScreen: "waitScreen"
         case .runPlan: "runPlan"
         }
@@ -256,7 +300,8 @@ public enum Command: Sendable, Equatable {
     public var runsOnHost: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .see, .find, .compare, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
+            .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -280,7 +325,7 @@ public enum Command: Sendable, Equatable {
     public var needsSession: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast:
             false
         default: true
         }
@@ -290,15 +335,19 @@ public enum Command: Sendable, Equatable {
     /// screen is worth reporting.
     public var changesScreen: Bool {
         switch self {
-        case .launch, .activate, .terminate, .tap, .doubleTap, .press, .type, .key, .hideKeyboard, .accessibilityAction,
-            .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri, .appearance,
+        case .launch, .activate, .terminate, .forceClose, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+            .accessibilityAction,
+            .adjust, .swipe, .scrollTo, .tapAt, .drag, .gesture, .orientation, .button, .alert, .openURL, .siri,
+            .appearance,
             .show:
             true
-        case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .elementAt, .pause, .waitStable, .location,
+        case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .assertTree, .elementAt, .pause, .waitStable,
+            .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
-            .clipboard, .biometric, .screenshot, .describe, .tree,
+            .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .screenshot,
+            .describe, .tree,
             .audit,
-            .see, .find, .compare, .waitScreen, .runPlan:
+            .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             false
         }
     }
@@ -366,8 +415,9 @@ extension Command: Codable {
         case fast, languages, minimumTextHeight, controls, icons, objects, barcodes, overlay
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
-        case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions
-        case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName
+        case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
+        case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
+        case mask, maximumDifference, reset, paths, size, ignore
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -376,16 +426,19 @@ extension Command: Codable {
     /// these and no others.
     static let fields: [String: Set<Key>] = [
         "launch": [.bundleIdentifier, .arguments, .environment, .console], "activate": [.bundleIdentifier],
-        "target": [.bundleIdentifier], "terminate": [], "idleWaits": [.enabled], "wait": [.selector, .timeout],
+        "target": [.bundleIdentifier], "terminate": [], "forceClose": [], "idleWaits": [.enabled],
+        "wait": [.selector, .timeout],
         "waitGone": [.selector, .timeout], "exists": [.selector],
         "assert": [
             .selector, .timeout, .exists, .count, .value, .label, .valueContains, .labelContains, .enabled, .selected,
             .hittable,
         ],
+        "assertTree": [.template, .path, .timeout],
         "tap": [.selector, .timeout],
         "doubleTap": [.selector, .timeout], "press": [.selector, .timeout, .seconds],
         "type": [.selector, .timeout, .text, .clear], "key": [.key], "hideKeyboard": [],
         "accessibilityAction": [.selector, .timeout, .name],
+        "adjust": [.selector, .timeout, .value, .position],
         "swipe": [.direction, .selector],
         "scrollTo": [.selector, .direction, .maxSwipes],
         "tapAt": [.x, .y, .space], "elementAt": [.x, .y, .space],
@@ -398,6 +451,7 @@ extension Command: Codable {
         "push": [.bundleIdentifier, .payload, .path],
         "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
         "clipboard": [.text], "biometric": [.event],
+        "keychain": [.reset], "addMedia": [.paths], "contentSize": [.size], "increaseContrast": [.enabled],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -405,6 +459,8 @@ extension Command: Codable {
             .overlay,
         ]),
         "compare": [.reference, .region, .space, .minimumScore, .overlay],
+        "assertScreen": [.path, .mask, .space, .maximumDifference, .timeout],
+        "assertLayout": [.ignore, .fast, .languages, .minimumTextHeight, .overlay],
         "waitScreen": readingFields.union([.text, .gone, .minimumScore, .quiet, .longest, .timeout]),
         "runPlan": [.path, .variables],
     ]
@@ -469,6 +525,7 @@ extension Command: Codable {
         case "activate": self = .activate(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "target": self = .target(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "terminate": self = .terminate
+        case "forceClose": self = .forceClose
         case "idleWaits": self = .idleWaits(enabled: try c.decode(Bool.self, forKey: .enabled))
         case "wait": self = .wait(try query())
         case "waitGone": self = .waitGone(try query())
@@ -487,6 +544,24 @@ extension Command: Codable {
                 hittable: try c.decodeIfPresent(Bool.self, forKey: .hittable))
             self = .assert(
                 query, try validated(expectation) { expectation in { try expectation.validate(for: query.selector) } })
+        case "assertTree":
+            let text = try c.decodeIfPresent(String.self, forKey: .template)
+            let path = try c.decodeIfPresent(String.self, forKey: .path)
+            let source: TreeTemplateSource
+            switch (text, path) {
+            case (let text?, nil):
+                do {
+                    source = .template(try TreeTemplate(text))
+                } catch let error as CommandError {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .template, in: c, debugDescription: error.message)
+                }
+            case (nil, let path?): source = .path(path)
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .template, in: c, debugDescription: "assertTree needs a template or a path, not both")
+            }
+            self = .assertTree(source, timeout: try seconds(.timeout, default: 0))
         case "tap": self = .tap(try query())
         case "doubleTap": self = .doubleTap(try query())
         case "press": self = .press(try query(), seconds: try seconds(.seconds, default: 1))
@@ -506,6 +581,22 @@ extension Command: Codable {
         case "hideKeyboard": self = .hideKeyboard
         case "accessibilityAction":
             self = .accessibilityAction(try query(), name: try c.decode(String.self, forKey: .name))
+        case "adjust":
+            let value = try c.decodeIfPresent(String.self, forKey: .value)
+            let position = try c.decodeIfPresent(Double.self, forKey: .position)
+            switch (value, position) {
+            case (let value?, nil): self = .adjust(try query(), .value(value))
+            case (nil, let position?):
+                guard (0...1).contains(position) else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .position, in: c, debugDescription: "position must be from 0 to 1")
+                }
+                self = .adjust(try query(), .position(position))
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .value, in: c,
+                    debugDescription: "adjust takes value, for a picker wheel, or position, for a slider")
+            }
         case "swipe":
             self = .swipe(
                 try c.decode(SwipeDirection.self, forKey: .direction),
@@ -610,6 +701,21 @@ extension Command: Codable {
             }
         case "clipboard": self = .clipboard(try c.decodeIfPresent(String.self, forKey: .text))
         case "biometric": self = .biometric(try c.decode(BiometricEvent.self, forKey: .event))
+        case "keychain":
+            guard try c.decode(Bool.self, forKey: .reset) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .reset, in: c, debugDescription: "keychain takes reset: true")
+            }
+            self = .resetKeychain
+        case "addMedia":
+            let paths = try c.decode([String].self, forKey: .paths)
+            guard !paths.isEmpty else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .paths, in: c, debugDescription: "addMedia needs at least one path")
+            }
+            self = .addMedia(paths: paths)
+        case "contentSize": self = .contentSize(try c.decode(ContentSize.self, forKey: .size))
+        case "increaseContrast": self = .increaseContrast(enabled: try c.decode(Bool.self, forKey: .enabled))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -653,6 +759,19 @@ extension Command: Codable {
             try optional(.minimumScore, &comparison.minimumScore)
             try optional(.overlay, &comparison.overlay)
             self = .compare(try validated(comparison, ScreenComparison.validate))
+        case "assertScreen":
+            var assertion = ScreenAssertion(path: try c.decode(String.self, forKey: .path))
+            try optional(.mask, &assertion.mask)
+            assertion.space = space
+            try optional(.maximumDifference, &assertion.maximumDifference)
+            assertion.timeout = try seconds(.timeout, default: 0)
+            self = .assertScreen(try validated(assertion, ScreenAssertion.validate))
+        case "assertLayout":
+            var assertion = LayoutAssertion()
+            try optional(.ignore, &assertion.ignore)
+            try optional(.overlay, &assertion.overlay)
+            assertion.reading = try reading()
+            self = .assertLayout(try validated(assertion, LayoutAssertion.validate))
         case "waitScreen":
             var wait = ScreenWait(text: try c.decodeIfPresent(String.self, forKey: .text))
             try optional(.gone, &wait.gone)
@@ -695,7 +814,7 @@ extension Command: Codable {
         case .resetApp(let bundleIdentifier, let path):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
             try c.encodeIfPresent(path, forKey: .path)
-        case .idleWaits(let enabled): try c.encode(enabled, forKey: .enabled)
+        case .idleWaits(let enabled), .increaseContrast(let enabled): try c.encode(enabled, forKey: .enabled)
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)
         case .assert(let q, let expectation):
@@ -709,6 +828,12 @@ extension Command: Codable {
             try c.encodeIfPresent(expectation.enabled, forKey: .enabled)
             try c.encodeIfPresent(expectation.selected, forKey: .selected)
             try c.encodeIfPresent(expectation.hittable, forKey: .hittable)
+        case .assertTree(let source, let timeout):
+            switch source {
+            case .template(let template): try c.encode(template.text, forKey: .template)
+            case .path(let path): try c.encode(path, forKey: .path)
+            }
+            try c.encode(timeout, forKey: .timeout)
         case .press(let q, let seconds):
             try query(q)
             try c.encode(seconds, forKey: .seconds)
@@ -720,6 +845,12 @@ extension Command: Codable {
         case .accessibilityAction(let q, let name):
             try query(q)
             try c.encode(name, forKey: .name)
+        case .adjust(let q, .value(let value)):
+            try query(q)
+            try c.encode(value, forKey: .value)
+        case .adjust(let q, .position(let position)):
+            try query(q)
+            try c.encode(position, forKey: .position)
         case .swipe(let direction, let selector):
             try c.encode(direction, forKey: .direction)
             try c.encodeIfPresent(selector, forKey: .selector)
@@ -785,6 +916,9 @@ extension Command: Codable {
             try c.encodeIfPresent(override.operatorName, forKey: .operatorName)
         case .clipboard(let text): try c.encodeIfPresent(text, forKey: .text)
         case .biometric(let event): try c.encode(event, forKey: .event)
+        case .resetKeychain: try c.encode(true, forKey: .reset)
+        case .addMedia(let paths): try c.encode(paths, forKey: .paths)
+        case .contentSize(let size): try c.encode(size, forKey: .size)
         case .openURL(let url): try c.encode(url.absoluteString, forKey: .url)
         case .siri(let text): try c.encode(text, forKey: .text)
         case .appearance(let appearance): try c.encode(appearance, forKey: .appearance)
@@ -810,6 +944,18 @@ extension Command: Codable {
             try c.encode(comparison.space, forKey: .space)
             try c.encode(comparison.minimumScore, forKey: .minimumScore)
             try c.encode(comparison.overlay, forKey: .overlay)
+        case .assertScreen(let assertion):
+            try c.encode(assertion.path, forKey: .path)
+            try c.encode(assertion.mask, forKey: .mask)
+            try c.encode(assertion.space, forKey: .space)
+            try c.encode(assertion.maximumDifference, forKey: .maximumDifference)
+            try c.encode(assertion.timeout, forKey: .timeout)
+        case .assertLayout(let assertion):
+            if !assertion.ignore.isEmpty { try c.encode(assertion.ignore, forKey: .ignore) }
+            try c.encode(assertion.overlay, forKey: .overlay)
+            try c.encode(assertion.reading.fast, forKey: .fast)
+            try c.encode(assertion.reading.languages, forKey: .languages)
+            try c.encode(assertion.reading.minimumTextHeight, forKey: .minimumTextHeight)
         case .waitScreen(let wait):
             try c.encodeIfPresent(wait.text, forKey: .text)
             try c.encode(wait.gone, forKey: .gone)
@@ -821,7 +967,7 @@ extension Command: Codable {
         case .runPlan(let call):
             try c.encode(call.path, forKey: .path)
             try c.encode(call.variables, forKey: .variables)
-        case .terminate, .hideKeyboard, .screenshot, .describe, .audit, .clearLocation: break
+        case .terminate, .forceClose, .hideKeyboard, .screenshot, .describe, .audit, .clearLocation: break
         }
         func encode(_ reading: ScreenReading) throws { try reading.encode(to: encoder) }
     }
@@ -831,7 +977,7 @@ extension Command {
     public var selector: ElementSelector? {
         switch self {
         case .wait(let query), .waitGone(let query), .tap(let query), .doubleTap(let query), .press(let query, _),
-            .assert(let query, _), .accessibilityAction(let query, _):
+            .assert(let query, _), .accessibilityAction(let query, _), .adjust(let query, _):
             query.selector
         case .type(let query, _, _): query?.selector
         case .exists(let selector), .scrollTo(let selector, _, _): selector
@@ -852,6 +998,7 @@ extension Command {
         case .exists: return .exists(selector)
         case .assert(let q, let expectation): return .assert(query(q), expectation)
         case .accessibilityAction(let q, let name): return .accessibilityAction(query(q), name: name)
+        case .adjust(let q, let adjustment): return .adjust(query(q), adjustment)
         case .swipe(let direction, .some): return .swipe(direction, on: selector)
         case .scrollTo(_, let direction, let maxSwipes):
             return .scrollTo(selector, direction: direction, maxSwipes: maxSwipes)

@@ -17,11 +17,12 @@ enum MCPToolCatalog {
         or gesture whose coordinates came from a screenshot takes its path as "screenshot", so that it does not \
         act where the screen has moved since.
         6. Wait with waitStable or wait, not pause.
-        7. On a screen the tree does not describe, such as a game or a map, read it with see, and act and wait \
+        7. Where the tree misses a screen, such as a game or a map, read it with see, and act and wait \
         with a selector of text or an image: {"text": "Play"}, which finds it on a screenshot.
         8. Call journal for a summary of the session, with since set to the last call's next for what is new.
         9. To replay a flow, call journal with mark {"start": name} before it and {"stop": name} after it, then \
         with exportPlan and marked. Replay it with run_plan.
+        10. When a step fails or the app crashes, call report for a bug bundle with a replayable plan.
         A tool starts the device's session when it has none. The sessions the server started stop when it exits.
         """
 
@@ -51,51 +52,53 @@ enum MCPToolCatalog {
         tool(
             "run_steps",
             """
-            Run steps on an app in order until one fails. A step is {"action": ..., fields}. An unknown \
-            field fails the call and lists the action's fields.
-            Each result has status, appState and output. An action also has changes: added lines, changed attributes \
-            by ref, moved groups, removed refs. appExited, crash and logErrors report a crash and new log errors. A \
-            failed step has context: the interactive tree and the elements closest to its selector.
-            Any step: "id" names its result. "optional": true reports a failure as skipped and goes on. "retry": \
-            {"times", "delay" 0.5} replays a failed step whose action did not run, for reads, tap, doubleTap and \
-            press. "whenUnchanged": true also replays a tap, doubleTap or press that ran and changed nothing.
+            Run steps on an app until one fails. A step is {"action": ..., fields}. An unknown \
+            field fails, listing the valid ones.
+            A result has status, appState, output, and for an action changes (added, changed, moved and removed \
+            elements). appExited, crash and logErrors report a crash and new log errors. A \
+            failed step has context: the interactive tree and elements near its selector.
+            Any step takes id, optional and retry.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
-            whole-text regex), and within (an ancestor's selector). On a screen the tree does not describe, tap, \
+            whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, matched on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
-            accessibilityAction (also name, from tree with actions). type (text, and selector with timeout 5 or none \
+            accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
+            slider position 0 to 1). type (text, and selector with timeout 5 or none \
             for the focused element; clear: true empties the field first, and text may be left out). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
-            or count) fails with the actual values.
+            or count) fails with the actual values. assertTree (template or path, timeout 0; lines \
+            as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
-            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element, \
-            or the app, until the element shows, and returns it with its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
+            or the app until the element shows, and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
-            (touches: each finger a list of {x, y, t}). On these three, "screenshot" names the screenshot the coordinates \
-            came from: the step fails without touching where the screen changed since. space: points (default), \
-            normalized from 0 to 1, or pixels of a full screenshot, which gesture does not take.
-            Wait: waitStable (quiet 0.3, timeout 5) waits until the tree holds still. pause (seconds).
-            Device: orientation (orientation: portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp or \
-            faceDown). location (latitude, longitude). locationRoute (waypoints [{latitude, longitude}], speed in m/s, \
-            interval in s or distance in m). clearLocation.
+            (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot: \
+            the step fails if the screen changed there. space: points (default), \
+            normalized 0 to 1, or pixels of a full screenshot (not for gesture).
+            Wait: waitStable (quiet 0.3, timeout 5) until the tree is still. pause (seconds).
+            Device: orientation (orientation). location (latitude, longitude). locationRoute (waypoints \
+            [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
             System, over the app in front: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
             notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps that label on the front alert, SpringBoard's or \
-            the app's.
+            initialState none. alert (button, timeout 5) taps it on SpringBoard's or the app's front alert.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
             cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
-            enroll, unenroll, match or fail): match and fail answer the prompt in front.
+            enroll, unenroll, match or fail): match and fail answer the prompt in front. keychain (reset true). \
+            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally.
             App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
-            terminate. idleWaits (enabled). install (path of a .app or .ipa on the Mac). resetApp (bundleIdentifier, \
-            and path on a device) reinstalls the app to clear its data.
-            Read: screenshot returns an image. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
-            see, find, compare and waitScreen take the fields of their tools.
-            Plan: runPlan (path, variables) plays another plan file's start step and commands in place. ${NAME} in a \
-            step's strings takes its value from variables or the server's environment.
+            terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path on the Mac). \
+            resetApp (bundleIdentifier, \
+            path on a device) reinstalls the app, clearing its data.
+            Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
+            see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \
+            {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing. \
+            assertLayout (ignore [selector]) fails on truncated text, overlaps and off-screen controls.
+            Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
+            step's strings comes from variables or the server's environment.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
@@ -135,6 +138,9 @@ enum MCPToolCatalog {
                 ]),
                 "variables": variablesProperty,
                 "secrets": secretsProperty,
+                "trace": string(
+                    "An Instruments template, such as Time Profiler: xctrace records the app on a device, which must be "
+                        + "development-signed, as run --trace does. The report's trace names the trace."),
                 "steps": .object([
                     "type": .string("array"),
                     "items": .object([
@@ -144,6 +150,28 @@ enum MCPToolCatalog {
                             "action": .object([
                                 "type": .string("string"), "enum": .array(Command.actions.sorted().map { .string($0) }),
                             ]), "id": string("Names the result."),
+                            "optional": boolean("True reports a failure as skipped and goes on."),
+                            "orientation": .object([
+                                "type": .string("string"),
+                                "enum": .array(DeviceOrientation.allCases.map { .string($0.rawValue) }),
+                            ]),
+                            "size": .object([
+                                "type": .string("string"),
+                                "enum": .array(ContentSize.allCases.map { .string($0.rawValue) }),
+                                "description": .string("contentSize's category. large is the default."),
+                            ]),
+                            "measure": boolean(
+                                "True on a tap, doubleTap, press, tapAt or gesture reports measurement: response and "
+                                    + "settled, seconds from the touch to the screen's first change and to its rest."),
+                            "maximumResponse": number(
+                                "Fails a measured step whose response is slower, in seconds. Implies measure."),
+                            "retry": .object([
+                                "type": .string("object"),
+                                "description": .string(
+                                    "{\"times\", \"delay\" 0.5} replays a failed step whose action did not run, for "
+                                        + "reads, tap, doubleTap and press. \"whenUnchanged\": true also replays a tap, "
+                                        + "doubleTap or press that ran and changed nothing."),
+                            ]),
                         ]),
                     ]),
                 ]),
@@ -154,7 +182,8 @@ enum MCPToolCatalog {
             Run a plan file, such as a saved login flow, in the device's session, as the CLI's run does. Returns \
             succeeded, the count of steps played with the finally steps, the first failed step with its error and \
             context, and the last command's changes. \
-            The full report stays in report.json in the run's directory, whose path the reply gives.
+            The full report stays in report.json in the run's directory, whose path the reply gives. A plan with \
+            devices runs in a session on each, its steps in order across them, without device.
             """,
             [
                 "device": deviceProperty,
@@ -162,7 +191,85 @@ enum MCPToolCatalog {
                 "variables": variablesProperty,
                 "secrets": secretsProperty,
                 "verbose": boolean("Return every step's result, as run_steps does."),
+                "updateBaselines": boolean(
+                    "Rewrite each assertScreen baseline that differs, as run --update-baselines does."),
+                "measure": boolean(
+                    "Measure the screen's response to each tap, doubleTap, press, tapAt and gesture, as run "
+                        + "--measure does."),
+                "screenshotEach": boolean(
+                    "Capture the screenshot and the tree after each step, for diff_runs, as run --screenshot-each "
+                        + "does."),
             ], required: ["path"]),
+        tool(
+            "diff_runs",
+            """
+            Compare two run directories of one plan played with screenshotEach, such as the base build's and \
+            the change's, as the CLI's diff does. Steps match by id. A step changed when its tree gained, lost \
+            or changed an element, matched by identifier, then by type and label, or when more of its screenshot \
+            than maximumDifference differs outside the masks. Writes both screenshots and the diff image of each \
+            changed step, and diff.md for a pull request comment, into output. Returns the changed steps with \
+            their tree changes and pixel shares, and the steps only one run has.
+            """,
+            [
+                "a": string("Run A's directory, as run_plan's report gives it."),
+                "b": string("Run B's directory."),
+                "output": string("An empty or new directory to write. Defaults to diff in the working directory."),
+                "mask": .object([
+                    "type": .string("array"), "items": .object(["type": .string("object")]),
+                    "description": .string(
+                        "Parts of the screen to leave out, as assertScreen's masks: {selector} or {region}."),
+                ]),
+                "space": string("points, pixels or normalized: what the masks' regions are in. Defaults to points."),
+                "maximumDifference": number(
+                    "The share of a screenshot's pixels that may differ, from 0 to 1. Defaults to 0.001."),
+                "frameTolerance": integer("Points a frame may move or resize without a change. Defaults to 2."),
+            ], required: ["a", "b"], readOnly: true),
+        tool(
+            "crawl",
+            """
+            Walk an app's screens breadth first from its launch, as the CLI's crawl does: tap each button, link, \
+            cell, tab and menu item a screen shows, and type into a field that variables names by its identifier, \
+            label or placeholder. On each new screen it saves a screenshot, runs the accessibility audit and keeps \
+            the log errors. It writes graph.json with the screens, the edges and their findings, and a plan per \
+            screen that reaches it, into output. It never taps what the default deny pattern or deny matches: \
+            delete, sign out, reset, purchase and the like. It takes minutes: bound it with maxScreens, maxDepth \
+            and seconds. Returns counts of screens, edges, crashes, screens with audit issues and with log errors.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "deny": string("A regular expression of labels and identifiers never to tap, besides the default."),
+                "maxScreens": integer("Stop once the crawl has found this many screens. Defaults to 30."),
+                "maxDepth": integer("Walk no further than this many actions from the first screen. Defaults to 3."),
+                "seconds": number("Stop after this many seconds. Defaults to 600."),
+                "variables": .object([
+                    "type": .string("object"), "additionalProperties": .object(["type": .string("string")]),
+                    "description": .string("Text to type, by a field's identifier, label or placeholder."),
+                ]),
+                "output": string(
+                    "The directory to write into, relative to the server's working directory. Defaults to crawl."),
+                "checkPlans": boolean(
+                    "Replay each screen's plan after the crawl, and check that it ends on the screen."),
+            ], required: ["bundleIdentifier"]),
+        tool(
+            "deep_links",
+            """
+            Open each of an app's deep links as the CLI's deep-links does: terminate the app, open the URL as the \
+            system does, wait for the screen to settle, screenshot it, and with the app in front read its titles \
+            and run the accessibility audit. Returns each link's apps in front, crash, titles, audit issues, log \
+            errors and findings, such as Safari in front for a universal link whose domain's association is not \
+            set up. It writes report.json and screens/NN.png into output. With fromApp instead of urls, it opens \
+            nothing and returns a built app's URL schemes and associated domains, as a starting list of links.
+            """,
+            [
+                "device": deviceProperty, "bundleIdentifier": bundleProperty,
+                "urls": .object([
+                    "type": .string("array"), "items": .object(["type": .string("string")]),
+                    "description": .string("The URLs to open, each with its scheme."),
+                ]),
+                "fromApp": string("A built .app on the Mac, relative to the server's working directory."),
+                "output": string(
+                    "The directory to write into, relative to the server's working directory. Defaults to deep-links."),
+            ]),
         tool(
             "screenshot",
             """
@@ -207,6 +314,8 @@ enum MCPToolCatalog {
                     "type": .string("string"), "enum": .array([.string("text"), .string("json")]),
                     "description": .string("json returns every element with all its attributes, many times larger."),
                 ]),
+                "template": boolean(
+                    "Return the lines as an assertTree step's template: without refs and frames, with whole texts."),
             ], required: ["bundleIdentifier"], readOnly: true),
         tool(
             "element_at",
@@ -335,11 +444,12 @@ enum MCPToolCatalog {
         tool(
             "journal",
             """
-            Summarize the device's session: failures, crashes, marks, runs, the most frequent log errors and the \
-            last steps. Each entry shows its sequence number, and the summary ends with next, the cursor for since. \
+            Summarize the device's session: failures, crashes, marks, notes, runs, the most frequent log errors and \
+            the last steps. Each entry shows its sequence number, and the summary ends with next, the cursor for since. \
             exportPlan writes the steps whose action ran as a plan that replays them, without read-only steps and \
             prologue steps that repeat the app's state. run, lastRun or marked limits it to one run or mark. \
-            mark starts or stops a named range of the journal, and does nothing else.
+            mark starts or stops a named range of the journal, and does nothing else. note adds a note at the \
+            current time, and does nothing else.
             """,
             [
                 "device": deviceProperty, "exportPlan": string("A path for the plan."),
@@ -354,6 +464,25 @@ enum MCPToolCatalog {
                     "description": .string(
                         "{\"start\": name} or {\"stop\": name}. Marks nest, and do not overlap partly."),
                 ]),
+                "note": string("A note's text: why this moment matters. Plans exported from the journal leave it out."),
+            ]),
+        tool(
+            "report",
+            """
+            Write a bug report of the session's last failed step or crash, or of the one run, lastRun or seq names, \
+            into report-<seq> in the session directory. It holds repro.json, the plan that replays the steps from \
+            the app's last launch to the failure, clip.mp4 from the recording that ran then, the screen and tree \
+            after the failure, the crash report, log-errors.txt, and report.md to paste into an issue. Returns \
+            the files, and what the report has none of and why.
+            """,
+            [
+                "device": deviceProperty, "run": string("Report the first failure of this run."),
+                "lastRun": boolean("Report the first failure of the last run."),
+                "seq": integer("Report the failed step at this sequence number."),
+                "seconds": number(
+                    "Seconds before the failure that the clip, log errors and notes cover. Defaults to 10."),
+                "output": string(
+                    "An empty or new directory to write. Defaults to report-<seq> in the session directory."),
             ]),
     ]
 

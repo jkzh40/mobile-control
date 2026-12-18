@@ -140,6 +140,75 @@ final class SessionTests: XCTestCase {
 }
 
 extension SessionTests {
+    /// Fails when a step plays on another device's runner, out of the plan's
+    /// order, or when a journal lacks what an export of the whole run from
+    /// it needs.
+    func testAPlanWithDevicesPlaysInOrderAcrossSessionsAndExportsFromEither() throws {
+        let played = Locked<[String]>([])
+        func runner(_ name: String) throws -> FakeRunner {
+            try FakeRunner { step in
+                played.modify { $0.append("\(name) \(step.id ?? "")") }
+                return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: nil)
+            }
+        }
+        let sender = try runner("sender")
+        let receiver = try runner("receiver")
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(directory: root.appending(path: "sessions"))
+        let artifacts = root.appending(path: "run")
+        func label(_ text: String) -> ElementQuery { ElementQuery(ElementSelector(label: text)) }
+        let plan = Plan(
+            bundleIdentifier: "com.example.app", initialState: .none,
+            commands: [
+                Step(id: "send", .tap(label("Send")), device: "sender"),
+                Step(id: "arrives", .wait(label("Hello")), device: "receiver"),
+                Step(id: "done", .tap(label("Done")), device: "sender"),
+            ], finally: [Step(id: "close", .tap(label("Close")), device: "receiver")],
+            devices: ["sender": "Jack's iPad", "receiver": "iPhone 17"])
+        let senderSession = sender.session(directory: root.appending(path: "sender"))
+        let receiverSession = receiver.session(directory: root.appending(path: "receiver"))
+        for session in [senderSession, receiverSession] {
+            try FileManager.default.createDirectory(at: session.directory, withIntermediateDirectories: true)
+        }
+
+        let results = try StepRunner.run(
+            try plan.run(variables: [:]),
+            on: [
+                "sender": StepRunner(session: senderSession, store: store, artifacts: artifacts),
+                "receiver": StepRunner(session: receiverSession, store: store, artifacts: artifacts),
+            ])
+
+        XCTAssertEqual(
+            played.get(),
+            [
+                "receiver receiver/target", "receiver receiver/idle-waits", "sender sender/target",
+                "sender sender/idle-waits", "sender send", "receiver arrives", "sender done", "receiver close",
+            ])
+        XCTAssertEqual(
+            (results.results + results.finally).map { "\($0.device ?? "-") \($0.id)" }, played.get())
+        XCTAssertEqual(
+            try receiverSession.journal.entries().compactMap(\.result?.id),
+            ["receiver/target", "receiver/idle-waits", "arrives", "close"])
+        for session in [senderSession, receiverSession] {
+            let file = root.appending(path: "\(session.directory.lastPathComponent).json")
+            _ = try JournalExport.writePlan(try session.journal.entries(), range: .lastRun, to: file)
+            let exported = try Plan.read(file)
+            XCTAssertEqual(exported.devices, plan.devices)
+            XCTAssertEqual(
+                exported.commands.map { "\($0.device ?? "-") \($0.command.action)" },
+                ["sender tap", "receiver wait", "sender tap", "receiver tap"])
+        }
+
+        _ = try StepRunner(session: senderSession, store: store, artifacts: artifacts).run(
+            PlanRun(steps: [Step(id: "again", .tap(label("Send")))]))
+        let whole = root.appending(path: "whole.json")
+        _ = try JournalExport.writePlan(try senderSession.journal.entries(), to: whole)
+        let exported = try Plan.read(whole)
+        XCTAssertEqual(exported.devices, [:])
+        XCTAssertEqual(exported.commands.map(\.device), [nil, nil, nil])
+    }
+
     /// An agent's next call after a failure is a tree, so the failure brings
     /// the interactive tree and the element the selector may have meant.
     func testAFailedTapReturnsTheInteractiveTreeAsContext() throws {
@@ -281,6 +350,53 @@ extension SessionTests {
         XCTAssertEqual(try session.journal.entries().last?.step?.command, .type(nil, text: "${PASSWORD}"))
     }
 
+    /// Fails when a capture keeps a secret's value in its tree, when the
+    /// prologue gets a capture, or when a finally step loses its capture.
+    func testEachStepsCaptureHidesSecretsAndSkipsThePrologue() throws {
+        let screen = try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 20, y: 20))
+        let tree = ElementNode(
+            type: "application", identifier: "", label: "", title: "", value: nil, placeholder: nil, enabled: true,
+            selected: false, frame: Frame(x: 0, y: 0, width: 150, height: 150),
+            children: [
+                ElementNode(
+                    type: "textField", identifier: "code", label: "Code", title: "", value: "zebra7", placeholder: nil,
+                    enabled: true, selected: false, frame: Frame(x: 10, y: 10, width: 100, height: 20), children: nil)
+            ])
+        let runner = try FakeRunner { step in
+            let output: Output? =
+                switch step.command {
+                case .screenshot: .artifact(Artifact(fileExtension: "png", data: screen, scale: 2))
+                case .tree: .tree(tree)
+                default: nil
+                }
+            return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: output)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = root.appending(path: "run")
+        var planned = PlanRun(
+            steps: [
+                Step(id: "launch", .target(bundleIdentifier: "com.example.app"), isPrologue: true),
+                Step(id: "code", .type(nil, text: "${CODE}")),
+            ],
+            finally: [Step(id: "restore", .appearance(.light))], variables: ["CODE": "zebra7"], secrets: ["CODE"])
+        planned.capturesEachStep = true
+
+        _ = try StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts
+        )
+        .run(planned)
+
+        let captures = try StepCapture.read(in: artifacts)
+        XCTAssertEqual(captures.map(\.capture.id), ["code", "restore"])
+        for name in captures.map(\.name) {
+            let json = try String(
+                contentsOf: artifacts.appending(path: name + StepCapture.suffix + ".json"), encoding: .utf8)
+            XCTAssertFalse(json.contains("zebra7"), name)
+            XCTAssertTrue(json.contains("${CODE}"), name)
+        }
+    }
+
     /// A second run in the session lists only the log error no earlier
     /// result listed, and the journal keeps every step's errors.
     func testLogErrorsAreListedOnceASessionAndJournaledInFull() throws {
@@ -357,6 +473,84 @@ extension SessionTests {
         XCTAssertEqual(fresh.map(\.status), [.ok])
         XCTAssertEqual(runner.received.map(\.command.action), ["screenshot", "screenshot", "tapAt"])
     }
+
+    /// The baseline's lifecycle: a missing one is written and fails, the same
+    /// screen passes, a change under an element's mask passes, a change
+    /// elsewhere fails with the actual and diff images, an update rewrites
+    /// the baseline and passes, and a mask that moved since passes.
+    func testAnAssertScreenWritesItsBaselineThenComparesOutsideTheMasks() throws {
+        // At 2 pixels a point, the clock covers pixels 200 to 248, and the glyph in it.
+        let screen = Locked(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 200, y: 200)))
+        func tree(clock: Frame) -> ElementNode {
+            ElementNode(
+                type: "application", identifier: "", label: "", title: "", value: nil, placeholder: nil, enabled: true,
+                selected: false, frame: Frame(x: 0, y: 0, width: 150, height: 150),
+                children: [
+                    ElementNode(
+                        type: "other", identifier: "clock", label: "", title: "", value: nil, placeholder: nil,
+                        enabled: true, selected: false, frame: clock, children: nil)
+                ])
+        }
+        let currentTree = Locked(tree(clock: Frame(x: 100, y: 100, width: 24, height: 24)))
+        let runner = try FakeRunner { step in
+            let output: Output? =
+                switch step.command {
+                case .screenshot: .artifact(Artifact(fileExtension: "png", data: screen.get(), scale: 2))
+                case .tree: .tree(currentTree.get())
+                default: nil
+                }
+            return StepResult(id: step.id ?? "", action: step.command.action, status: .ok, seconds: 0, output: output)
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let baseline = root.appending(path: "baselines/home.png")
+        var assertion = ScreenAssertion(path: baseline.path)
+        assertion.mask = [.element(ElementSelector(identifier: "clock"))]
+        let stepRunner = StepRunner(
+            session: runner.session(directory: root), store: SessionStore(directory: root),
+            artifacts: root.appending(path: "run"))
+        func run(updatingBaselines: Bool = false) throws -> StepResult {
+            var planned = PlanRun(steps: [Step(id: "home", .assertScreen(assertion))])
+            planned.updatesBaselines = updatingBaselines
+            return try XCTUnwrap(stepRunner.run(planned).results.last)
+        }
+        func comparison(_ result: StepResult) throws -> BaselineComparison {
+            guard case .screenCompared(let comparison)? = result.output else { throw NoComparison() }
+            return comparison
+        }
+
+        let missing = try run()
+        XCTAssertEqual(missing.status, .failed)
+        XCTAssertEqual(try comparison(missing).wroteBaseline, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: baseline.path))
+
+        let same = try run()
+        XCTAssertEqual(same.status, .ok)
+        XCTAssertEqual(try comparison(same).differingPixels, 0)
+        XCTAssertEqual(try comparison(same).comparedPixels, 300 * 300 - 48 * 48)
+
+        screen.set(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 205, y: 205)))
+        XCTAssertEqual(try run().status, .ok, "the glyph moved under the mask")
+
+        screen.set(try Self.png(width: 300, height: 300, glyphAt: CGPoint(x: 20, y: 20)))
+        let changed = try run()
+        XCTAssertEqual(changed.status, .failed)
+        let files = try comparison(changed)
+        let diff = try XCTUnwrap(files.diff)
+        XCTAssertEqual(changed.error?.contains(diff), true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(files.actual)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: diff))
+
+        let updated = try run(updatingBaselines: true)
+        XCTAssertEqual(updated.status, .ok)
+        XCTAssertEqual(try comparison(updated).wroteBaseline, true)
+        XCTAssertEqual(try run().status, .ok)
+
+        currentTree.set(tree(clock: Frame(x: 0, y: 100, width: 30, height: 24)))
+        XCTAssertEqual(try run().status, .ok, "the clock's old frame, filled in the baseline, is left out")
+    }
+
+    private struct NoComparison: Error {}
 
     /// A grey PNG with an asymmetric dark glyph, 48 pixels square, at origin
     /// from the top left.

@@ -66,27 +66,67 @@ line for each of these:
 
 - a step, with its result, its run, the app, and how far the app's log ran
 - a session start or stop
-- a recording start or stop
+- a recording start or stop, at the time of the video's first frame and its end
 - a mark start or stop
+- a note, with its text, and `source: "voice"` when it was spoken
 
 The journal is the session's record for review. An entry's sequence number is its line, counted from 1. A session start
-records the journal's `schema`, currently 2. `journal` reads only journals of
+records the journal's `schema`, currently 3. `journal` reads only journals of
 its own schema.
 
 A run is one call that plays steps: a shortcut, `steps`, `run` or an MCP tool.
 Its id is the time it started, such as `20261201-130108-460`.
 
 - `journal` summarizes the running session, or the one `--file` names. The
-  summary lists failures, crashes, recordings, marks, the last runs, the most
-  frequent log errors, and the last steps with their sequence numbers. The
-  last line is `next: N`.
+  summary lists failures, crashes, recordings, marks, notes, the last runs,
+  the most frequent log errors, and the last steps with their sequence
+  numbers. A note during a recording shows its second in the recording, for
+  `clip`. The last line is `next: N`.
 - `--since N` summarizes only the entries after N, so an agent reads each
   entry once.
 - `--follow` prints each new entry as a JSON line with its `seq` until the
-  session stops. With `--since N` it starts after entry N.
+  session stops. With `--since N` it starts after entry N. It also prints
+  the voice entries a narration inserts among the entries it printed.
 - `journal mark start <name>` and `journal mark stop <name>` name the entries
   between them. Marks nest but do not partly overlap. A stop fails when the
   mark is not open or has a mark open inside it.
+- `journal note "text"` and MCP `journal` with `note` add a note at the
+  current time. A note is not a step, so `--export-plan` leaves it out.
+
+### Narration
+
+`session start --narrate` records the Mac's default microphone into
+`narration.m4a` in the session directory until the session stops.
+`record start --narrate` records it into `<recording>-narration.m4a` next to
+the video until `record stop`. A session that narrates takes no
+`record start --narrate`.
+
+A worker process records the audio. When the session or the recording stops,
+or the session ends when idle, the worker transcribes the audio in one batch
+with Apple's SpeechTranscriber, on the Mac. It needs macOS 26, and downloads
+the model for the Mac's language the first time. On macOS 14 and 15 the
+audio stays and no note is written.
+
+- Each sentence becomes a note with `source: "voice"`, at the time of its
+  first word.
+- "mark start NAME" and "mark stop NAME" become a mark start or stop, so
+  `--export-plan --mark NAME` works hands-free. NAME is the next word, in lower
+  case. A mark that the marks around it do not allow stays a note. A pause
+  after "mark", which the transcriber writes as "Mark, start login.",
+  helps it hear the command.
+- The entries go into the journal at their times, among the steps. The
+  entries after them move down, so a `--since` cursor from before the stop
+  can show an entry again. An `inserted` entry at the end lists the
+  inserted entries' sequence numbers, and the summary shows it, so a reader
+  past them learns of them.
+- `session stop` and `record stop` wait up to 300 s for the transcription.
+  A longer one goes on, and its entries arrive when it ends.
+- Times are the Mac's. A recording's `recordingStarted` entry has the time
+  its first frame arrived, so a note's second in the recording is its time
+  less that one. On an iPad Pro, notes landed 0.1–0.3 s after the speech
+  began to play.
+- The microphone records what anyone says, secrets included. Notes are not
+  masked: do not speak a secret.
 
 ### Exporting a plan
 
@@ -122,6 +162,13 @@ was exported from ref steps on an iPad's Settings.
   index stays and is listed, since added elements shift the index.
 - A `screenshot` on a coordinate step is left out, since the replay has no
   screenshot of its own.
+- `--run` or `--last-run` of a [run across devices](plans.md#plans-across-devices)
+  reads the run's steps from every device's journal, in the order they
+  played. The plan gets the run's `devices`, and each step its `device`.
+  Its `initialState` is `none`, and each device's first `activate` or
+  `launch` stays a step. Each device's journal must still exist. Other
+  ranges export the one journal's steps as a plan for one device, without
+  `devices` or a step's `device`.
 
 The export adds a `waitStable` before a step that acts at once (`tap`,
 `doubleTap`, `press`, `type`, `key`, `swipe`, `tapAt`, `drag` or `gesture`).
@@ -129,6 +176,52 @@ It does so when the step before changed the screen and its `changes` settled.
 The pauses between an agent's calls let the screen settle, and a replay has
 none. A step whose changes did not settle, or were not reported, gets no
 wait, since the screen may never hold still.
+
+## Bug reports
+
+```sh
+mobile-control report                 # the journal's last failed step or crash
+mobile-control report --seq 42        # the failed step #42
+mobile-control report --last-run      # the first failure of the last run, or --run ID
+```
+
+`report` writes `report-<seq>` in the session directory, `<seq>` the failed
+step's sequence number, or `--output DIR`, which must be empty or new. A
+second report of the same step replaces `report-<seq>`. A failure is a failed step or a
+step during which the app exited. `--file journal.jsonl` reports from a
+session that has ended. MCP `report` does the same.
+
+- `repro.json`: the plan of the steps from the app's last successful
+  `launch` before the failure, or from the session's start, through the
+  failed step. It is exported as `--export-plan` exports, so a first launch
+  becomes `initialState: "launch"`. The failed step stays even when it
+  failed before it acted. `run repro.json` replays it to the failure. A
+  secret a step typed stays a `${NAME}` variable: `report.md` lists the
+  `--var NAME=… --secret NAME` the replay needs.
+- `clip.mp4`: the `--seconds` (default 10) before the failure, cut from the
+  recording that ran then. Without one, record the replay:
+  `run repro.json --video`. A recording that still runs has no file yet:
+  stop it and write the report again. A recording during which a step's run
+  held a secret gives no clip, as `--video` refuses a secret.
+- `screen.png` and `tree.txt`: the step's failure context. When the context
+  has no screenshot, the report reads the screen now, if the session runs,
+  no step ran after the failure, the app was in front, and no run of a
+  `repro.json` step held a secret. A context screenshot has the secrets of
+  its own run masked. Each CLI call is its own run, so the report leaves out
+  the context when an earlier run of a `repro.json` step held a secret.
+- The crash report, the `.ips` as the device wrote it. It is not
+  symbolicated.
+- `log-errors.txt`: the log errors of the steps that ended in the
+  `--seconds` before the failure, folded.
+- `report.md`: the failure, the device, its iOS and the app's version, the
+  steps to reproduce as JSON, the notes and marks from the `--seconds`
+  before the failure to the next step, and links to the files. It is written
+  to paste into a GitHub issue. The GitHub API has no attachment upload, so
+  upload `screen.png` and `clip.mp4` in the web page, or with the
+  github-upload skill.
+
+The journal records on each step the names of the secrets its run held, for
+the clip and the screen to check.
 
 ## App logs
 
@@ -179,15 +272,15 @@ written since the previous step as [`console`](reports.md#console). A line
 the app prints at the end of a step can come after the step's result, and
 the next step reports it.
 
-A `terminate`, a later launch of the app, and the session's end stop its
-console. The app goes on running after its console stops, as after a session
-without one.
+A `terminate` or `forceClose`, a later launch of the app, and the session's
+end stop its console. The app goes on running after its console stops, as
+after a session without one.
 
 A run with a secret cannot launch with console. It also fails while a
 console of an earlier launch runs: the app writes the file as it prints, so
 no mask covers a value. A run whose first step launches that app without
-console ends the console before any step plays. Otherwise a `terminate` or
-a launch without console in an earlier run ends it.
+console ends the console before any step plays. Otherwise a `terminate`, a
+`forceClose` or a launch without console in an earlier run ends it.
 
 ## Screen capture
 
@@ -249,4 +342,5 @@ A run with a secret takes no `--video`: see
 [Variables and secrets](plans.md#variables-and-secrets).
 
 `clip` cuts seconds of a recording into a new file without re-encoding. The
-journal notes when each recording started.
+journal notes when each recording started, and the summary gives a note's
+second in the recording.

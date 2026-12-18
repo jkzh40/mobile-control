@@ -59,6 +59,7 @@ final class FrameStreamer: @unchecked Sendable {
         var due = ProcessInfo.processInfo.systemUptime
         var previous: (data: Data, orientation: ScreenOrientation)?
         var sent = 0
+        var captures = 0
         var failure: String?
         while !closed.get(), request.count.map({ sent < $0 }) ?? true, failure == nil {
             autoreleasepool {
@@ -67,12 +68,14 @@ final class FrameStreamer: @unchecked Sendable {
                 due = max(due, ProcessInfo.processInfo.systemUptime) + interval
                 do {
                     let image = try screen.capture(.jpeg(quality: request.quality))
+                    captures += 1
                     // The orientation can change after the pixels stop changing.
                     guard image.data != previous?.data || image.orientation != previous?.orientation else { return }
                     previous = (image.data, image.orientation)
                     sent += 1
                     let header = FrameHeader(
-                        sequence: sent, byteCount: image.data.count, time: image.time, captureSeconds: image.seconds,
+                        sequence: sent, capture: captures, byteCount: image.data.count, time: image.time,
+                        captureSeconds: image.seconds,
                         orientation: image.orientation, scale: screen.scale)
                     let line = try LineFraming.encode(FrameEvent(frame: header))
                     inFlight.wait()

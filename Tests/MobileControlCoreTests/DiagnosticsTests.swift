@@ -197,6 +197,59 @@ final class DiagnosticsTests: XCTestCase {
             ["com.apple.Preferences": "Preferences", "com.apple.springboard": "SpringBoard"])
     }
 
+    /// Fails if the start step reaches xctrace with its variables unfilled,
+    /// if the start step to play loses them, or if a secret goes on
+    /// xctrace's command line.
+    func testATraceLaunchesTheAppThatTheStartStepLaunchesOrThatDoesNotRun() throws {
+        let planned = PlanRun(
+            steps: [], variables: ["APP": "com.example.app", "MODE": "1", "PIN": "4242"], secrets: ["PIN"])
+        let written = Launch(bundleIdentifier: "${APP}", arguments: ["-demo"], environment: ["MODE": "${MODE}"])
+        let launched = try PlanTrace.target(
+            startStep: Step(id: "launch", .launch(written), isPrologue: true), of: planned, runningPid: 412)
+        XCTAssertEqual(
+            launched.target,
+            .launch(Launch(bundleIdentifier: "com.example.app", arguments: ["-demo"], environment: ["MODE": "1"])))
+        XCTAssertEqual(launched.startStep.command, .activate(bundleIdentifier: "${APP}"))
+        XCTAssertEqual(launched.startStep.id, "launch")
+        XCTAssertEqual(
+            PlanTrace.arguments(
+                template: "Time Profiler", device: "iPad", output: URL(fileURLWithPath: "/run/trace.trace"),
+                target: launched.target, notification: "started"
+            ).suffix(6), ["--env", "MODE=1", "--launch", "--", "com.example.app", "-demo"])
+
+        let secret = Launch(bundleIdentifier: "${APP}", arguments: ["-pin=${PIN}"])
+        XCTAssertThrowsError(
+            try PlanTrace.target(
+                startStep: Step(id: "launch", .launch(secret), isPrologue: true), of: planned, runningPid: nil))
+
+        let activate = Step(id: "activate", .activate(bundleIdentifier: "${APP}"), isPrologue: true)
+        let attached = try PlanTrace.target(startStep: activate, of: planned, runningPid: 412)
+        XCTAssertEqual(attached.target, .attach(pid: 412))
+        XCTAssertEqual(attached.startStep, activate)
+        let notRunning = try PlanTrace.target(startStep: activate, of: planned, runningPid: nil)
+        XCTAssertEqual(notRunning.target, .launch(Launch(bundleIdentifier: "com.example.app")))
+        XCTAssertEqual(notRunning.startStep, activate)
+    }
+
+    /// Fails if a span's offset from the trace's start loses its sign or its origin.
+    func testTraceStepsPlaceEachSpanFromTheTracesStart() {
+        let started = Date(timeIntervalSinceReferenceDate: 1000)
+        let steps = TraceSteps(
+            template: "Time Profiler", started: started,
+            spans: [
+                StepSpan(
+                    id: "launch", action: "activate", status: .ok, prologue: true,
+                    started: started.addingTimeInterval(0.75), ended: started.addingTimeInterval(2)),
+                StepSpan(
+                    id: "tap", action: "tap", status: .failed, prologue: false,
+                    started: started.addingTimeInterval(2), ended: started.addingTimeInterval(2.5)),
+            ]
+        ).steps
+        XCTAssertEqual(steps.map(\.start), [0.75, 2])
+        XCTAssertEqual(steps.map(\.end), [2, 2.5])
+        XCTAssertEqual(steps.map(\.prologue), [true, nil])
+    }
+
     /// A crop is given in points: the screenshot's scale turns it into pixels.
     func testAModelImageCropsInPointsAndFitsTheLongEdge() throws {
         let png = try image(width: 400, height: 200)

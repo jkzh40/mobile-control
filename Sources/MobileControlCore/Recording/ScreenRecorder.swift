@@ -7,7 +7,10 @@ public struct Recording: ProcessRecord, Sendable {
     public let device: String
     public let pid: Int32
     public let file: URL
+    /// The Mac's time at the video's start.
     public let started: Date
+    /// The narration recorded with the screen.
+    public var narration: Narration?
 }
 
 /// Records a device's screen on demand, from its session's frames. A worker
@@ -20,8 +23,11 @@ public struct ScreenRecorder: Sendable {
     /// stopped. The start covers the worker's first-frame wait.
     static let startTimeout: TimeInterval = StreamRecorder.firstFrameTimeout + 10
     static let stopTimeout: TimeInterval = 60
-    /// The worker prints it once its first frame is written.
-    public static let startedLine = "Recording started"
+    /// The worker prints it once its first frame is written, followed by
+    /// the video's start time, as startedLine(at:) writes it.
+    static let startedPrefix = "Recording started at "
+
+    public static func startedLine(at time: Date) -> String { WorkerStart.line(startedPrefix, at: time) }
 
     public let directory: URL
 
@@ -31,8 +37,10 @@ public struct ScreenRecorder: Sendable {
     public func recording(for device: String) throws -> Recording? { try records.load(device) }
 
     /// Runs worker, which records into file, an .mp4, and returns once it
-    /// records.
-    public func start(_ device: DiscoveredDevice, into file: URL, worker: [String]) throws -> Recording {
+    /// records. The record keeps narration, which stop does not end.
+    public func start(_ device: DiscoveredDevice, into file: URL, worker: [String], narration: Narration?) throws
+        -> Recording
+    {
         if let running = try recording(for: device.identifier) {
             throw MobileControlError.message("\(device.name) is already recording into \(running.file.path)")
         }
@@ -40,16 +48,10 @@ public struct ScreenRecorder: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let log = directory.appending(path: "\(device.identifier).log")
         let pid = try ProcessRunner.spawnDetached(worker, currentDirectory: directory, log: log)
-        let deadline = Date().addingTimeInterval(Self.startTimeout)
-        while !Self.hasStarted(log) {
-            guard ProcessRunner.isRunning(pid), Date() < deadline else {
-                kill(pid, SIGINT)
-                let output = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-                throw MobileControlError.message("the recorder did not start:\n\(output)")
-            }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        let recording = Recording(device: device.identifier, pid: pid, file: file, started: Date())
+        let started = try WorkerStart.wait(
+            for: Self.startedPrefix, in: log, of: pid, timeout: Self.startTimeout, what: "the recorder")
+        let recording = Recording(
+            device: device.identifier, pid: pid, file: file, started: started, narration: narration)
         try records.save(recording, for: device.identifier)
         return recording
     }
@@ -69,11 +71,6 @@ public struct ScreenRecorder: Sendable {
             )
         }
         return recording.file
-    }
-
-    private static func hasStarted(_ log: URL) -> Bool {
-        guard let text = try? String(contentsOf: log, encoding: .utf8) else { return false }
-        return text.contains(startedLine)
     }
 
     private var records: ProcessRecordStore<Recording> { ProcessRecordStore(directory: directory, kind: "recording") }

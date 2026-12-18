@@ -124,6 +124,25 @@ struct ExecutionOptions: ParsableArguments {
         }
     }
 
+    /// Runs one after another in one session on automation's device, each
+    /// with its files in its directory, inside --output or else a new
+    /// directory in the session's. afterEach takes each run's position and
+    /// report before the next run plays.
+    func execute(
+        _ runs: [PlanRun], directories: [String], on automation: Automation,
+        afterEach: (Int, Report) throws -> Void = { _, _ in }
+    ) throws -> [Report] {
+        if video { for run in runs { try run.checkRecordable() } }
+        return try automation.withSession(options: session.lingeringOptions()) { session in
+            let parent = output.map(absolute) ?? session.newRunDirectory()
+            return try zip(runs, directories).enumerated().map { index, run in
+                let report = try execute(run.0, on: automation, artifacts: parent.appending(path: run.1))
+                try afterEach(index, report)
+                return report
+            }
+        }
+    }
+
     private func execute(_ planned: PlanRun, on automation: Automation, artifacts: URL?) throws -> Report {
         var planned = planned
         if screenshot { planned.steps.append(Step(id: "final", .screenshot)) }

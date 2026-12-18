@@ -45,6 +45,11 @@ final class CommandExecutor {
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
+    /// Whether the running step's action has touched the app, though it
+    /// may throw after: adjust after a slide, or after XCTest scrolled a wheel.
+    private var acted = false
+    /// The device's uptime at the running step's first synthesized touch.
+    private var touchedAt: TimeInterval?
     /// Seconds of the running step's lookups inside its action, which count
     /// as lookup: the hit tests at the element's centre, and XCUITest's
     /// queries for an element the snapshot did not show.
@@ -52,8 +57,26 @@ final class CommandExecutor {
     /// The wait between snapshots while an element action waits for another
     /// element to leave its element's centre, or for its element to be
     /// enabled. A toast or a closing sheet covers the centre for a moment.
-    /// assert waits as long between its snapshots.
+    /// assert and assertTree wait as long between their snapshots.
     static let obstacleRetryWait: TimeInterval = 0.1
+    /// How far a slider's position may end from the one adjust asked for:
+    /// half a percent, so that a value in whole percent shows the target.
+    static let sliderTolerance = 0.005
+    /// The most slides adjust makes toward a slider's position, each from
+    /// where the last ended. On Settings' brightness slider on an iPad Pro,
+    /// 19 of 20 targets took two slides and one took more than three: a
+    /// finger lands within about 3 points, and a percent is 2.9 points.
+    static let sliderSlides = 4
+    /// The finger's speed along a slider, in points a second. Settings'
+    /// brightness slider ended the same at 60 and 1000 points a second.
+    static let sliderSpeed = 400.0
+    /// How far the finger first moves away from a slider's target, in
+    /// points, so that the slider follows it the whole way back.
+    static let sliderLead = 25.0
+    /// How many points past the finger's travel a slide moves the thumb
+    /// before adjust has seen one: Settings' brightness slider went 9 to 15
+    /// points further on an iPad Pro. Each slide measures it again.
+    static let sliderOvershoot = 9.0
 
     init(issues: IssueLog, screen: ScreenCapture) {
         self.issues = issues
@@ -79,6 +102,8 @@ final class CommandExecutor {
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
         var baseline = lastEntries
         resolvedSelector = nil
+        acted = false
+        touchedAt = nil
         lookupSeconds = 0
         var timing = StepTiming()
         issues.begin()
@@ -120,6 +145,7 @@ final class CommandExecutor {
         }
         result.appState = after?.state
         result.resolvedSelector = resolvedSelector
+        result.touchedAt = touchedAt
         let exitedDuring = exited(during: step.command, watched: exitedBefore ? nil : watched, after: after?.state)
         if exitedBefore || exitedDuring {
             result.appExited = true
@@ -143,7 +169,7 @@ final class CommandExecutor {
         } else {
             self.watched = nil
         }
-        if ran, result.status == .failed { result.performed = true }
+        if ran || acted, result.status == .failed { result.performed = true }
         result.timing = timing
         result.seconds = Date().timeIntervalSince(started)
         return result
@@ -183,15 +209,20 @@ final class CommandExecutor {
         throw RunnerError("\(app.bundleIdentifier) is not in front, and this step reads its elements. \(front)")
     }
 
-    /// The names of the apps the system reports in front, with "is" or "are".
-    private func frontApps() throws -> String {
+    /// The names of the apps the system reports in front.
+    private func frontAppNames() throws -> [String] {
         let springboard = try MCEventSynthesis.processIdentifier(of: SystemNavigator.springboard)
-        let names = try MCEventSynthesis.activeApplicationLabels().sorted { $0.key.int32Value < $1.key.int32Value }
+        return try MCEventSynthesis.activeApplicationLabels().sorted { $0.key.int32Value < $1.key.int32Value }
             .map { pid, label in
-                if pid == springboard { return "SpringBoard" }
+                if pid == springboard { return Output.springBoardName }
                 let name = label.trimmingCharacters(in: .whitespaces)
                 return name.isEmpty ? "the app with pid \(pid)" : name
             }
+    }
+
+    /// The names of the apps the system reports in front, with "is" or "are".
+    private func frontApps() throws -> String {
+        let names = try frontAppNames()
         switch names.count {
         case 0: return "no app is"
         case 1: return "\(names[0]) is"
@@ -226,7 +257,7 @@ final class CommandExecutor {
         -> Bool
     {
         switch command {
-        case .terminate, .target: return false
+        case .terminate, .forceClose, .target: return false
         case .launch, .activate: return after == .notRunning
         default:
             guard let watched, watched.bundleIdentifier == app?.bundleIdentifier else { return false }
@@ -380,6 +411,10 @@ final class CommandExecutor {
         case .terminate:
             try current().terminate()
             return nil
+        case .forceClose:
+            guard let app else { throw RunnerError("no app yet: start with launch, activate or target") }
+            try system.forceClose(app.bundleIdentifier, app.app)
+            return nil
         case .idleWaits(let enabled):
             MCEventSynthesis.setIdleWaitsEnabled(enabled)
             return nil
@@ -404,6 +439,10 @@ final class CommandExecutor {
             return .element(ElementFinder.snapshot(of: element))
         case .assert(let query, let expectation):
             return try asserting(query, expectation)
+        case .assertTree(.template(let template), let timeout):
+            return try asserting(template, timeout: timeout)
+        case .assertTree(.path(let path), _):
+            throw RunnerError("the Mac reads the template at \(path) before the step reaches the runner")
         case .tap(let query):
             return try acting(on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
         case .doubleTap(let query):
@@ -440,6 +479,8 @@ final class CommandExecutor {
             return nil
         case .accessibilityAction(let query, let name):
             return try performing(name, on: query, in: elementTree)
+        case .adjust(let query, let adjustment):
+            return try adjusting(query, to: adjustment, in: elementTree)
         case .swipe(let direction, let selector):
             let app = try current()
             let element = try selector.map { try ElementFinder(app: app).existing(located(ElementQuery($0))) } ?? app
@@ -478,7 +519,8 @@ final class CommandExecutor {
             XCUIDevice.shared.orientation = orientation.device
             return nil
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .see, .find, .compare, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
+            .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             throw RunnerError("\(command.action) runs on the Mac, not in the runner")
         case .button(let button):
             try system.press(button)
@@ -487,7 +529,10 @@ final class CommandExecutor {
             return .element(try system.answerAlert(button, timeout: timeout, in: app?.app))
         case .openURL(let url):
             system.open(url)
-            return nil
+            // On an iPad, the system reports SpringBoard in front beside the app the URL opened.
+            let front = try frontAppNames()
+            let apps = front.filter { $0 != Output.springBoardName }
+            return .text((apps.isEmpty ? front : apps).joined(separator: "\n"))
         case .siri(let text):
             system.ask(text)
             return nil
@@ -643,6 +688,116 @@ final class CommandExecutor {
         }
     }
 
+    /// Scrolls the selector's picker wheel to a value, or slides its slider
+    /// to a position, once a full snapshot shows the element within the
+    /// query's timeout. XCTest scrolls the wheel and reads the slider's
+    /// position on the element its own query finds, by the selector that
+    /// finds the snapshot's element again: a picker wheel has no identifier
+    /// or label, so its index among the wheels. XCTest fails the wheel when
+    /// no row shows the value: a wheel's value can differ from its rows'
+    /// text, as Clock's "7 o’clock" for the row 7. A read of the slider
+    /// decides its result.
+    private func adjusting(_ query: ElementQuery, to adjustment: Adjustment, in snapshot: Snapshot?) throws -> Output {
+        let deadline = Date().addingTimeInterval(query.timeout)
+        // A snapshot that checks only the target may hold other elements
+        // that changed since, and the index of the target's type counts them.
+        var shown = try snapshot.flatMap { $0.checksTarget ? nil : $0 } ?? timedCapture()
+        while true {
+            if let node = query.selector.match(in: shown.tree), let path = shown.tree.indexPath(to: node) {
+                let selector = ElementSelector(findingAgainByType: node, in: shown.tree)
+                if query.selector.ref != nil { resolvedSelector = selector }
+                guard let selector else {
+                    throw RunnerError("\(CompactTree.line(node)) is not in the snapshot it came from")
+                }
+                return try adjust(node, at: path, in: shown, by: selector, to: adjustment)
+            }
+            guard Date() < deadline else {
+                throw RunnerError("no element \(query.selector.description) within \(query.timeout) s")
+            }
+            Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
+            shown = try timedCapture()
+        }
+    }
+
+    /// A slider position to two decimals, as an error shows it.
+    private static func rounded(_ position: Double) -> Double { (position * 100).rounded() / 100 }
+
+    /// Slides the slider's thumb toward position until it ends within
+    /// sliderTolerance, at most sliderSlides times. Each slide moves the
+    /// finger as far as the position is off, less the overshoot of the slide
+    /// before. XCTest reads the slider's position, and the slider reports
+    /// its track in the app's points, as the tree's frames are.
+    private func slide(
+        _ element: XCUIElement, of node: ElementNode, at accessibilityElement: any XCUIElementSnapshot,
+        in appFrame: CGRect, to position: Double
+    ) throws {
+        let ends = try MCEventSynthesis.sliderTrack(ofElement: accessibilityElement)
+        let track = SliderTrack(
+            minimum: Point(x: ends.minimum.x, y: ends.minimum.y), maximum: Point(x: ends.maximum.x, y: ends.maximum.y),
+            thickness: min(node.frame.width, node.frame.height))
+        guard track.length >= 1 else {
+            throw RunnerError("\(CompactTree.line(node)) reports a track of \(track.length) points")
+        }
+        let touches = try synthesizer()
+        var reached = Double(element.normalizedSliderPosition)
+        var overshoot = Self.sliderOvershoot
+        var slides: [Double] = []
+        while abs(reached - position) > Self.sliderTolerance {
+            guard slides.count < Self.sliderSlides else {
+                let value = try reread(accessibilityElement)?.value
+                throw RunnerError(
+                    "\(CompactTree.line(node)) reached position \(Self.rounded(reached))"
+                        + (value.map { ", value \(CompactTree.quoted($0, shortening: false))," } ?? "")
+                        + " not \(Self.rounded(position)). Its slides ended at "
+                        + slides.map { "\(Self.rounded($0))" }.joined(separator: ", "))
+            }
+            let direction: Double = position > reached ? 1 : -1
+            let points = (position - reached) * track.length - overshoot * direction
+            let path = track.fingerPath(from: reached, toward: position, moving: points, lead: Self.sliderLead)
+            try touches.slide(
+                through: path.map { CGPoint(x: $0.x, y: $0.y) }, in: appFrame, speed: Self.sliderSpeed)
+            acted = true
+            let before = reached
+            reached = Double(element.normalizedSliderPosition)
+            slides.append(reached)
+            overshoot = ((reached - before) * track.length - points) * direction
+        }
+    }
+
+    private func adjust(
+        _ node: ElementNode, at path: [Int], in snapshot: Snapshot, by selector: ElementSelector,
+        to adjustment: Adjustment
+    ) throws -> Output {
+        let line = CompactTree.line(node)
+        let element = ElementFinder(app: try current()).element(selector)
+        let accessibilityElement = snapshot.elements.descendant(at: path)
+        switch adjustment {
+        case .value(let value):
+            guard node.type == ElementTypeName.pickerWheel.rawValue else {
+                throw RunnerError("adjust with value sets a pickerWheel, and \(line) is not one")
+            }
+            let recorded = issues.count
+            acted = true
+            element.adjust(toPickerWheelValue: value)
+            if issues.count > recorded {
+                let reached = try reread(accessibilityElement)?.value
+                throw RunnerError(
+                    "\(line) reached \(reached.map { CompactTree.quoted($0, shortening: false) } ?? "no value"), "
+                        + "not \(CompactTree.quoted(value, shortening: false))")
+            }
+        case .position(let position):
+            guard node.type == ElementTypeName.slider.rawValue else {
+                throw RunnerError("adjust with position sets a slider, and \(line) is not one")
+            }
+            try slide(element, of: node, at: accessibilityElement, in: snapshot.tree.frame.cgRect, to: position)
+        }
+        guard var after = try reread(accessibilityElement) else {
+            throw RunnerError("\(line) cannot be read after adjust")
+        }
+        after.ref = node.ref
+        return .element(ElementSnapshot(after))
+    }
+
     /// The tree with each element's custom action names, read from the app
     /// one element at a time, 2 to 3 ms each on an iPad Pro.
     private func withActions(_ node: ElementNode, of element: any XCUIElementSnapshot) throws -> ElementNode {
@@ -663,7 +818,9 @@ final class CommandExecutor {
 
     private func synthesizer() throws -> TouchSynthesizer {
         if let touches { return touches }
-        let touches = TouchSynthesizer(app: try current(), screen: screen)
+        let touches = TouchSynthesizer(app: try current(), screen: screen) { [weak self] time in
+            if self?.touchedAt == nil { self?.touchedAt = time }
+        }
         self.touches = touches
         return touches
     }
@@ -718,6 +875,21 @@ final class CommandExecutor {
                     "assert \(query.selector.description)\(within): \(failures.joined(separator: "; "))")
             }
             Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    /// Reads snapshots until one matches the template, and fails at timeout
+    /// with the first line the last one did not match.
+    private func asserting(_ template: TreeTemplate, timeout: Double) throws -> Output? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            _ = try snapshot()
+            guard let line = template.firstUnmatchedLine(in: lastEntries ?? []) else { return nil }
+            guard Date() < deadline else {
+                let within = timeout > 0 ? " within \(timeout) s" : ""
+                throw RunnerError("assertTree\(within): template line \(line.number) has no match: \(line.text)")
+            }
+            Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
         }
     }
 
@@ -877,14 +1049,17 @@ extension Command {
     /// which needs the app in front.
     var readsApp: Bool {
         switch self {
-        case .wait, .waitGone, .exists, .assert, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
-            .accessibilityAction, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable, .describe, .tree,
-            .audit:
+        case .wait, .waitGone, .exists, .assert, .assertTree, .tap, .doubleTap, .press, .type, .key, .hideKeyboard,
+            .accessibilityAction, .adjust, .swipe, .scrollTo, .tapAt, .elementAt, .drag, .gesture, .waitStable,
+            .describe, .tree, .audit:
             true
-        case .launch, .activate, .target, .terminate, .idleWaits, .pause, .orientation, .location, .locationRoute,
+        case .launch, .activate, .target, .terminate, .forceClose, .idleWaits, .pause, .orientation, .location,
+            .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,
-            .see, .find,
-            .compare, .waitScreen, .runPlan, .button, .alert, .openURL, .siri, .appearance, .show, .screenshot:
+            .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see, .find,
+            .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan, .button, .alert, .openURL, .siri,
+            .appearance, .show,
+            .screenshot:
             false
         }
     }
@@ -893,20 +1068,20 @@ extension Command {
     var elementQuery: ElementQuery? {
         switch self {
         case .tap(let query), .doubleTap(let query), .press(let query, _), .type(let query?, _, _),
-            .accessibilityAction(let query, _):
+            .accessibilityAction(let query, _), .adjust(let query, _):
             query
         default: nil
         }
     }
 
-    /// Whether the command runs after the app exited on its own: a launch or
-    /// terminate restarts or ends it anyway, an activate brings forward the
-    /// app that was relaunched or starts it again, a target only names it,
-    /// and the system's buttons, URLs, Siri, appearance and surfaces do not
-    /// need it.
+    /// Whether the command runs after the app exited on its own: a launch,
+    /// terminate or forceClose restarts or ends it anyway, an activate brings
+    /// forward the app that was relaunched or starts it again, a target only
+    /// names it, and the system's buttons, URLs, Siri, appearance and
+    /// surfaces do not need it.
     var mayFollowExit: Bool {
         switch self {
-        case .launch, .activate, .terminate, .target, .button, .openURL, .siri, .appearance, .show: true
+        case .launch, .activate, .terminate, .forceClose, .target, .button, .openURL, .siri, .appearance, .show: true
         default: false
         }
     }
@@ -971,6 +1146,9 @@ final class IssueLog: @unchecked Sendable {
     private var messages: [String]?
 
     func begin() { lock.withLock { messages = [] } }
+
+    /// The running step's issues so far.
+    var count: Int { lock.withLock { messages?.count ?? 0 } }
 
     func end() -> [String] {
         lock.withLock {

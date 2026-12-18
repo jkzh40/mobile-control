@@ -60,6 +60,20 @@ public struct Automation: Sendable {
 
     public func session() throws -> SessionRecord? { try launcher.store.session(for: device.identifier) }
 
+    /// The app's newest crash report in the session that no step reported,
+    /// copied into directory. Nil without a session, or when none arrives
+    /// within CrashReports.reportTimeout. A step reports the crash of an app
+    /// it saw running. This finds the crash of an app that a URL started
+    /// and that ended before the step did.
+    public func unreportedCrash(of bundleIdentifier: String, into directory: URL) throws -> CrashSummary? {
+        guard var record = try session(),
+            let crash = try CrashReports.find(bundleIdentifier, session: record, into: directory)
+        else { return nil }
+        record.reportedCrashes.append(crash.name)
+        try launcher.store.save(record)
+        return crash.summary
+    }
+
     /// Runs body in the device's session, or in one started with options,
     /// which goes on after body.
     public func withSession<T>(options: SessionOptions, _ body: (SessionRecord) throws -> T) throws -> T {
@@ -81,13 +95,17 @@ public struct Automation: Sendable {
     }
 
     /// Plays steps and reports them. artifacts defaults to a new directory in
-    /// the session's. video records the run from the session's frames.
+    /// the session's. video records the run from the session's frames. A
+    /// run with a trace template records an Instruments trace into its
+    /// directory, and returns once xctrace has saved it.
     public func run(_ planned: PlanRun, options: SessionOptions, video: FrameRequest? = nil, artifacts: URL? = nil)
         throws -> Report
     {
         if video != nil { try planned.checkRecordable() }
         let running = try session()
-        if running == nil, video == nil, !planned.steps.contains(where: \.command.needsSession) {
+        if running == nil, video == nil, !planned.capturesEachStep, planned.traceTemplate == nil,
+            !planned.steps.contains(where: \.command.needsSession)
+        {
             let directory = artifacts ?? Self.newArtifactsDirectory()
             let played = try planned.play { StepRunner.onDevice(try planned.playing($1), on: device) }
             return Report(
@@ -96,12 +114,28 @@ public struct Automation: Sendable {
         }
         return try withSession(options: options) { session in
             let directory = artifacts ?? session.newRunDirectory()
-            let (played, videos) = try recording(video, session, into: directory) {
-                try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned)
+            var planned = planned
+            let trace = try planned.traceTemplate.map {
+                try PlanTrace.start(template: $0, planned: &planned, session: session, into: directory)
             }
-            return Report(
+            var spans: [StepSpan] = []
+            let played: (results: [StepResult], finally: [StepResult])
+            let videos: [URL]
+            do {
+                (played, videos) = try recording(video, session, into: directory) {
+                    try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned) {
+                        spans.append($0)
+                    }
+                }
+            } catch {
+                trace?.abandon()
+                throw error
+            }
+            var report = Report(
                 device: device.identifier, artifacts: directory, results: played.results, finally: played.finally,
                 videos: videos)
+            report.trace = try trace?.stop(spans: spans).path
+            return report
         }
     }
 
@@ -112,7 +146,7 @@ public struct Automation: Sendable {
         guard let request else { return (try body(), []) }
         let file = directory.appending(path: "recording.mp4")
         let recorder = try StreamRecorder(session: session, file: file, request: request)
-        try session.journal.append(.recording(.recordingStarted, file: file))
+        try session.journal.append(.recording(.recordingStarted, file: file, time: recorder.started))
         let results: T
         do {
             results = try body()
@@ -127,17 +161,41 @@ public struct Automation: Sendable {
 
     /// Starts worker, which records the screen into file, in the device's
     /// session. A device without one gets one, which goes on after the
-    /// recording.
-    public func startRecording(into file: URL, worker: [String], options: SessionOptions) throws -> Recording {
+    /// recording. narrator, the narrate worker's command, records the Mac's
+    /// microphone too, into a file next to file.
+    public func startRecording(into file: URL, worker: [String], narrator: [String]? = nil, options: SessionOptions)
+        throws -> Recording
+    {
         let session = try session() ?? launcher.start(on: device, options: options)
-        let recording = try ScreenRecorder().start(device, into: file, worker: worker)
-        try session.journal.append(.recording(.recordingStarted, file: file))
+        if narrator != nil, let narration = session.narration {
+            throw MobileControlError.message(
+                "the session already narrates into \(narration.file.path); record without --narrate")
+        }
+        let narration = try narrator.map {
+            try Narrator.start(
+                $0,
+                into: file.deletingLastPathComponent().appending(
+                    path: "\(file.deletingPathExtension().lastPathComponent)-narration.m4a"))
+        }
+        let recording: Recording
+        do {
+            recording = try ScreenRecorder().start(device, into: file, worker: worker, narration: narration)
+        } catch {
+            if let narration { Narrator.requestStop(narration) }
+            throw error
+        }
+        try session.journal.append(.recording(.recordingStarted, file: file, time: recording.started))
         return recording
     }
 
+    /// Stops the recording and its narration. The narration's notes go into
+    /// the journal before the recording's stop.
     public func stopRecording(_ recording: Recording) throws -> URL {
+        if let narration = recording.narration { Narrator.requestStop(narration) }
         let file = try ScreenRecorder().stop(recording)
-        try session()?.journal.append(.recording(.recordingStopped, file: file))
+        let stopped = Date()
+        if let narration = recording.narration { Narrator.wait(for: narration) }
+        try session()?.journal.append(.recording(.recordingStopped, file: file, time: stopped))
         return file
     }
 

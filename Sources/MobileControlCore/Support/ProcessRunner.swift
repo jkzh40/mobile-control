@@ -64,6 +64,8 @@ enum ProcessRunner {
     /// Starts command in a session of its own, so it outlives this process
     /// and the terminal's hangup. Its pid leads the session's process group.
     /// Its output goes to log, after what log holds when append is set.
+    /// SIGINT and SIGTERM reach it with their default actions, though a run
+    /// ignores them while it plays.
     static func spawnDetached(
         _ command: [String], currentDirectory: URL, log: URL, append: Bool = false
     ) throws -> pid_t {
@@ -79,7 +81,12 @@ enum ProcessRunner {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        var defaults = sigset_t()
+        sigemptyset(&defaults)
+        sigaddset(&defaults, SIGINT)
+        sigaddset(&defaults, SIGTERM)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGDEF))
 
         let arguments = ["/usr/bin/env"] + command
         var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]

@@ -6,6 +6,9 @@ import MobileVision
 /// The tools that shape their own replies.
 extension MCPTools {
     func tree(_ request: TreeArguments) throws -> ToolResult {
+        if request.template == true, request.format == .json {
+            return .text("template and format json exclude each other", isError: true)
+        }
         let steps = Plan.steps(
             [.tree(maxDepth: request.maxDepth, actions: request.actions ?? false)], on: request.bundleIdentifier)
         let report = try reportOf(steps, request.device)
@@ -17,6 +20,7 @@ extension MCPTools {
         if let root = filter.root, CompactTree.find(root, in: tree) == nil {
             return .text("the tree has no element \(root)", isError: true)
         }
+        if request.template == true { return .text(TreeTemplate.text(tree, filter: filter)) }
         return .text(CompactTree.text(tree, filter: filter))
     }
 
@@ -30,10 +34,25 @@ extension MCPTools {
 
     func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
         let plan = absolute(request.path)
-        let planned = try Plan.read(plan).run(
+        var planned = try Plan.read(plan).run(
             variables: try Self.values(request.variables, secrets: request.secrets),
             secrets: Set(request.secrets ?? []), file: plan)
-        let report = try reportOf(planned, request.device)
+        planned.updatesBaselines = request.updateBaselines == true
+        planned.measures = request.measure == true
+        planned.capturesEachStep = request.screenshotEach == true
+        let report: Report
+        if planned.devices.isEmpty {
+            report = try reportOf(planned, request.device)
+        } else {
+            guard request.device == nil else {
+                return .text("a plan with devices runs on its own devices: drop device", isError: true)
+            }
+            let across = try RunDevices.configured(planned.devices, projectRoot: projectRoot, team: nil)
+            for automation in across.automations.values { try ensureSession(automation) }
+            report = try StopSignals.during(beforeEnding: shutdown) {
+                try across.run(planned, options: SessionOptions())
+            }
+        }
         let file = URL(fileURLWithPath: report.artifacts).appending(path: "report.json")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -152,17 +171,20 @@ extension MCPTools {
         guard let session = try automation.session() else {
             return .text("\(automation.device.name) has no session", isError: true)
         }
-        if let mark = request.mark {
+        if request.mark != nil || request.note != nil {
             let others: [Any?] = [
                 request.exportPlan, request.run, request.lastRun, request.marked, request.keepReads, request.since,
                 request.lastSteps,
             ]
-            guard others.allSatisfy({ $0 == nil }) else {
-                return .text("mark goes with no argument other than device", isError: true)
+            guard others.allSatisfy({ $0 == nil }), request.mark == nil || request.note == nil else {
+                return .text("mark and note each go with no argument other than device", isError: true)
             }
+        }
+        if let mark = request.mark {
             let seq = try session.journal.mark(mark.edge, mark.name)
             return .text("#\(seq) mark \(mark.edge.rawValue) \(mark.name)")
         }
+        if let note = request.note { return .text("#\(try session.journal.note(note)) note") }
         let entries = try session.journal.entries()
         let range = try JournalRange(run: request.run, lastRun: request.lastRun ?? false, mark: request.marked)
         guard let path = request.exportPlan else {
@@ -177,6 +199,19 @@ extension MCPTools {
             try JournalExport.writePlan(
                 entries, range: range, keepsReads: request.keepReads ?? false, to: URL(fileURLWithPath: path)
             ).joined(separator: "\n"))
+    }
+
+    func report(_ request: ReportArguments) throws -> ToolResult {
+        let automation = try automation(request.device)
+        guard let session = try automation.session() else {
+            return .text("\(automation.device.name) has no session", isError: true)
+        }
+        let written = try BugReport.write(
+            session.journal,
+            failure: try ReportedFailure(run: request.run, lastRun: request.lastRun ?? false, seq: request.seq),
+            seconds: request.seconds ?? BugReport.defaultSeconds, into: request.output.map { URL(fileURLWithPath: $0) },
+            session: session)
+        return .text(written.lines.joined(separator: "\n"))
     }
 
     func screenStep(_ request: CommandArguments) throws -> ToolResult {

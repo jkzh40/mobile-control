@@ -122,4 +122,19 @@ final class MobileVisionTests: XCTestCase {
         CGImageDestinationAddImage(destination, image, nil)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
     }
+
+    /// Fails if a sweep's locale picks another language than its own for
+    /// OCR, or sets languages for English, which Vision reads by default.
+    func testALocaleReadsInVisionsLanguageForIt() {
+        let supported = ["en-US", "de-DE", "pt-BR", "zh-Hans", "zh-Hant", "ar-SA", "ars-SA"]
+        func languages(_ locale: String) -> [String] {
+            MobileVisionAnalyzer.recognitionLanguages(forLocale: locale, supported: supported)
+        }
+        XCTAssertEqual(languages("de_DE"), ["de-DE", "en-US"])
+        XCTAssertEqual(languages("pt_PT"), ["pt-BR", "en-US"])
+        XCTAssertEqual(languages("zh_TW"), ["zh-Hant", "en-US"])
+        XCTAssertEqual(languages("ar"), ["ar-SA", "en-US"])
+        XCTAssertEqual(languages("en_GB"), [])
+        XCTAssertEqual(languages("nl_NL"), [])
+    }
 }

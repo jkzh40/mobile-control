@@ -18,7 +18,14 @@ screen OCR, crash reports and app logs, and it streams and records the screen.
 - **Timed multi-finger gestures**, such as a pinch. mobile-mcp's tools have
   none.
 - **Replayable plans.** The session journal exports a plan that `run` plays
-  back, with variables, secrets and JUnit reports.
+  back, with variables, secrets and JUnit reports. `crawl` maps an app's
+  screens and writes a plan per screen. A plan's `devices` drives two
+  devices in one run, its steps in order across them. `run --matrix`
+  sweeps a plan over locales, pseudolanguages, appearances, orientations
+  and text sizes, and `assertLayout` finds truncated text and overlapping
+  controls. `run
+  --repeat` measures a plan's flakiness, its timing spread and, on a
+  simulator, the app's memory growth.
 - **Taps that check the screen.** A tap at coordinates from a stale
   screenshot fails. So does a tap on an element that another element
   covers, the keyboard included, or that is disabled.
@@ -96,7 +103,7 @@ indented on a terminal and compact otherwise.
 mobile-control devices [query] [--available-only] [--json]
 mobile-control activate-device [--device <name or UDID>]  # boot a simulator, or check a device is unlocked
 mobile-control apps [query] [--device <name or UDID>] [--json]
-mobile-control session start [--device-log] [--idle-timeout 1800] | stop | status
+mobile-control session start [--device-log] [--narrate] [--idle-timeout 1800] | stop | status
 mobile-control build [--device <name or UDID>]            # build and sign the runner now
 mobile-control install build/Example.app                  # or an .ipa
 mobile-control uninstall <bundle-id>
@@ -107,6 +114,7 @@ mobile-control reset-app <bundle-id> [--path build/Example.app]
 
 ```sh
 mobile-control tree <bundle-id> [--interactive] [--root e12] [--max-elements 50] [--actions] [--json]
+mobile-control tree <bundle-id> --template > screen.template  # a starting template for assertTree
 mobile-control element-at <bundle-id> 64 108 --space pixels  # what is at a point
 mobile-control exists <bundle-id> --type searchField
 mobile-control describe <bundle-id>
@@ -127,6 +135,8 @@ mobile-control type <bundle-id> "new text" --clear --id login.email             
 mobile-control key <bundle-id> return                                                      # return, delete, tab or space
 mobile-control hide-keyboard <bundle-id>                                                   # iPad only: see below
 mobile-control accessibility-action <bundle-id> Delete --ref e12                           # an action tree --actions lists
+mobile-control adjust <bundle-id> --to "25 min" --type pickerWheel --index 1               # scroll a picker wheel to a row
+mobile-control adjust <bundle-id> --position 0.5 --type slider --label "Screen brightness" # slide a slider, from 0 to 1
 mobile-control press <bundle-id> --label Photo --seconds 2
 mobile-control swipe <bundle-id> up [--ref e12]                                            # the app, or an element
 mobile-control scroll-to <bundle-id> --label Privacy [--within-type table] [--direction up] [--max-swipes 10]
@@ -163,7 +173,7 @@ mobile-control frames [--seconds 5] [--count N] [--quality 0.6] [--fps 60] [--ou
 mobile-control home                                   # over whichever app is in front
 mobile-control button volumeUp                        # home, volumeUp, volumeDown, action or camera
 mobile-control show controlCenter                     # appSwitcher, notificationCenter, controlCenter, spotlight
-mobile-control open-url https://example.com           # or an app's deep link
+mobile-control open-url https://example.com           # or an app's deep link: reports the apps in front
 mobile-control siri "What time is it"
 mobile-control appearance dark
 mobile-control alert <bundle-id> Allow [--timeout 5]  # a button on the front alert
@@ -180,29 +190,101 @@ mobile-control push <bundle-id> --payload '{"aps": {"alert": "Hi"}}'  # or --fil
 mobile-control status-bar --time 9:41 --battery-level 100 | --clear
 mobile-control clipboard "text" | clipboard                           # set or read
 mobile-control biometric match                                        # enroll, unenroll, match or fail
+mobile-control keychain reset
+mobile-control add-media beach.jpg ada.vcf                            # photos, videos and contacts
+mobile-control content-size accessibility-large                       # large is the default
+mobile-control increase-contrast true                                 # or false
 ```
 
 ### Recordings and the journal
 
 ```sh
-mobile-control record start [--quality 0.6] [--fps 60] | stop  # the screen, on demand
-mobile-control clip recording.mp4 12.5 20                      # seconds 12.5 to 20 of a recording
-mobile-control journal [--since N] [--follow]                  # the session in short, or new entries
+mobile-control record start [--quality 0.6] [--fps 60] [--narrate] | stop  # the screen, on demand
+mobile-control clip recording.mp4 12.5 20                                  # seconds 12.5 to 20 of a recording
+mobile-control journal [--since N] [--follow]                              # the session in short, or new entries
 mobile-control journal --export-plan plan.json [--mark login | --run ID | --last-run] [--keep-reads]
-mobile-control journal mark start login | mark stop login      # name a range of the journal
+mobile-control journal mark start login | mark stop login                  # name a range of the journal
+mobile-control journal note "the list jumped here"                         # why this moment matters
+mobile-control report [--seq N | --run ID | --last-run] [--seconds 10]       # a bug bundle of a failure
 ```
+
+`session start --narrate` and `record start --narrate` record the Mac's
+microphone. When they stop, each spoken sentence becomes a note in the
+journal at its time, and "mark start login" a mark. See
+[Narration](docs/sessions.md#narration).
+
+`report` writes a failure's repro plan, clip, screen, crash report, log
+errors and `report.md` into one directory. See
+[Bug reports](docs/sessions.md#bug-reports).
 
 ### Plans
 
 ```sh
 mobile-control run plan.json [more.json …] [--var EMAIL=a@b.c] [--junit report.xml]  # - reads standard input
+mobile-control run plan.json --update-baselines  # rewrite the assertScreen baselines that differ
+mobile-control run plan.json --measure           # time the screen's response to each tap
+mobile-control run plan.json --matrix matrix.json  # once per locale, pseudolanguage, appearance, orientation and text size
+mobile-control run plan.json --repeat 10           # each step's failure rate and the spread of its timing
+mobile-control run plan.json --repeat 10 --no-fresh-launch --memory  # a simulator app's footprint after each repeat, then leaks
+mobile-control run plan.json --screenshot-each --output runs/base  # the screen and the tree after each step
+mobile-control run plan.json --trace "Time Profiler"  # an Instruments trace of the app, with each step's span
+mobile-control run two-devices.json             # a plan whose devices map names each step's device
+mobile-control diff runs/base runs/change [--mask '{"region": {...}}']  # the steps whose screen changed, and diff.md
+git bisect run ~/Developer/tools/mobile-control/bin/bisect-plan --project App.xcodeproj --scheme App plan.json  # build, install and play at each commit
 mobile-control steps <bundle-id> '[{"action": "doubleTap", "selector": {"ref": "e12"}}]' [--var NAME=value]
 ```
 
+`diff` compares two runs of a plan step by step: each step's tree and
+screenshot. It writes both screenshots and the diff image of each changed
+step, and `diff.md` for a pull request. See
+[Diffing runs](docs/plans.md#diffing-runs).
+
+`bin/bisect-plan` runs in an app's repository under `git bisect run`. It
+skips a commit that does not build. See [Bisecting](docs/plans.md#bisecting).
+
+### Crawls
+
+```sh
+mobile-control crawl <bundle-id> [--deny "Wi-Fi|Bluetooth"] [--max-depth 3] [--max-screens 30] [--seconds 600] [--var NAME=value] [--output crawl] [--check-plans]
+```
+
+`crawl` walks the app's screens breadth first and taps what each shows. It
+writes `crawl/graph.json` with the screens, the edges and each screen's
+audit issues, log errors and crashes, a screenshot per screen, and a plan per
+screen that reaches it. See [Crawls](docs/crawl.md).
+
+### Deep links
+
+```sh
+mobile-control deep-links --from-app build/App.app > links.txt  # its schemes and associated domains
+mobile-control deep-links <bundle-id> --urls links.txt [--output deep-links]
+```
+
+`deep-links` opens each URL of the file in turn, from a terminated app. It
+reports the apps that came forward, a crash, the screen's titles, the audit's
+issues and the log errors, with a screenshot per link. A universal link that
+opens Safari is a finding, not a failure. See [Deep links](docs/deep-links.md).
+
 `steps` runs a JSON array of [plan steps](docs/plans.md), with the shortcuts'
 options. It is the CLI counterpart of MCP `run_steps`. It covers the actions
-without a shortcut: `assert`, `doubleTap`, `gesture`, `pause`,
-`launch`, `activate`, `target`, `terminate`, `idleWaits` and `runPlan`.
+without a shortcut: `assert`, `assertLayout`, `assertScreen`, `assertTree`, `doubleTap`, `gesture`, `pause`,
+`launch`, `activate`, `target`, `terminate`, `forceClose`, `idleWaits` and `runPlan`.
+
+`terminate` and `forceClose` both end the step's app:
+
+- `terminate` ends its process at once, through XCTest. The app gets no
+  lifecycle events: no `sceneDidEnterBackground` and no
+  `applicationWillTerminate`.
+- `forceClose` closes it as a person does. It opens the app switcher, swipes
+  the app's cards up and goes Home. An app in front at the step resigns
+  active, enters the background and gets `applicationWillTerminate`. A
+  suspended app ends with no more callbacks. Use it for a bug that
+  depends on what the app saves when it leaves the front. See
+  [Force-closing an app](docs/system.md#force-closing-an-app).
+
+```sh
+mobile-control steps com.example.app '[{"action": "forceClose"}, {"action": "launch", "bundleIdentifier": "com.example.app"}]'
+```
 
 ### Shortcut options
 
@@ -240,8 +322,10 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | Page | Covers |
 | --- | --- |
 | [Sessions](docs/sessions.md) | Session lifetime, device choice, the journal, app logs, screen capture, recordings |
-| [Trees and reports](docs/reports.md) | Tree lines and refs, step results, changes, failure context, crashes |
-| [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions |
+| [Trees and reports](docs/reports.md) | Tree lines and refs, tree templates, step results, changes, failure context, crashes |
+| [Plans](docs/plans.md) | The plan format, actions, selectors, variables and secrets, nested plans, assertions, tree templates, screen baselines and diffs of two runs |
+| [Crawls](docs/crawl.md) | `crawl`: the walk, targets and deny patterns, screen fingerprints, the graph and its plans |
+| [Deep links](docs/deep-links.md) | `deep-links`: the links file, what each link runs, the report |
 | [Vision](docs/vision.md) | `see`, `find`, `compare`, watching the screen, screen selectors |
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
@@ -253,10 +337,10 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 
 | Path | Holds |
 | --- | --- |
-| `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs and the compact tree |
-| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, for the CLI and the MCP server |
+| `Sources/MobileControlKit` | The plan, command, result and wire types the CLI and the runner share, the vision results, element refs, the compact tree and tree templates |
+| `Sources/MobileControlCore` | Devices, runner builds, sessions, step runs and the screen steps, frame streams, watched screens, recordings, the journal, crash reports and app logs, crawls, deep link checks, diffs of two runs, for the CLI and the MCP server |
 | `Sources/MobileControlCLI` | The commands and the MCP server |
-| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, and overlays, in Kit's `Frame` and `Point` |
+| `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |

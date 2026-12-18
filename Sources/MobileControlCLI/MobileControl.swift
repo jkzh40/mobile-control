@@ -9,11 +9,14 @@ struct MobileControl: ParsableCommand {
         subcommands: [
             DevicesCommand.self, ActivateDeviceCommand.self, AppsCommand.self, InstallCommand.self,
             UninstallCommand.self, ResetAppCommand.self, PushCommand.self, StatusBarCommand.self,
-            ClipboardCommand.self, BiometricCommand.self, ConfigureCommand.self,
-            BuildCommand.self, SessionCommand.self, RunCommand.self, StepsCommand.self, TreeCommand.self,
+            ClipboardCommand.self, BiometricCommand.self, KeychainCommand.self, AddMediaCommand.self,
+            ContentSizeCommand.self, IncreaseContrastCommand.self, ConfigureCommand.self,
+            BuildCommand.self, SessionCommand.self, RunCommand.self, DiffCommand.self, StepsCommand.self,
+            CrawlCommand.self, DeepLinksCommand.self,
+            TreeCommand.self,
             TapCommand.self,
             TapAtCommand.self, ElementAtCommand.self, TypeCommand.self, KeyCommand.self, HideKeyboardCommand.self,
-            AccessibilityActionCommand.self,
+            AccessibilityActionCommand.self, AdjustCommand.self,
             WaitCommand.self,
             ExistsCommand.self,
             PressCommand.self, HomeCommand.self, ButtonCommand.self, OpenURLCommand.self, SiriCommand.self,
@@ -23,7 +26,8 @@ struct MobileControl: ParsableCommand {
             DescribeCommand.self, AuditCommand.self, SeeCommand.self, FindCommand.self, CompareCommand.self,
             WaitStableCommand.self, WatchCommand.self, WaitScreenCommand.self,
             OrientationCommand.self, LocationCommand.self, FramesCommand.self, RecordCommand.self,
-            RecordWorkerCommand.self, ClipCommand.self, JournalCommand.self,
+            RecordWorkerCommand.self, NarrateWorkerCommand.self, ClipCommand.self, JournalCommand.self,
+            ReportCommand.self,
             MCPCommand.self,
         ]
     )

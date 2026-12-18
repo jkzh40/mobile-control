@@ -67,20 +67,25 @@ public struct FrameHeader: Codable, Sendable, Equatable {
     /// Counts the frames sent, from 1. A capture identical to the previous
     /// frame is not sent, so a still screen sends nothing.
     public var sequence: Int
+    /// Counts the captures, from 1, the identical ones the stream does not
+    /// send included, so the capture rate shows on a still screen too.
+    public var capture: Int
     /// The JPEG bytes that follow the header line.
     public var byteCount: Int
     /// Seconds since the device started, when the capture finished.
     public var time: Double
+    /// The capture's duration. Its pixels come from some time during it.
     public var captureSeconds: Double
     public var orientation: ScreenOrientation
     /// Pixels per point.
     public var scale: Double
 
     public init(
-        sequence: Int, byteCount: Int, time: Double, captureSeconds: Double, orientation: ScreenOrientation,
-        scale: Double
+        sequence: Int, capture: Int, byteCount: Int, time: Double, captureSeconds: Double,
+        orientation: ScreenOrientation, scale: Double
     ) {
         self.sequence = sequence
+        self.capture = capture
         self.byteCount = byteCount
         self.time = time
         self.captureSeconds = captureSeconds

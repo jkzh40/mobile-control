@@ -17,6 +17,8 @@ struct ScreenSteps {
     /// takes a scene.
     let hidingSecrets: @Sendable (Artifact) throws -> Artifact
     var reportsChanges: Bool?
+    /// Whether assertScreen rewrites a baseline the screen does not match.
+    var updatesBaselines = false
 
     /// The step's output, and the reason it failed when it did.
     func run(_ command: Command) throws -> (output: Output, failure: String?) {
@@ -41,6 +43,10 @@ struct ScreenSteps {
                 comparison.score < check.minimumScore
                 ? String(format: "the region scores %.2f, below %.2f", comparison.score, check.minimumScore) : nil
             return (.compared(comparison, overlay: try draw(check.overlay, image, [box])), failure)
+        case .assertScreen(let assertion):
+            return try assertScreen(assertion)
+        case .assertLayout(let assertion):
+            return try assertLayout(assertion)
         case .waitScreen(let wait):
             let hidingSecrets = hidingSecrets
             let scene = try ScreenWatcher.wait(
@@ -80,6 +86,28 @@ struct ScreenSteps {
         default: break
         }
         preconditionFailure("\(command.action) is not a screen step")
+    }
+
+    /// The layout checks on a screenshot, and on the tree read after it.
+    private func assertLayout(_ assertion: LayoutAssertion) throws -> (output: Output, failure: String?) {
+        let (image, path, scale) = try capture()
+        let read = try runner(Step(.tree(maxDepth: nil)))
+        guard read.status == .ok, case .tree(let tree)? = read.output else {
+            throw MobileControlError.message("cannot read the tree: \(read.error ?? "no tree")")
+        }
+        var reading = assertion.reading
+        reading.controls = false
+        let text = try MobileVisionAnalyzer(reading).analyze(image, path: path).elements
+        var report = LayoutChecks.check(tree, text: text, scale: scale, ignoring: assertion.ignore)
+        let boxes = report.findings.flatMap { finding in
+            finding.elements.map { element in
+                VisionOverlay.Box(
+                    frame: element.frame.scaled(by: scale), kind: finding.kind == .truncated ? .text : .control,
+                    label: finding.kind.rawValue)
+            }
+        }
+        report.overlay = try draw(assertion.overlay, image, boxes)
+        return (.layout(report), report.failure)
     }
 
     /// The search's result on a new screenshot, the screenshot, and its
