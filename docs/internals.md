@@ -50,3 +50,13 @@ wait for animations through `_supportsAnimationsIdleNotifications` and
 `_notifyWhenAnimationsAreIdle:`, for at most 3 s while the process is
 `foreground`. With `idleWaits` or `waitsForIdle` false, they return at once.
 An Xcode without these methods fails the session start.
+
+## Stand-in libraries
+
+The [stand-in](stand-ins.md) libraries run inside a simulator app, not in the
+runner. They come from [everlof/attrapp](https://github.com/everlof/attrapp)
+at commit `56adc6d`.
+
+| Library | From attrapp | Private API |
+| --- | --- | --- |
+| `StandIns/network` | `experiments/network/attrapp-network.m` | Interposes `SecTaskCopyValueForEntitlement`, which iOS exports but declares only in macOS's SDK. CFNetwork's preferences `har-capture-global` and `har-body-size-limit` in `com.apple.CFNetwork`, its notification `com.apple.CFNetwork.har-capture-update`, and its log category `HAR` are undocumented |

@@ -107,7 +107,16 @@ public struct Automation: Sendable {
             !planned.steps.contains(where: \.command.needsSession)
         {
             let directory = artifacts ?? Self.newArtifactsDirectory()
-            let played = try planned.play { StepRunner.onDevice(try planned.playing($1), on: device) }
+            let names = StepRunner.fileNames(planned.steps + planned.finally)
+            let played = try planned.play(
+                attempt: { StepRunner.onDevice(try planned.playing($1), on: device) },
+                finish: { index, _, result in
+                    try StepRunner.writingFile(of: result, as: names[index], into: directory) {
+                        try StepRunner.hidingSecrets($0, of: planned) {
+                            throw MobileControlError.message("no session reads the tree")
+                        }
+                    }
+                })
             return Report(
                 device: device.identifier, artifacts: directory, results: played.results, finally: played.finally,
                 videos: [])
@@ -123,7 +132,10 @@ public struct Automation: Sendable {
             let videos: [URL]
             do {
                 (played, videos) = try recording(video, session, into: directory) {
-                    try StepRunner(session: session, store: launcher.store, artifacts: directory).run(planned) {
+                    try StepRunner(
+                        session: session, store: launcher.store, artifacts: directory,
+                        standIns: StandInLibraries(root: launcher.layout.root)
+                    ).run(planned) {
                         spans.append($0)
                     }
                 }

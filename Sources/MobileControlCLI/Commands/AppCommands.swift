@@ -215,3 +215,37 @@ struct IncreaseContrastCommand: ParsableCommand {
 
     func run() throws { try execution.run([Step(id: "increase-contrast", .increaseContrast(enabled: enabled))]) }
 }
+
+struct NetworkCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "network", abstract: "Record a simulator app's requests as HAR, with CFNetwork's own recording.",
+        discussion: """
+            Only an app launched with the network stand-in is recorded: a plan's standIns ["network"], or a \
+            launch step's. See docs/stand-ins.md.
+            """,
+        subcommands: [Record.self, HAR.self])
+
+    struct Record: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Turn the simulator's recording on or off. It ends after a day without off.")
+
+        @Argument(help: "true or false.")
+        var enabled: Bool
+
+        @OptionGroup var execution: ExecutionOptions
+
+        func run() throws { try execution.run([Step(id: "network-recording", .networkRecording(enabled: enabled))]) }
+    }
+
+    struct HAR: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "har", abstract: "Write the requests recorded since the recording turned on as a HAR file.")
+
+        @Argument(help: "The app whose requests to keep. Without it, every process's.")
+        var bundleIdentifier: String?
+
+        @OptionGroup var execution: ExecutionOptions
+
+        func run() throws { try execution.run([Step(id: "har", .har(bundleIdentifier: bundleIdentifier))]) }
+    }
+}

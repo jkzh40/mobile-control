@@ -29,7 +29,9 @@ XCUITest runner. The `mobile-control` CLI (on PATH, a link into
 Do not run `mobile-control --help`, or search `docs/` and `Examples/`, to
 learn a step: the `run_steps` description lists every step and its fields.
 A pinch is a `gesture` step with one `touches` path per finger. A GPS
-route is a `locationRoute` step.
+route is a `locationRoute` step. A simulator app's HTTP traffic is a `networkRecording`
+step, a `launch` with `standIns: ["network"]`, the app's requests, then a
+`har` step.
 
 ## Reach the tools
 

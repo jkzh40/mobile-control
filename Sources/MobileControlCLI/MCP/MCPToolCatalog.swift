@@ -58,50 +58,51 @@ enum MCPToolCatalog {
             """
             Run steps on an app until one fails. A step is {"action": ..., fields}. An unknown \
             field fails, listing the valid ones.
-            A result has status, appState, output, and for an action changes (added, changed, moved and removed \
-            elements). appExited, crash and logErrors report a crash and new log errors. A \
+            A result has status, appState, output, and for an action changes (added, changed, moved, \
+            removed). appExited, crash and logErrors report a crash and new log errors. A \
             failed step has context: the interactive tree and elements near its selector.
             Any step takes id, optional and retry.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
             identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
             whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
-            region, space and index, matched on a screenshot.
+            region, space and index, on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
             accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
             slider position 0 to 1). type (text, and selector with timeout 5 or none \
-            for the focused element; clear: true empties the field first, and text may be left out). assert \
+            for the focused field; clear: true empties it first, and text is optional). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
-            or count) fails with the actual values. assertTree (template or path, timeout 0; lines \
+            or count) fails with actual values. assertTree (template or path, timeout 0; lines \
             as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
             or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
-            or the app until the element shows, and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            or the app until it shows, and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
             velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
-            (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot: \
-            the step fails if the screen changed there. space: points (default), \
+            (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot, \
+            and the step fails if it changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
-            Wait: waitStable (quiet 0.3, timeout 5) until the tree is still. pause (seconds).
+            Wait: waitStable (quiet 0.3, timeout 5) for a still tree. pause (seconds).
             Device: orientation (orientation). location (latitude, longitude). locationRoute (waypoints \
             [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
-            System, over the app in front: button (button: home, volumeUp, volumeDown, action or camera). \
+            System, over the front app: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
             notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
             initialState none. alert (button, timeout 5) taps it on SpringBoard's or the app's front alert.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
             cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
-            enroll, unenroll, match or fail): match and fail answer the prompt in front. keychain (reset true). \
-            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally.
-            App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
+            enroll, unenroll, match or fail): match and fail answer the shown prompt. keychain (reset true). \
+            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally. \
+            networkRecording (enabled). har (bundleIdentifier) saves a .har.
+            App: launch (bundleIdentifier, arguments, environment, standIns). activate, target, uninstall (bundleIdentifier). \
             terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path on the Mac). \
             resetApp (bundleIdentifier, \
-            path on a device) reinstalls the app, clearing its data.
+            path on a device) reinstalls it, clearing its data.
             Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \
             {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing. \
             assertLayout (ignore [selector]) fails on truncated text, overlaps and off-screen controls.
-            Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
+            Plan: runPlan (path, variables) plays another plan's start step and commands here. ${NAME} in a \
             step's strings comes from variables or the server's environment.
             """,
             [

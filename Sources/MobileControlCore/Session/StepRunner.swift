@@ -13,11 +13,13 @@ public struct StepRunner: Sendable {
     public let session: SessionRecord
     public let store: SessionStore
     public let artifacts: URL
+    public let standIns: StandInLibraries
 
-    public init(session: SessionRecord, store: SessionStore, artifacts: URL) {
+    public init(session: SessionRecord, store: SessionStore, artifacts: URL, standIns: StandInLibraries) {
         self.session = session
         self.store = store
         self.artifacts = artifacts
+        self.standIns = standIns
     }
 
     /// The results of the steps up to and including the first failed one,
@@ -109,12 +111,7 @@ public struct StepRunner: Sendable {
             planned, written: written.filter { $0.device == device }, session: session)
         try FileManager.default.createDirectory(at: artifacts, withIntermediateDirectories: true)
         let filled = written.map { step in Result { try Self.prepared(step, planned: planned) } }
-        var position = 0
-        let names = written.map { step in
-            if !step.isPrologue { position += 1 }
-            return String(
-                format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
-        }
+        let names = Self.fileNames(written)
         var session = self.session
         if let endedFirst { AppConsole.stop(endedFirst, session: &session) }
         var app: String?
@@ -134,6 +131,7 @@ public struct StepRunner: Sendable {
             return try measured(step, session: session) { try play(index, step) }
         }
         func play(_ index: Int, _ step: Step) throws -> StepResult {
+            var step = step
             if let missing = try Self.missingApp(step, session: &session) { return missing }
             if let app {
                 Self.bestEffort("start \(app)'s log") { try AppLog.ensureStream(app, session: &session) }
@@ -142,8 +140,16 @@ public struct StepRunner: Sendable {
                 return Self.onDevice(step, on: session.device) { session.installedApps[$0] = nil }
             }
             switch step.command {
-            case .launch(let launch):
+            case .launch(var launch):
                 AppConsole.stop(launch.bundleIdentifier, session: &session)
+                do {
+                    launch = try standIns.launching(launch, on: session.device)
+                } catch {
+                    return StepResult(
+                        id: step.id ?? step.command.action, action: step.command.action, status: .failed, seconds: 0,
+                        error: error.localizedDescription, output: nil)
+                }
+                step.command = .launch(launch)
                 if launch.console, let failed = try startConsole(step, launch, session: &session) { return failed }
             case .terminate, .forceClose:
                 if let app { AppConsole.stop(app, session: &session) }
@@ -181,20 +187,7 @@ public struct StepRunner: Sendable {
                 result.timing = result.timing ?? StepTiming()
                 result.timing?.context = Date().timeIntervalSince(reading)
             }
-            if case .artifact(var artifact) = result.output, artifact.data != nil {
-                do {
-                    artifact = try hidingSecrets(artifact, of: planned)
-                    let file = artifacts.appending(path: "\(name).\(artifact.fileExtension)")
-                    try artifact.data?.write(to: file)
-                    artifact.data = nil
-                    artifact.path = file.path
-                    result.output = .artifact(artifact)
-                } catch let error as SecretsShow {
-                    result.output = nil
-                    result.status = .failed
-                    result.error = error.localizedDescription
-                }
-            }
+            result = try Self.writingFile(of: result, as: name, into: artifacts) { try hidingSecrets($0, of: planned) }
             if let pixels = result.pixels { result.pixels = try writing(pixels, name: name, planned: planned) }
             if planned.capturesEachStep, !written.isPrologue { capture(after: result.id, name: name, planned: planned) }
             var logErrors: [LogLine] = []
@@ -491,11 +484,58 @@ public struct StepRunner: Sendable {
         return template.firstUnmatchedLine(in: tree)?.nearbySelector
     }
 
-    /// artifact with the secrets' values hidden: a screenshot or a scene
-    /// with the elements that hold them filled, from a tree read now, or a
-    /// text with them replaced by ${NAME}. Throws SecretsShow when the tree
-    /// cannot be read, so that no file shows a value.
+    /// result with the file it returned written as name in directory, and
+    /// the file's path in place of its bytes. hiding hides the secrets'
+    /// values in the file. A file that cannot hide them fails the step.
+    static func writingFile(
+        of result: StepResult, as name: String, into directory: URL, hiding: (Artifact) throws -> Artifact
+    ) throws -> StepResult {
+        guard case .artifact(var artifact) = result.output, artifact.data != nil else { return result }
+        var result = result
+        do {
+            artifact = try hiding(artifact)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appending(path: "\(name).\(artifact.fileExtension)")
+            try artifact.data?.write(to: file)
+            artifact.data = nil
+            artifact.path = file.path
+            result.output = .artifact(artifact)
+        } catch let error as SecretsShow {
+            result.output = nil
+            result.status = .failed
+            result.error = error.localizedDescription
+        }
+        return result
+    }
+
+    /// The name of each step's files: `NN-<id>`, NN its position among the
+    /// steps after the prologue, as default ids count, and 00 in the prologue.
+    static func fileNames(_ steps: [Step]) -> [String] {
+        var position = 0
+        return steps.map { step in
+            if !step.isPrologue { position += 1 }
+            return String(
+                format: "%02d-%@", step.isPrologue ? 0 : position, Self.fileName(step.id ?? step.command.action))
+        }
+    }
+
     private func hidingSecrets(_ artifact: Artifact, of planned: PlanRun) throws -> Artifact {
+        try Self.hidingSecrets(artifact, of: planned) {
+            let read = try runner(Step(.tree(maxDepth: nil)))
+            guard read.status == .ok, case .tree(let node)? = read.output else {
+                throw MobileControlError.message(read.error ?? "no tree")
+            }
+            return node
+        }
+    }
+
+    /// artifact with the secrets' values hidden: a screenshot or a scene
+    /// with the elements that hold them filled, from the tree that tree
+    /// reads now, or a text with them replaced by ${NAME}. Throws
+    /// SecretsShow when the tree cannot be read, so that no file shows a value.
+    static func hidingSecrets(_ artifact: Artifact, of planned: PlanRun, tree readTree: () throws -> ElementNode)
+        throws -> Artifact
+    {
         let secrets = planned.secretValues
         guard !secrets.isEmpty, let data = artifact.data else { return artifact }
         var hidden = artifact
@@ -503,11 +543,7 @@ public struct StepRunner: Sendable {
         case "png", "jpg":
             let tree: ElementNode
             do {
-                let read = try runner(Step(.tree(maxDepth: nil)))
-                guard read.status == .ok, case .tree(let node)? = read.output else {
-                    throw MobileControlError.message(read.error ?? "no tree")
-                }
-                tree = node
+                tree = try readTree()
             } catch {
                 throw SecretsShow(reason: error.localizedDescription)
             }
@@ -517,7 +553,7 @@ public struct StepRunner: Sendable {
                     data, covering: frames, scale: artifact.scale ?? 1,
                     as: artifact.fileExtension == "png" ? .png : .jpeg)
             }
-        case "txt":
+        case "txt", "har":
             hidden.data = Data(planned.redacting(String(decoding: data, as: UTF8.self)).utf8)
         default:
             throw SecretsShow(reason: "a .\(artifact.fileExtension) file has no way to hide them")

@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 24,
+  "version": 25,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -36,6 +36,10 @@ action's error names the actions.
 
 - `initialState`: `activate` keeps the running app. `launch` starts it fresh
   with the launch arguments and environment. `none` leaves it as it is.
+- `standIns` with `initialState: launch`, such as `["network"]`, names the
+  [simulator stand-ins](stand-ins.md) the app loads. The Mac builds each
+  library and adds it to the app's `DYLD_INSERT_LIBRARIES`, after any value
+  `launchEnvironment` gives. A launch with stand-ins fails on a device.
 - `launchConsole: true` with `initialState: launch` writes the app's
   standard output and standard error to the session's console file. See
   [App consoles](sessions.md#app-consoles). A plan with it and another
@@ -70,7 +74,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 24,
+  "version": 25,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -197,7 +201,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
 | `tree` | `maxDepth`, `actions` (false) | The accessibility tree. `actions: true` adds each element's accessibility actions |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
-| `launch`, `activate`, `target` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
+| `launch`, `activate`, `target` | `bundleIdentifier` (and `arguments`, `environment`, `console`, `standIns` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles). `standIns` works as the plan's field |
 | `terminate` | — | End the app's process at once. The app gets no lifecycle events |
 | `forceClose` | — | Swipe the app's cards away in the app switcher, then go Home. An app in front at the step enters the background and gets `applicationWillTerminate`. A suspended app gets no callbacks. See [Force-closing an app](system.md#force-closing-an-app) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
@@ -216,6 +220,8 @@ mobile-control run login.json checkout.json --junit report.xml
 | `addMedia` | `paths` | Add photos, videos and contacts to a simulator's library |
 | `contentSize` | `size` | Set a simulator's preferred content size. Undo it in `finally` |
 | `increaseContrast` | `enabled` | Turn a simulator's Increase Contrast on or off. Undo it in `finally` |
+| `networkRecording` | `enabled` | Turn CFNetwork's HAR recording in a simulator on or off. Undo it in `finally`. See [Network recording](stand-ins.md#network-recording) |
+| `har` | optional `bundleIdentifier` | Write the requests recorded since `networkRecording` turned on as `NN-<id>.har`: the app's, or every process's |
 | `see` | `overlay`, and the reading fields | Read the screen with Apple Vision. See [Vision](vision.md) |
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
@@ -470,7 +476,8 @@ scene of `waitScreen`, and the baseline, actual and diff images of
   value.
 - When the tree cannot be read, such as for an app not in front, the step
   fails and writes no image.
-- A `describe` file shows the value as `${NAME}`.
+- A `describe` file and a `har` file show the value as `${NAME}`. A body that
+  CFNetwork logged as base64 still shows it.
 - Text no element holds, such as text drawn in a game, still shows.
 - `watch`, `record` and `frames` take no secrets.
 
@@ -537,7 +544,7 @@ plan's `devices` names them, and each step's `device` says where it plays:
 
 ```json
 {
-  "version": 24,
+  "version": 25,
   "bundleIdentifier": "com.apple.mobilesafari",
   "devices": {"sender": "${SENDER}", "receiver": "iPhone 17"},
   "commands": [

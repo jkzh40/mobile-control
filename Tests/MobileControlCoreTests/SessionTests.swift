@@ -121,7 +121,10 @@ final class SessionTests: XCTestCase {
         let artifacts = root.appending(path: "run")
         let session = runner.session(directory: root)
 
-        let results = try StepRunner(session: session, store: SessionStore(directory: root), artifacts: artifacts).run(
+        let results = try StepRunner(
+            session: session, store: SessionStore(directory: root), artifacts: artifacts,
+            standIns: StandInLibraries(root: root)
+        ).run(
             PlanRun(steps: [
                 Step(id: "first", .screenshot), Step(id: "second", .screenshot), Step(id: "fails", .button(.home)),
                 Step(id: "never", .screenshot),
@@ -175,8 +178,11 @@ extension SessionTests {
         let results = try StepRunner.run(
             try plan.run(variables: [:]),
             on: [
-                "sender": StepRunner(session: senderSession, store: store, artifacts: artifacts),
-                "receiver": StepRunner(session: receiverSession, store: store, artifacts: artifacts),
+                "sender": StepRunner(
+                    session: senderSession, store: store, artifacts: artifacts, standIns: StandInLibraries(root: root)),
+                "receiver": StepRunner(
+                    session: receiverSession, store: store, artifacts: artifacts, standIns: StandInLibraries(root: root)
+                ),
             ])
 
         XCTAssertEqual(
@@ -200,7 +206,9 @@ extension SessionTests {
                 ["sender tap", "receiver wait", "sender tap", "receiver tap"])
         }
 
-        _ = try StepRunner(session: senderSession, store: store, artifacts: artifacts).run(
+        _ = try StepRunner(
+            session: senderSession, store: store, artifacts: artifacts, standIns: StandInLibraries(root: root)
+        ).run(
             PlanRun(steps: [Step(id: "again", .tap(label("Send")))]))
         let whole = root.appending(path: "whole.json")
         _ = try JournalExport.writePlan(try senderSession.journal.entries(), to: whole)
@@ -237,7 +245,7 @@ extension SessionTests {
         let tap = Command.tap(ElementQuery(ElementSelector(type: .button, identifier: "save")))
         let stepRunner = StepRunner(
             session: runner.session(directory: root), store: SessionStore(directory: root),
-            artifacts: root.appending(path: "run"))
+            artifacts: root.appending(path: "run"), standIns: StandInLibraries(root: root))
 
         let withContext = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: .tree)])).results
         let without = try stepRunner.run(PlanRun(steps: [Step(id: "save", tap, failureContext: FailureContext.none)]))
@@ -274,7 +282,8 @@ extension SessionTests {
         compare.space = .pixels
 
         let results = try StepRunner(
-            session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run")
+            session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run"),
+            standIns: StandInLibraries(root: root)
         ).run(
             PlanRun(steps: [
                 Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "find", .find(find)),
@@ -312,7 +321,7 @@ extension SessionTests {
 
         let results = try StepRunner(
             session: runner.session(directory: root), store: SessionStore(directory: root),
-            artifacts: root.appending(path: "run")
+            artifacts: root.appending(path: "run"), standIns: StandInLibraries(root: root)
         ).run(PlanRun(steps: [Step(id: "target", .target(bundleIdentifier: "com.example.app")), Step(id: "tap", tap)]))
             .results
 
@@ -342,7 +351,8 @@ extension SessionTests {
 
         XCTAssertThrowsError(try plan.run(variables: ["OTHER": "x"]))
         _ = try StepRunner(
-            session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run")
+            session: session, store: SessionStore(directory: root), artifacts: root.appending(path: "run"),
+            standIns: StandInLibraries(root: root)
         )
         .run(try plan.run(variables: ["PASSWORD": "hunter2"]))
 
@@ -383,7 +393,8 @@ extension SessionTests {
         planned.capturesEachStep = true
 
         _ = try StepRunner(
-            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts
+            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts,
+            standIns: StandInLibraries(root: root)
         )
         .run(planned)
 
@@ -417,7 +428,8 @@ extension SessionTests {
         let artifacts = root.appending(path: "run")
 
         let results = try StepRunner(
-            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts
+            session: runner.session(directory: root), store: SessionStore(directory: root), artifacts: artifacts,
+            standIns: StandInLibraries(root: root)
         )
         .run(
             PlanRun(steps: [
@@ -462,12 +474,18 @@ extension SessionTests {
         FileManager.default.createFile(atPath: log.path, contents: nil)
 
         try write(["font missing", "font missing"])
-        let firstResult = try StepRunner(session: first, store: store, artifacts: root.appending(path: "run-1"))
-            .run(run).results[0]
+        let firstResult = try StepRunner(
+            session: first, store: store, artifacts: root.appending(path: "run-1"),
+            standIns: StandInLibraries(root: root)
+        )
+        .run(run).results[0]
         try write(["font missing", "font missing", "token failed"])
         let second = try XCTUnwrap(store.session(for: first.device.identifier))
-        let secondResult = try StepRunner(session: second, store: store, artifacts: root.appending(path: "run-2"))
-            .run(run).results[0]
+        let secondResult = try StepRunner(
+            session: second, store: store, artifacts: root.appending(path: "run-2"),
+            standIns: StandInLibraries(root: root)
+        )
+        .run(run).results[0]
 
         XCTAssertEqual(firstResult.logErrors?.map(\.message), ["font missing"])
         XCTAssertEqual(secondResult.logErrors?.map(\.message), ["token failed"])
@@ -496,7 +514,7 @@ extension SessionTests {
         }
         let stepRunner = StepRunner(
             session: runner.session(directory: root), store: SessionStore(directory: root),
-            artifacts: root.appending(path: "run"))
+            artifacts: root.appending(path: "run"), standIns: StandInLibraries(root: root))
         func tap(_ x: Double, _ y: Double) -> Step {
             Step(
                 id: "tap", .tapAt(Point(x: x, y: y), space: .points), failureContext: FailureContext.none,
@@ -549,7 +567,7 @@ extension SessionTests {
         assertion.mask = [.element(ElementSelector(identifier: "clock"))]
         let stepRunner = StepRunner(
             session: runner.session(directory: root), store: SessionStore(directory: root),
-            artifacts: root.appending(path: "run"))
+            artifacts: root.appending(path: "run"), standIns: StandInLibraries(root: root))
         func run(updatingBaselines: Bool = false) throws -> StepResult {
             var planned = PlanRun(steps: [Step(id: "home", .assertScreen(assertion))])
             planned.updatesBaselines = updatingBaselines
