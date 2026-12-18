@@ -56,6 +56,8 @@ public struct CrawlReport: Encodable, Sendable {
     /// Screens with audit issues, and with log errors.
     public var auditScreens: Int
     public var logErrorScreens: Int
+    /// Edges with log errors that did not reach a new screen.
+    public var logErrorEdges: Int
     /// The plans a replay checked, and those that ended on their screen.
     public var plansChecked: Int?
     public var plansReaching: Int?
@@ -125,6 +127,7 @@ public final class Crawler {
             leftApp: graph.edges.filter { $0.outcome == .leftApp }.count,
             auditScreens: graph.screens.filter { !($0.audit ?? []).isEmpty }.count,
             logErrorScreens: graph.screens.filter { !($0.logErrors ?? []).isEmpty }.count,
+            logErrorEdges: graph.edges.filter { !($0.logErrors ?? []).isEmpty }.count,
             plansChecked: checked?.0, plansReaching: checked?.1)
     }
 
@@ -135,9 +138,10 @@ public final class Crawler {
     /// wrote. Throws for a directory that holds other files.
     private func prepareOutput() throws {
         let files = FileManager.default
+        // Finder adds .DS_Store to a directory someone opens to view the screenshots.
         let held =
-            files.fileExists(atPath: options.output.path)
-            ? try files.contentsOfDirectory(atPath: options.output.path) : []
+            (files.fileExists(atPath: options.output.path)
+            ? try files.contentsOfDirectory(atPath: options.output.path) : []).filter { $0 != ".DS_Store" }
         if !held.isEmpty {
             guard held.contains("graph.json"), Set(held).isSubset(of: Self.ownFiles) else {
                 throw MobileControlError.message(
@@ -200,9 +204,10 @@ public final class Crawler {
             var edge = CrawlGraph.Edge(from: from, target: target, outcome: .crashed)
             edge.error = result.error
             edge.crash = result.crash
+            edge.logErrors = Self.folded(result.logErrors ?? [])
             let index = graph.record(edge, reaching: nil).edge
             actions[index] = (target, entry)
-            let plan = try writePlan(path: graph.path(to: screen) + [index], named: "crash-\(index + 1)")
+            let plan = try writePlan(path: graph.path(to: screen) + [index], named: "crash-\(index)")
             graph.update(edge: index) { $0.plan = plan }
             note("\(target.name) on \(from) crashed \(options.bundleIdentifier)")
             current = nil
@@ -211,32 +216,35 @@ public final class Crawler {
         if result.appState != .runningForeground {
             leftApp(
                 from: from, target: target, entry: entry,
-                error: result.error ?? "\(result.appState?.rawValue ?? "unknown")")
+                error: result.error ?? "\(result.appState?.rawValue ?? "unknown")", logErrors: result.logErrors ?? [])
             return nil
         }
         let observed = try observe()
         guard case .screen(let fingerprint, let tree, let shot, let errors) = observed else {
             if case .unreadable(let error) = observed {
-                leftApp(from: from, target: target, entry: entry, error: error)
+                leftApp(from: from, target: target, entry: entry, error: error, logErrors: result.logErrors ?? [])
             }
             return nil
         }
         var edge = CrawlGraph.Edge(from: from, target: target, outcome: result.status == .failed ? .failed : .screen)
         edge.error = result.error
+        let logErrors = (result.logErrors ?? []) + errors
         let recorded = graph.record(edge, reaching: fingerprint)
         actions[recorded.edge] = (target, entry)
         guard let reached = recorded.screen else { return nil }
         guard recorded.added else {
+            graph.update(edge: recorded.edge) { $0.logErrors = Self.folded(logErrors) }
             current = (reached, targets[reached])
             return nil
         }
-        try found(reached, tree: tree, screenshot: shot, logErrors: (result.logErrors ?? []) + errors)
+        try found(reached, tree: tree, screenshot: shot, logErrors: logErrors)
         return reached
     }
 
-    private func leftApp(from: String, target: CrawlTarget, entry: JournalEntry, error: String) {
+    private func leftApp(from: String, target: CrawlTarget, entry: JournalEntry, error: String, logErrors: [LogLine]) {
         var edge = CrawlGraph.Edge(from: from, target: target, outcome: .leftApp)
         edge.error = error
+        edge.logErrors = Self.folded(logErrors)
         actions[graph.record(edge, reaching: nil).edge] = (target, entry)
         current = nil
     }
@@ -262,6 +270,12 @@ public final class Crawler {
         }
         let titles = graph.screens[screen].titles.joined(separator: ", ")
         note("found \(id)\(titles.isEmpty ? "" : " (\(titles))") at depth \(graph.screens[screen].depth)")
+    }
+
+    /// The log errors folded, or nil without any.
+    static func folded(_ logErrors: [LogLine]) -> [LogLine]? {
+        let folded = LogLine.folded(logErrors)
+        return folded.isEmpty ? nil : folded
     }
 
     /// The audit's issues, one per line, each once with its count.

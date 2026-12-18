@@ -144,4 +144,18 @@ final class CrawlTests: XCTestCase {
         XCTAssertFalse(
             about.targets.map(\.name).contains("tap type=button, identifier=NAME_CELL_ID"), "the cell's button")
     }
+
+    /// An iPad sidebar's cell has no identifier or label and holds the button the crawl taps.
+    func testABareCellAroundAnElementIsNotListedAsSkipped() throws {
+        let sidebarLike = changing(try recorded("about")) { node in
+            if node.type == "cell", node.identifier == "NAME_CELL_ID" {
+                node.identifier = ""
+                node.label = ""
+            }
+        }
+        let about = try CrawlRules().targets(in: sidebarLike)
+
+        XCTAssertTrue(about.targets.map(\.name).contains("tap type=button, identifier=NAME_CELL_ID"))
+        XCTAssertFalse(about.skipped.contains { $0.hasPrefix("cell") && $0.hasSuffix(": no identifier or label") })
+    }
 }

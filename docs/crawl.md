@@ -121,7 +121,7 @@ limit, and the crawl records another screen.
 | `steps/` | The files of the crawl's steps |
 
 The crawl replaces these in a directory that an earlier crawl wrote. It
-fails on a directory that holds other files.
+fails on a directory that holds other files, except Finder's `.DS_Store`.
 
 Each plan is exported from the session's journal, as
 [`journal --export-plan`](sessions.md) exports one: the entries of the
@@ -158,16 +158,21 @@ A screen has:
 - `audit`: the audit's issues, each once with its count, or its error.
 - `logErrors`: the app's new log errors on the way to the screen and while
   the crawl read it, folded.
-- `targets`, `skipped`, and `unreached`: the targets the crawl did not act
+- `targets`, `skipped` (an element without an identifier or a label that
+  holds an interactive element, such as an iPad sidebar's cell, is not
+  listed: the element it holds is a target or is listed itself), and `unreached`: the targets the crawl did not act
   on, since it could not return to the screen.
 
 An edge has `from`, `action` (`tap` or `type`), `target` (the selector),
 `outcome` and `to`. `outcome` is `screen`, `crashed`, `leftApp`, or `failed`
-when the action failed. A `crashed` edge has `crash` and `plan`. A failed
-edge and a `leftApp` edge have `error`.
+when the action failed. A `crashed` edge has `crash` and `plan`, and
+`plans/crash-<edge>.json` is named by the edge's index, as `via` is. A failed
+edge and a `leftApp` edge have `error`. An edge that did not reach a new
+screen has `logErrors`, the app's new log errors after the action, folded.
 
 The command prints the counts: screens, edges, crashes, `leftApp` edges,
-screens with audit issues and with log errors, why the crawl stopped
+screens with audit issues and with log errors, edges with log errors
+(`logErrorEdges`), why the crawl stopped
 (`done`, `maxScreens`, `seconds` or `signal`), and with `--check-plans`,
 `plansChecked` and `plansReaching`.
 

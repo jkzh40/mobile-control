@@ -27,7 +27,10 @@ public struct CrawlTarget: Sendable, Equatable {
 /// 3. An element that is disabled or whose centre is off the screen: the
 ///    crawl does not scroll.
 /// 4. An element without an identifier or a label, or whose selector
-///    matches several elements, since a plan cannot find it again.
+///    matches several elements, since a plan cannot find it again. An
+///    element without either that holds an interactive element, such as
+///    an iPad sidebar's cell around its button, is not listed as skipped:
+///    the element it holds is a target or is listed with its own reason.
 /// 5. An element with the identifier, or without one the label, of an
 ///    earlier target, such as a cell's button.
 /// 6. The navigation bar's back button, which the crawl returns by.
@@ -66,33 +69,35 @@ public struct CrawlRules: Sendable {
         func denied(_ text: String) -> Bool {
             expressions.contains { $0.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
         }
+        let entries = CompactTree.entries(tree, filter: TreeFilter(interactiveOnly: true)).entries
         var targets: [CrawlTarget] = []
-        var skipped: [String] = []
-        for var entry in CompactTree.entries(tree, filter: TreeFilter(interactiveOnly: true)).entries {
+        var skipped: [(entry: Int, reason: String)] = []
+        var unnamed: Set<Int> = []
+        for (index, var entry) in entries.enumerated() {
             entry.ref = nil
-            let name = entry.identity
+            func skip(_ reason: String) { skipped.append((index, "\(entry.identity): \(reason)")) }
             guard entry.type != ElementTypeName.keyboard.rawValue, entry.identifier != Self.backButton else { continue }
             let typing = Self.typed.contains(entry.type)
             guard Self.tapped.contains(entry.type) || typing, let type = ElementTypeName(rawValue: entry.type) else {
-                skipped.append("\(name): changes a value")
+                skip("changes a value")
                 continue
             }
             if denied(entry.label) || denied(entry.identifier) {
-                skipped.append("\(name): denied")
+                skip("denied")
                 continue
             }
             let centre = Point(
                 x: Double(entry.frame.x) + Double(entry.frame.width) / 2,
                 y: Double(entry.frame.y) + Double(entry.frame.height) / 2)
             guard entry.enabled, screen.contains(centre) else {
-                skipped.append("\(name): \(entry.enabled ? "off the screen" : "disabled")")
+                skip(entry.enabled ? "off the screen" : "disabled")
                 continue
             }
             var text: String?
             if typing {
                 text = [entry.identifier, entry.label, entry.placeholder ?? ""].lazy.compactMap { variables[$0] }.first
                 guard text != nil else {
-                    skipped.append("\(name): no variable names it")
+                    skip("no variable names it")
                     continue
                 }
             }
@@ -101,23 +106,28 @@ public struct CrawlRules: Sendable {
                 ? ElementSelector(type: type, label: entry.label)
                 : ElementSelector(type: type, identifier: entry.identifier)
             guard selector.identifier != nil || !entry.label.isEmpty else {
-                skipped.append("\(name): no identifier or label")
+                skip("no identifier or label")
+                unnamed.insert(index)
                 continue
             }
             if let earlier = targets.last(where: {
                 $0.selector.identifier.map { $0 == entry.identifier } ?? ($0.selector.label == entry.label)
             }) {
-                skipped.append("\(name): repeats \(earlier.selector.description)")
+                skip("repeats \(earlier.selector.description)")
                 continue
             }
             let matches = Self.count(selector, in: tree)
             guard matches == 1 else {
-                skipped.append("\(name): \(matches) elements match \(selector.description)")
+                skip("\(matches) elements match \(selector.description)")
                 continue
             }
             targets.append(CrawlTarget(selector: selector, text: text))
         }
-        return (targets, skipped)
+        func holdsInteractive(_ index: Int) -> Bool {
+            index + 1 < entries.count && entries[index + 1].depth > entries[index].depth
+        }
+        let listed = skipped.filter { !unnamed.contains($0.entry) || !holdsInteractive($0.entry) }
+        return (targets, listed.map(\.reason))
     }
 
     private static func count(_ selector: ElementSelector, in node: ElementNode) -> Int {
@@ -173,6 +183,9 @@ public struct CrawlGraph: Encodable, Sendable {
         public var to: String?
         public var error: String?
         public var crash: CrashSummary?
+        /// The app's new log errors after the action, folded, when it did
+        /// not reach a new screen. A new screen holds them instead.
+        public var logErrors: [LogLine]?
         /// The plan that replays the path to the crash.
         public var plan: String?
 
