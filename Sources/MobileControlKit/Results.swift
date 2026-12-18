@@ -487,7 +487,7 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
 
     /// What kept the screen from settling: the elements that changed in the
     /// last unsettledSeconds of the wait, each as its identity and what
-    /// changed, such as `e40 image #ownship: frame, value`, and whether an
+    /// changed, such as `e134 image #compassDark: frame`, and whether an
     /// activity indicator showed at the end. See CompactTree.unsettled.
     public struct Unsettled: Codable, Sendable, Equatable {
         public var changing: [String]

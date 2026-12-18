@@ -12,7 +12,8 @@ enum MCPToolCatalog {
         2. Act with run_steps, with {"ref": "e12"} as the selector. A ref names exactly the element the tree showed.
         3. Read each action's changes instead of calling tree again. An action that opens a screen returns its \
         tree in changes.screen. Call tree when lines were omitted, or changes.settled is false and \
-        changes.unsettled shows a load rather than an element that moves for good. An action \
+        changes.unsettled shows a load: an activity indicator, or elements that came and went. An element \
+        that moves for good, such as a map's position, needs no tree. An action \
         whose screen changed where its changes do not explain it, such as a pinch on a chart, returns \
         pixels and a JPEG of the region: read it instead of taking a screenshot.
         4. Check status, appExited, crash and logErrors in every result.

@@ -161,6 +161,28 @@ final class CompactTreeTests: XCTestCase {
         XCTAssertTrue(unsettled.activityIndicator)
     }
 
+    /// An element whose every attribute changed names each of them. Fails
+    /// when Entry gains a field that the unsettled list does not name.
+    func testAnUnsettledChangeNamesEveryAttributeOfAnEntry() throws {
+        let before = try XCTUnwrap(entries([node("e2", "button")]).last)
+        var after = before
+        after.depth += 1
+        after.type = "link"
+        after.label = "L"
+        after.identifier = "id"
+        after.value = "1"
+        after.placeholder = "P"
+        after.frame.x += 5
+        after.enabled.toggle()
+        after.selected.toggle()
+        after.actions = ["Delete"]
+
+        let changing = try XCTUnwrap(CompactTree.unsettled([[before], [after]], limit: 1).changing.first)
+        let named = try XCTUnwrap(changing.components(separatedBy: ": ").last).components(separatedBy: ", ")
+        let fields = Mirror(reflecting: before).children.compactMap(\.label).filter { $0 != "ref" }
+        XCTAssertEqual(Set(named), Set(fields))
+    }
+
     /// FliteDeckPro's APP button opened a chart list over the map: a diff
     /// of 156 lines that the limit cut. The changes are the screen instead,
     /// without the rows scrolled out of the list. XCTest placed the texts of

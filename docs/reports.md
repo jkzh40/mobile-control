@@ -219,7 +219,7 @@ as a moving position on a map:
 
 ```json
 "settled": false,
-"unsettled": {"changing": ["e40 other #ownship: frame"], "activityIndicator": false}
+"unsettled": {"changing": ["e134 image #compassDark: frame"], "activityIndicator": false}
 ```
 
 ### `pixels`
