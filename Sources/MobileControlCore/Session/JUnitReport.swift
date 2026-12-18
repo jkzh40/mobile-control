@@ -55,6 +55,7 @@ public enum JUnitReport {
         switch result.output {
         case .artifact(let artifact)?: files.append(artifact.path)
         case .seen(_, let overlay)?, .found(_, let overlay)?, .compared(_, let overlay)?: files.append(overlay)
+        case .layout(let report)?: files.append(report.overlay)
         case .screenCompared(let comparison)?:
             files += [comparison.wroteBaseline == true ? comparison.baseline : nil, comparison.actual, comparison.diff]
         default: break

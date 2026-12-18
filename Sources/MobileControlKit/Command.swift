@@ -214,6 +214,9 @@ public enum Command: Sendable, Equatable {
     case compare(ScreenComparison)
     /// Compares the whole screenshot with a baseline image, on the Mac.
     case assertScreen(ScreenAssertion)
+    /// Checks the screen for truncated text, overlapping controls and
+    /// controls off the screen, from the tree and OCR on the Mac.
+    case assertLayout(LayoutAssertion)
     /// Waits on the frames stream until the screen settles or shows text, on
     /// the Mac.
     case waitScreen(ScreenWait)
@@ -279,6 +282,7 @@ public enum Command: Sendable, Equatable {
         case .find: "find"
         case .compare: "compare"
         case .assertScreen: "assertScreen"
+        case .assertLayout: "assertLayout"
         case .waitScreen: "waitScreen"
         case .runPlan: "runPlan"
         }
@@ -290,7 +294,7 @@ public enum Command: Sendable, Equatable {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
             .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
-            .find, .compare, .assertScreen, .waitScreen, .runPlan:
+            .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -335,7 +339,7 @@ public enum Command: Sendable, Equatable {
             .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .screenshot,
             .describe, .tree,
             .audit,
-            .see, .find, .compare, .assertScreen, .waitScreen, .runPlan:
+            .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             false
         }
     }
@@ -405,7 +409,7 @@ extension Command: Codable {
         case exists, count, value, label, valueContains, labelContains, selected, hittable
         case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
-        case mask, maximumDifference, reset, paths, size
+        case mask, maximumDifference, reset, paths, size, ignore
     }
 
     static let readingFields = Set(ScreenReading.CodingKeys.allCases.map { Key(rawValue: $0.rawValue)! })
@@ -447,6 +451,7 @@ extension Command: Codable {
         ]),
         "compare": [.reference, .region, .space, .minimumScore, .overlay],
         "assertScreen": [.path, .mask, .space, .maximumDifference, .timeout],
+        "assertLayout": [.ignore, .fast, .languages, .minimumTextHeight, .overlay],
         "waitScreen": readingFields.union([.text, .gone, .minimumScore, .quiet, .longest, .timeout]),
         "runPlan": [.path, .variables],
     ]
@@ -751,6 +756,12 @@ extension Command: Codable {
             try optional(.maximumDifference, &assertion.maximumDifference)
             assertion.timeout = try seconds(.timeout, default: 0)
             self = .assertScreen(try validated(assertion, ScreenAssertion.validate))
+        case "assertLayout":
+            var assertion = LayoutAssertion()
+            try optional(.ignore, &assertion.ignore)
+            try optional(.overlay, &assertion.overlay)
+            assertion.reading = try reading()
+            self = .assertLayout(try validated(assertion, LayoutAssertion.validate))
         case "waitScreen":
             var wait = ScreenWait(text: try c.decodeIfPresent(String.self, forKey: .text))
             try optional(.gone, &wait.gone)
@@ -929,6 +940,12 @@ extension Command: Codable {
             try c.encode(assertion.space, forKey: .space)
             try c.encode(assertion.maximumDifference, forKey: .maximumDifference)
             try c.encode(assertion.timeout, forKey: .timeout)
+        case .assertLayout(let assertion):
+            if !assertion.ignore.isEmpty { try c.encode(assertion.ignore, forKey: .ignore) }
+            try c.encode(assertion.overlay, forKey: .overlay)
+            try c.encode(assertion.reading.fast, forKey: .fast)
+            try c.encode(assertion.reading.languages, forKey: .languages)
+            try c.encode(assertion.reading.minimumTextHeight, forKey: .minimumTextHeight)
         case .waitScreen(let wait):
             try c.encodeIfPresent(wait.text, forKey: .text)
             try c.encode(wait.gone, forKey: .gone)

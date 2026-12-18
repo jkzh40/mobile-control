@@ -14,7 +14,9 @@ struct RunCommand: ParsableCommand {
             NAME=value, or else of the environment. A result shows the value of a --secret NAME as ${NAME}. \
             With --update-baselines, an assertScreen step whose screen differs from its baseline writes the \
             screen as the baseline and passes. With --measure, each tap, doubleTap, press, tapAt and gesture \
-            reports the screen's response to its touch, as a step with measure does.
+            reports the screen's response to its touch, as a step with measure does. With --matrix, each plan \
+            plays once in each combination of the matrix's locales, pseudolanguages, appearances, orientations \
+            and content sizes, in one session, each into a directory named by the combination's values.
             """)
 
     @Argument(help: "The plan files, or - for standard input.")
@@ -28,6 +30,9 @@ struct RunCommand: ParsableCommand {
 
     @Flag(help: "Measure the screen's response to each step that touches it.")
     var measure = false
+
+    @Option(help: "A matrix file: play each plan once in each combination of its axes' values.")
+    var matrix: String?
 
     @OptionGroup var variables: VariableOptions
     @OptionGroup var execution: ExecutionOptions
@@ -51,20 +56,51 @@ struct RunCommand: ParsableCommand {
             run.measures = measure
             return run
         }
-        let reports = try execution.execute(runs, names: plans)
+        let reports: [Report]
+        let names: [String]
+        if let matrix {
+            (reports, names) = try sweep(runs, over: try Matrix.read(absolute(matrix)))
+        } else {
+            reports = try execution.execute(runs, names: plans)
+            names = plans
+        }
         if let junit {
-            let xml = JUnitReport.xml(Array(zip(plans, reports)).map { (name: $0, report: $1) })
+            let xml = JUnitReport.xml(Array(zip(names, reports)).map { (name: $0, report: $1) })
             try Data(xml.utf8).write(to: absolute(junit))
         }
         if reports.count == 1 { try printJSON(reports[0]) } else { try printJSON(reports) }
         if !reports.allSatisfy(\.succeeded) { throw ExitCode.failure }
     }
+
+    /// Plays each run in each combination, plan by plan, and returns the
+    /// reports with their JUnit testsuite names: the plan and the
+    /// combination's name.
+    private func sweep(_ runs: [PlanRun], over matrix: Matrix) throws -> (reports: [Report], names: [String]) {
+        let automation = try execution.destination.automation()
+        let simulator = automation.device.kind == .simulator
+        var swept: [(run: PlanRun, combination: MatrixCombination, directory: String, name: String)] = []
+        for (index, (run, plan)) in zip(runs, plans).enumerated() {
+            let prefix =
+                plans.count == 1
+                ? "" : "\(index + 1)-\(URL(fileURLWithPath: plan).deletingPathExtension().lastPathComponent)/"
+            for combination in matrix.combinations {
+                swept.append(
+                    (
+                        try run.sweeping(combination, simulator: simulator), combination, prefix + combination.name,
+                        "\(plan) \(combination.name)"
+                    ))
+            }
+        }
+        var reports = try execution.execute(swept.map(\.run), directories: swept.map(\.directory), on: automation)
+        for index in reports.indices { reports[index].combination = swept[index].combination }
+        return (reports, swept.map(\.name))
+    }
 }
 
 struct StepsCommand: ParsableCommand {
     static let actionsWithoutShortcut: Set<String> = [
-        "activate", "assert", "assertScreen", "assertTree", "doubleTap", "gesture", "idleWaits", "launch", "pause",
-        "runPlan", "target", "terminate",
+        "activate", "assert", "assertLayout", "assertScreen", "assertTree", "doubleTap", "gesture", "idleWaits",
+        "launch", "pause", "runPlan", "target", "terminate",
     ]
 
     static let configuration = CommandConfiguration(

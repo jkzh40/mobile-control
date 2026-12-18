@@ -127,9 +127,8 @@ public struct Retry: Codable, Sendable, Equatable {
     /// once their target is found, and an attempt whose action ran is not
     /// repeated.
     public static let actions: Set<String> = [
-        "wait", "waitGone", "exists", "assert", "assertTree", "tap", "doubleTap", "press", "waitStable", "find",
-        "compare",
-        "waitScreen",
+        "wait", "waitGone", "exists", "assert", "assertTree", "assertLayout", "tap", "doubleTap", "press",
+        "waitStable", "find", "compare", "waitScreen",
     ]
     /// The actions whose changes show whether the app took them.
     public static let unchangedActions: Set<String> = ["tap", "doubleTap", "press"]
@@ -189,7 +188,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 20
+    public static let version = 21
 
     /// Whether steps report what they changed on the screen when nothing
     /// says. A plan file does not, since a replay checks its steps' results

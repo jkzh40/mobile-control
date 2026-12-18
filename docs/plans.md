@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 20,
+  "version": 21,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -66,7 +66,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 20,
+  "version": 21,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -91,7 +91,7 @@ device or a simulator, without changing the system's:
   the action did not run and the app did not exit. The result lists the
   earlier errors in `attempts`.
   These actions take a retry: `wait`, `waitGone`, `exists`, `assert`,
-  `assertTree`, `tap`, `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
+  `assertTree`, `assertLayout`, `tap`, `doubleTap`, `press`, `waitStable`, `find`, `compare` and `waitScreen`.
   Others do not, since a partial `type`, `gesture` or `drag` changes the
   screen and a repeat would type or move twice.
 - `"retry": {"times": 2, "whenUnchanged": true}` on a `tap`, `doubleTap` or
@@ -135,6 +135,9 @@ mobile-control run login.json checkout.json --junit report.xml
   whose screen differs from it. See [Screen baselines](#screen-baselines).
 - `--measure` measures each `tap`, `doubleTap`, `press`, `tapAt` and
   `gesture`, as `"measure": true` does. See [Response times](#response-times).
+- `--matrix matrix.json` plays each plan once in each combination of the
+  matrix's locales, pseudolanguages, appearances, orientations and content
+  sizes. See [Sweeps](#sweeps).
 - Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
   next step. The current step finishes, the finally steps play, a session the
   run started stops, and the process ends with the signal. A second signal
@@ -150,6 +153,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `assert` | `selector`, `timeout` (0), and expectations: `exists`, `value`, `label`, `valueContains`, `labelContains`, `enabled`, `selected`, `hittable`, or `count` | Fail unless the element meets each expectation, or the selector matches `count` elements, within `timeout`. See [Assertions](#assertions) |
 | `assertTree` | `template` or `path`, `timeout` (0) | Fail unless the tree matches the template within `timeout`. See [Tree templates](#tree-templates) |
 | `assertScreen` | `path`, `mask`, `space`, `maximumDifference` (0.001), `timeout` (0) | Fail unless the screen matches the baseline image at `path` within `timeout`. See [Screen baselines](#screen-baselines) |
+| `assertLayout` | `ignore`, `languages`, `fast`, `minimumTextHeight`, `overlay` | Fail on truncated text, overlapping controls and controls off the screen. See [Layout checks](#layout-checks) |
 | `tap`, `doubleTap` | `selector`, `timeout` | Tap the element once it exists, is enabled and nothing covers its centre, or text or an image on the screen. See [How actions find elements](reports.md#how-actions-find-elements) |
 | `press` | `selector`, `timeout`, `seconds` (1) | Long-press it |
 | `type` | `text`, optional `selector`, `timeout` and `clear` | Tap the element and type, or type into the focused element. `clear: true` empties the field first. See [Emptying a field](#emptying-a-field) |
@@ -618,6 +622,125 @@ upright screenshot with a baseline PNG, pixel by pixel.
 
 [Examples/settings-screen.json](../Examples/settings-screen.json) checks
 Settings' General screen.
+
+## Layout checks
+
+`assertLayout` checks the screen for the bugs a locale, a text size or an
+orientation brings out. It reads the tree and OCR on one screenshot, and
+fails with each finding:
+
+```json
+{"action": "assertLayout", "ignore": [{"type": "button", "identifier": "clearText"}], "overlay": true}
+```
+
+1. **Truncated:** an OCR line ends in an ellipsis that cuts an element's
+   label, value or placeholder short. Of the elements whose frames meet the
+   line, the finding names the smallest whose text has a word that starts
+   with the line's last word. OCR can read a row's title and its value as
+   one line, and a field can draw its placeholder past its frame, so the
+   line's position alone does not name the element. A text that ends in an
+   ellipsis of its own, such as `Loading…`, is not truncated. A
+   `staticText` wholly on the screen is also truncated when OCR in its
+   frame shows only the start of its label, at most 90% of its letters, as
+   a clipped label does.
+2. **Overlap:** the frames of two interactive elements intersect, and
+   neither holds the other. A clear button inside a search field, or a
+   switch inside its cell, is held. Only elements that scroll together
+   count: elements in the same scrolling element (a table, collection view,
+   scroll view, web view or text view), or both outside any. A row passes
+   under the navigation bar as the list scrolls.
+3. **Off screen:** an interactive element outside any scrolling element
+   crosses an edge of the screen. A list's rows run past the screen as it
+   scrolls, and an element wholly off the screen belongs to a view kept
+   there, such as a hidden sidebar.
+
+- Interactive elements are those `tree --interactive` shows. A keyboard is
+  left out.
+- `ignore` lists selectors whose elements, and their descendants, every
+  check leaves out: an overlap the design means, or a label that differs
+  from its text on purpose.
+- `languages`, `fast` and `minimumTextHeight` read the text as
+  [see](vision.md) does. A [sweep](#sweeps) sets `languages` from its locale.
+- Small targets are left to `audit`, which runs every type of Apple's
+  accessibility audit: its `hitRegion` type reports a hit area that is too
+  small.
+- The output is `{"kind": "layout", "layout": {...}}`: `findings`, each with
+  its `kind` (`truncated`, `overlap` or `offScreen`), its `elements` (ref,
+  type, label, identifier, value, placeholder and frame in points), `shown`,
+  the OCR line of a truncation, and `edges`, the edges an element off the
+  screen crosses. `textsChecked` and `elementsChecked` count what the
+  checks looked at. The error lists the first ten findings:
+
+  ```
+  2 layout findings:
+  - e1001 textField placeholder="Timer Timer" @690,1082,61.5x28 shows "Beschreibung Beschreibung Tim..."
+  - e1007 staticText "system:Radial system:Radial" @485.5,1135,244x27.5 shows "Ton Ton system:Radial system:... ›"
+  ```
+- `overlay: true` writes `NN-<id>-overlay.png`, the screenshot with each
+  finding's elements boxed, and the output's `overlay` holds its path.
+- The step takes about 0.7 s on an iPad Pro. Wait for the screen first
+  with `waitStable`: text that animates in reads as cut. A banner over the
+  app, such as a notification, can read as a truncated element under it.
+  Mark the step `optional` to report its findings and go on.
+
+## Sweeps
+
+`run --matrix` plays a plan once in each combination of a matrix's values,
+in one session, to find what breaks under a locale or a text size nobody
+tried:
+
+```sh
+mobile-control run Examples/settings-layout.json --matrix Examples/matrices/settings-pseudo.json --junit sweep.xml
+```
+
+```json
+{
+  "locale": ["de_DE", "ar"],
+  "pseudo": ["none", "doubleLength", "rightToLeft"],
+  "appearance": ["light", "dark"],
+  "orientation": ["portrait", "landscapeLeft"],
+  "contentSize": ["large", "accessibility-extra-extra-extra-large"]
+}
+```
+
+A matrix lists one or more axes, each with its values. The combinations
+take the axes in this order:
+
+| Axis | Values | Takes effect through |
+| --- | --- | --- |
+| `locale` | Locale identifiers, such as `de_DE` or `zh-Hans_CN` | Launch arguments `-AppleLanguages (de) -AppleLocale de_DE`. The language is the part before `_` |
+| `pseudo` | `none`, `doubleLength`, `rightToLeft` | Launch arguments `-NSDoubleLocalizedStrings YES`, or `-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES` |
+| `appearance` | `light`, `dark` | An `appearance` step after the prologue |
+| `orientation` | as the `orientation` step | An `orientation` step after the prologue |
+| `contentSize` | as the `contentSize` step | Launch argument `-UIPreferredContentSizeCategoryName`, which UIKit apps honour. On a simulator, also a `contentSize` step before the launch, which the system and SwiftUI apps follow |
+
+- A matrix with `locale`, `pseudo` or `contentSize` needs a plan with
+  `initialState` `launch`: the launch arguments follow the plan's own. The
+  run fails before any step plays otherwise.
+- The setup steps belong to the prologue, with ids `matrix-contentSize`,
+  `matrix-appearance` and `matrix-orientation`.
+- Each combination gets a directory named by its values, joined by `-`,
+  such as `de_DE-rightToLeft`, inside `--output` or a new directory in the
+  session's. Several plans add a directory per plan, such as
+  `1-login/de_DE-rightToLeft`.
+- `--junit` writes a `testsuite` per plan and combination, named by both:
+  `Examples/settings-layout.json de_DE-rightToLeft`.
+- The run prints an array of reports, one per plan and combination, in
+  plan order. Each report's `combination` holds its values.
+- Each `assertLayout` without `languages` reads the locale's language,
+  then English, when Vision reads that language. Vision reads English
+  without `languages`.
+- Each `assertScreen` compares with a baseline in a directory named by the
+  combination, beside the plan's: `baselines/home.png` becomes
+  `baselines/de_DE-dark/home.png`.
+- The device keeps the last combination's appearance, orientation and, on
+  a simulator, content size. Undo them in `finally`, which plays after each
+  combination.
+
+[Examples/settings-layout.json](../Examples/settings-layout.json) checks the
+layout of Settings' General and About screens.
+[Examples/matrices/settings-pseudo.json](../Examples/matrices/settings-pseudo.json)
+sweeps it over German, German at double length and German right to left.
 
 ## Response times
 
