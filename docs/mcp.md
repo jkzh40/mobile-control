@@ -118,4 +118,4 @@ Follows the screen as CLI `watch` does, for `seconds` (up to 60) or until
 
 Takes the CLI's options as `since`, `lastSteps`, `exportPlan`, `run`,
 `lastRun`, `marked` and `keepReads`. `mark: {"start": name}` or `{"stop": name}` starts or stops a
-mark.
+mark. `note: text` adds a note at the current time.

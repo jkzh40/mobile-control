@@ -82,12 +82,22 @@ struct RecordCommand: ParsableCommand {
         @Option(help: "The .mp4 to write. Defaults to one in the session directory, or the artifacts directory.")
         var output: String?
 
+        @Flag(
+            help: """
+                Record the Mac's microphone until record stop, into <recording>-narration.m4a. Each spoken \
+                sentence becomes a note in the journal, and "mark start NAME" or "mark stop NAME" a mark.
+                """)
+        var narrate = false
+
         func run() throws {
             let automation = try destination.automation()
             let file = try output.map(absolute) ?? automation.defaultRecordingFile()
             let worker = try RecordWorkerCommand.arguments(
                 device: automation.device.identifier, file: file, request: frames.request())
-            try printJSON(try automation.startRecording(into: file, worker: worker, options: session.options()))
+            let narrator = narrate ? try NarrateWorkerCommand.arguments(device: automation.device.identifier) : nil
+            try printJSON(
+                try automation.startRecording(
+                    into: file, worker: worker, narrator: narrator, options: session.options()))
         }
     }
 
@@ -132,7 +142,7 @@ struct JournalCommand: ParsableCommand {
             Reads the running session's journal, or the one --file names. Each entry's sequence number is its \
             line in journal.jsonl. --run, --last-run and --mark choose the steps --export-plan writes.
             """,
-        subcommands: [Mark.self])
+        subcommands: [Mark.self, Note.self])
 
     @OptionGroup var destination: DestinationOptions
 
@@ -198,16 +208,18 @@ struct JournalCommand: ParsableCommand {
     private static let followInterval = 0.5
 
     /// Prints the entries after since, or from now, as they arrive, until
-    /// the session stops.
+    /// the session stops. Entries a narration inserts among the printed
+    /// ones print too, with their sequence numbers.
     private static func follow(_ journal: SessionJournal, since: Int?) throws {
-        var printed = try since ?? journal.entries().count
+        let entries = try journal.entries()
+        var known = Array(entries.prefix(since ?? entries.count))
         while true {
             let entries = try journal.entries()
-            for (index, entry) in entries.enumerated().dropFirst(printed) {
-                print(try SessionJournal.line(NumberedEntry(seq: index + 1, entry: entry)))
-                if entry.event == .sessionStopped { return }
+            for index in JournalEntry.unseen(in: entries, known: known) {
+                print(try SessionJournal.line(NumberedEntry(seq: index + 1, entry: entries[index])))
+                if entries[index].event == .sessionStopped { return }
             }
-            printed = max(printed, entries.count)
+            known = entries
             fflush(stdout)
             Thread.sleep(forTimeInterval: followInterval)
         }
@@ -231,6 +243,59 @@ struct JournalCommand: ParsableCommand {
 }
 
 extension JournalMark.Edge: ExpressibleByArgument {}
+
+extension JournalCommand {
+    struct Note: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Add a note to the running session's journal, at the current time.",
+            discussion: "The summary lists notes. A note is not a step, so --export-plan leaves it out.")
+
+        @OptionGroup var destination: DestinationOptions
+        @Argument(help: "The note's text.") var text: String
+
+        func run() throws {
+            let seq = try JournalCommand.journal(file: nil, destination: destination).note(text)
+            print("#\(seq) note")
+        }
+    }
+}
+
+/// The process that owns a narration, from its start to its session's or
+/// its recording's stop.
+struct NarrateWorkerCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "narrate-worker",
+        abstract: "Record the Mac's microphone until SIGINT, then put what it heard in the session's journal.",
+        shouldDisplay: false)
+
+    @Option var device: String
+    @Argument var output: String
+
+    /// The worker's command, without the audio file, which the narration's start adds.
+    static func arguments(device: String) throws -> [String] {
+        guard let executable = Bundle.main.executableURL?.path else {
+            throw MobileControlError.message("cannot find the mobile-control executable")
+        }
+        return [executable, configuration.commandName ?? "narrate-worker", "--device", device]
+    }
+
+    func run() throws {
+        guard let session = try SessionStore().session(for: device) else {
+            throw MobileControlError.message("\(device) has no session to narrate")
+        }
+        let stopped = DispatchSemaphore(value: 0)
+        var sources: [DispatchSourceSignal] = []
+        for signal in [SIGINT, SIGTERM] {
+            Darwin.signal(signal, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: signal, queue: .global())
+            source.setEventHandler { stopped.signal() }
+            source.resume()
+            sources.append(source)
+        }
+        try Narrator.record(into: absolute(output), session: session, stopped: stopped)
+        for source in sources { source.cancel() }
+    }
+}
 
 /// How a stream of frames is captured. Shared by every command that streams.
 struct FrameOptions: ParsableArguments {
@@ -310,7 +375,7 @@ struct RecordWorkerCommand: ParsableCommand {
             throw MobileControlError.message("\(device) has no session to record")
         }
         let recorder = try StreamRecorder(session: session, file: absolute(output), request: frames.request())
-        print(ScreenRecorder.startedLine)
+        print(ScreenRecorder.startedLine(at: recorder.started))
         fflush(stdout)
         let stopped = DispatchSemaphore(value: 0)
         var sources: [DispatchSourceSignal] = []

@@ -112,7 +112,7 @@ public struct Automation: Sendable {
         guard let request else { return (try body(), []) }
         let file = directory.appending(path: "recording.mp4")
         let recorder = try StreamRecorder(session: session, file: file, request: request)
-        try session.journal.append(.recording(.recordingStarted, file: file))
+        try session.journal.append(.recording(.recordingStarted, file: file, time: recorder.started))
         let results: T
         do {
             results = try body()
@@ -127,17 +127,41 @@ public struct Automation: Sendable {
 
     /// Starts worker, which records the screen into file, in the device's
     /// session. A device without one gets one, which goes on after the
-    /// recording.
-    public func startRecording(into file: URL, worker: [String], options: SessionOptions) throws -> Recording {
+    /// recording. narrator, the narrate worker's command, records the Mac's
+    /// microphone too, into a file next to file.
+    public func startRecording(into file: URL, worker: [String], narrator: [String]? = nil, options: SessionOptions)
+        throws -> Recording
+    {
         let session = try session() ?? launcher.start(on: device, options: options)
-        let recording = try ScreenRecorder().start(device, into: file, worker: worker)
-        try session.journal.append(.recording(.recordingStarted, file: file))
+        if narrator != nil, let narration = session.narration {
+            throw MobileControlError.message(
+                "the session already narrates into \(narration.file.path); record without --narrate")
+        }
+        let narration = try narrator.map {
+            try Narrator.start(
+                $0,
+                into: file.deletingLastPathComponent().appending(
+                    path: "\(file.deletingPathExtension().lastPathComponent)-narration.m4a"))
+        }
+        let recording: Recording
+        do {
+            recording = try ScreenRecorder().start(device, into: file, worker: worker, narration: narration)
+        } catch {
+            if let narration { Narrator.requestStop(narration) }
+            throw error
+        }
+        try session.journal.append(.recording(.recordingStarted, file: file, time: recording.started))
         return recording
     }
 
+    /// Stops the recording and its narration. The narration's notes go into
+    /// the journal before the recording's stop.
     public func stopRecording(_ recording: Recording) throws -> URL {
+        if let narration = recording.narration { Narrator.requestStop(narration) }
         let file = try ScreenRecorder().stop(recording)
-        try session()?.journal.append(.recording(.recordingStopped, file: file))
+        let stopped = Date()
+        if let narration = recording.narration { Narrator.wait(for: narration) }
+        try session()?.journal.append(.recording(.recordingStopped, file: file, time: stopped))
         return file
     }
 

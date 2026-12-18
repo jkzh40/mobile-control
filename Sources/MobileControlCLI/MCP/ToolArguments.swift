@@ -264,9 +264,10 @@ struct JournalArguments: ToolArguments {
     var since: Int?
     var lastSteps: Int?
     var mark: Mark?
+    var note: String?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, exportPlan, run, lastRun, marked, keepReads, since, lastSteps, mark
+        case device, exportPlan, run, lastRun, marked, keepReads, since, lastSteps, mark, note
     }
     static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 }

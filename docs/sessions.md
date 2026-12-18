@@ -66,27 +66,67 @@ line for each of these:
 
 - a step, with its result, its run, the app, and how far the app's log ran
 - a session start or stop
-- a recording start or stop
+- a recording start or stop, at the time of the video's first frame and its end
 - a mark start or stop
+- a note, with its text, and `source: "voice"` when it was spoken
 
 The journal is the session's record for review. An entry's sequence number is its line, counted from 1. A session start
-records the journal's `schema`, currently 2. `journal` reads only journals of
+records the journal's `schema`, currently 3. `journal` reads only journals of
 its own schema.
 
 A run is one call that plays steps: a shortcut, `steps`, `run` or an MCP tool.
 Its id is the time it started, such as `20261201-130108-460`.
 
 - `journal` summarizes the running session, or the one `--file` names. The
-  summary lists failures, crashes, recordings, marks, the last runs, the most
-  frequent log errors, and the last steps with their sequence numbers. The
-  last line is `next: N`.
+  summary lists failures, crashes, recordings, marks, notes, the last runs,
+  the most frequent log errors, and the last steps with their sequence
+  numbers. A note during a recording shows its second in the recording, for
+  `clip`. The last line is `next: N`.
 - `--since N` summarizes only the entries after N, so an agent reads each
   entry once.
 - `--follow` prints each new entry as a JSON line with its `seq` until the
-  session stops. With `--since N` it starts after entry N.
+  session stops. With `--since N` it starts after entry N. It also prints
+  the voice entries a narration inserts among the entries it printed.
 - `journal mark start <name>` and `journal mark stop <name>` name the entries
   between them. Marks nest but do not partly overlap. A stop fails when the
   mark is not open or has a mark open inside it.
+- `journal note "text"` and MCP `journal` with `note` add a note at the
+  current time. A note is not a step, so `--export-plan` leaves it out.
+
+### Narration
+
+`session start --narrate` records the Mac's default microphone into
+`narration.m4a` in the session directory until the session stops.
+`record start --narrate` records it into `<recording>-narration.m4a` next to
+the video until `record stop`. A session that narrates takes no
+`record start --narrate`.
+
+A worker process records the audio. When the session or the recording stops,
+or the session ends when idle, the worker transcribes the audio in one batch
+with Apple's SpeechTranscriber, on the Mac. It needs macOS 26, and downloads
+the model for the Mac's language the first time. On macOS 14 and 15 the
+audio stays and no note is written.
+
+- Each sentence becomes a note with `source: "voice"`, at the time of its
+  first word.
+- "mark start NAME" and "mark stop NAME" become a mark start or stop, so
+  `--export-plan --mark NAME` works hands-free. NAME is the next word, in lower
+  case. A mark that the marks around it do not allow stays a note. A pause
+  after "mark", which the transcriber writes as "Mark, start login.",
+  helps it hear the command.
+- The entries go into the journal at their times, among the steps. The
+  entries after them move down, so a `--since` cursor from before the stop
+  can show an entry again. An `inserted` entry at the end lists the
+  inserted entries' sequence numbers, and the summary shows it, so a reader
+  past them learns of them.
+- `session stop` and `record stop` wait up to 300 s for the transcription.
+  A longer one goes on, and its entries arrive when it ends.
+- Times are the Mac's. A recording's `recordingStarted` entry has the time
+  its first frame arrived, so a note's second in the recording is its time
+  less that one. On an iPad Pro, notes landed 0.1–0.3 s after the speech
+  began to play.
+- The microphone records what anyone says, secrets included. Notes are not
+  masked: do not speak a secret.
 
 ### Exporting a plan
 
@@ -249,4 +289,5 @@ A run with a secret takes no `--video`: see
 [Variables and secrets](plans.md#variables-and-secrets).
 
 `clip` cuts seconds of a recording into a new file without re-encoding. The
-journal notes when each recording started.
+journal notes when each recording started, and the summary gives a note's
+second in the recording.
