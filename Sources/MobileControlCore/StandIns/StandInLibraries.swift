@@ -28,17 +28,14 @@ public struct StandInLibraries: Sendable {
     }
 
     private func library(_ name: String) throws -> String {
-        let folder = root.appending(path: "StandIns/\(name)")
         let files = FileManager.default
-        var isDirectory: ObjCBool = false
-        guard !name.contains("/"), files.fileExists(atPath: folder.path, isDirectory: &isDirectory),
-            isDirectory.boolValue
-        else {
-            let names = try files.contentsOfDirectory(atPath: root.appending(path: "StandIns").path)
-                .filter { $0 != "build" }.sorted()
+        let names = try files.contentsOfDirectory(atPath: root.appending(path: "StandIns").path)
+            .filter { $0 != "build" && !$0.hasPrefix(".") }.sorted()
+        guard names.contains(name) else {
             throw MobileControlError.message(
                 "no stand-in named \(name): the stand-ins are \(names.joined(separator: ", "))")
         }
+        let folder = root.appending(path: "StandIns/\(name)")
         let library = root.appending(path: ".build/stand-ins/\(name).dylib")
         let built =
             files.fileExists(atPath: library.path)

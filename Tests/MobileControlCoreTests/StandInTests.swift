@@ -48,7 +48,8 @@ final class StandInTests: XCTestCase {
     }
 
     /// Fails when a stand-in's library replaces the launch's own
-    /// DYLD_INSERT_LIBRARIES, or when a device launch gets the variable.
+    /// DYLD_INSERT_LIBRARIES, when a device launch gets the variable, or when
+    /// a folder outside StandIns/ passes as a stand-in.
     func testAddsTheLibraryAfterTheLaunchsOwnAndRefusesADevice() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -71,5 +72,10 @@ final class StandInTests: XCTestCase {
         XCTAssertEqual(resolved.environment["DYLD_INSERT_LIBRARIES"], "/own.dylib:\(library.path)")
         XCTAssertEqual(resolved.standIns, [])
         XCTAssertThrowsError(try StandInLibraries(root: root).launching(launch, on: device))
+        var outside = launch
+        outside.standIns = [".."]
+        XCTAssertThrowsError(try StandInLibraries(root: root).launching(outside, on: simulator)) {
+            XCTAssertTrue("\($0)".contains("no stand-in named .."), "\($0)")
+        }
     }
 }
