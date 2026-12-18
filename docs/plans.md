@@ -138,6 +138,8 @@ mobile-control run login.json checkout.json --junit report.xml
 - `--matrix matrix.json` plays each plan once in each combination of the
   matrix's locales, pseudolanguages, appearances, orientations and content
   sizes. See [Sweeps](#sweeps).
+- `--repeat 10` plays each plan 10 times and reports each step's failure
+  rate and timing spread. See [Repeats](#repeats).
 - Ctrl-C (SIGINT) or SIGTERM stops a run of the CLI or the MCP server at the
   next step. The current step finishes, the finally steps play, a session the
   run started stops, and the process ends with the signal. A second signal
@@ -741,6 +743,64 @@ take the axes in this order:
 layout of Settings' General and About screens.
 [Examples/matrices/settings-pseudo.json](../Examples/matrices/settings-pseudo.json)
 sweeps it over German, German at double length and German right to left.
+
+## Repeats
+
+`run --repeat N` plays each plan N times in one session, to tell a flaky
+plan from a flaky app, and to benchmark it:
+
+```sh
+mobile-control run Examples/measure-settings.json --repeat 10 --measure --junit repeats.xml
+```
+
+- Each repeat starts from a fresh launch: an `activate` or `target` start
+  becomes a `launch`. `--no-fresh-launch` plays the first repeat as
+  written, and the later ones activate the app it left running.
+- Each repeat gets a directory `repeat-<n>`, inside `--output` or a new
+  directory in the session's, with its `report.json`. Several plans add a
+  directory per plan, such as `1-login/repeat-3`.
+- `--junit` writes a `testsuite` per plan and repeat, such as
+  `Examples/measure-settings.json repeat 3`.
+- The run exits 1 when any repeat fails. `--repeat` and `--matrix` exclude
+  each other.
+
+The run prints a report per plan, an array for several plans:
+
+| Field | Holds |
+| --- | --- |
+| `repeats`, `passed` | The repeats played, and those without a failed step |
+| `steps` | Per step id, in the order the repeats first played them: `played`, `failed`, `skipped`, `failureRate` (failed over played, absent when no repeat played the step), `errors` with their counts, the most frequent first |
+| `steps[].seconds`, `response`, `settled` | `samples`, `median`, `minimum` and `maximum` over the plays that passed, since a failure's `seconds` hold its timeout. `response` and `settled` come from measured steps |
+| `runs` | Per repeat: `succeeded`, `failedStep`, `artifacts` and `footprint` |
+| `memory` | With `--memory`. See below |
+
+A step that a failure before it left out counts in neither `played` nor
+`failed`. A step that no repeat reached keeps its place in `steps`, with
+`played` 0 and no `failureRate`.
+
+### Memory
+
+On a simulator, `--memory` reads the app's footprint with `footprint`
+after each repeat, and runs `leaks` on it after the last. A simulator's app
+is a process of the Mac, and a device's is not, so `--memory` fails on a
+device before any step plays.
+
+```sh
+mobile-control run loop.json --repeat 6 --no-fresh-launch --memory --device "iPad (A16)"
+```
+
+- `memory.footprints`: bytes after each repeat, `null` where the app had
+  exited. Each repeat's `footprint.json` holds footprint's report.
+- `memory.growthPerRepeat`: the least-squares slope of the footprints over
+  the repeats, in bytes. One noisy sample moves it less than it moves the
+  difference of the first and the last.
+- `memory.growsEveryRepeat`: each footprint exceeds the one before.
+- `memory.leaks`: the count and bytes `leaks` found, and `leaks.txt`, its
+  report, beside the repeats' directories.
+
+With a fresh launch, each footprint is a new process's, which shows how
+much memory the plan's path takes. With `--no-fresh-launch`, a footprint
+that grows on every repeat points to a leak.
 
 ## Response times
 
