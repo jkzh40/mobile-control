@@ -409,5 +409,6 @@ own Debug build could carry a library, but no stand-in needs that yet.
 ## Checks
 
 `bin/check` runs `StandIns/build` and `Examples/apps/build`, so a library that stops compiling with a
-new Xcode fails the check. A library that looks up private API at run time
+new Xcode fails the check. It also starts `peripherals.py` on a free port and runs `conformance.py`
+against it. A library that looks up private API at run time
 breaks its stand-in's plan, not the build, when an Xcode removes that API.

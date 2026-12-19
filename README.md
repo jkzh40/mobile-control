@@ -358,7 +358,7 @@ of them drive.
 ## Development
 
 ```sh
-bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator, the stand-in libraries, the example apps
+bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator, the stand-in libraries, the example apps, the Bluetooth host against its protocol
 ```
 
 After editing `project.yml`, run `xcodegen generate` and commit the project.

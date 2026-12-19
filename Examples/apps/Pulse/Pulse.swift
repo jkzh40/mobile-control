@@ -76,10 +76,10 @@ private final class HeartRateMonitor: NSObject, ObservableObject, CBCentralManag
     @Published private(set) var location: String?
     @Published private(set) var battery: Int?
     @Published private(set) var resetStatus: String?
+    @Published private(set) var controlPoint: CBCharacteristic?
 
     private var central: CBCentralManager!
     private var strap: CBPeripheral?
-    private var controlPoint: CBCharacteristic?
 
     override init() {
         super.init()
@@ -108,7 +108,10 @@ private final class HeartRateMonitor: NSObject, ObservableObject, CBCentralManag
         case .poweredOn:
             bluetooth = "on"
             central.scanForPeripherals(withServices: [GATT.heartRate])
-        case .poweredOff: bluetooth = "off"
+        case .poweredOff:
+            bluetooth = "off"
+            forgetStrap()
+            found = []
         case .unauthorized: bluetooth = "not allowed"
         case .unsupported: bluetooth = "not supported"
         case .resetting: bluetooth = "resetting"
@@ -139,13 +142,20 @@ private final class HeartRateMonitor: NSObject, ObservableObject, CBCentralManag
     func centralManager(
         _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
     ) {
+        forgetStrap()
+        if central.state == .poweredOn {
+            central.scanForPeripherals(withServices: [GATT.heartRate])
+        }
+    }
+
+    private func forgetStrap() {
         strap = nil
         controlPoint = nil
         connected = nil
         beatsPerMinute = nil
-        if central.state == .poweredOn {
-            central.scanForPeripherals(withServices: [GATT.heartRate])
-        }
+        location = nil
+        battery = nil
+        resetStatus = nil
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -199,7 +209,7 @@ private struct ContentView: View {
                 }
                 Section {
                     Button("Reset energy expended") { monitor.resetEnergy() }
-                        .disabled(monitor.connected == nil)
+                        .disabled(monitor.controlPoint == nil)
                     if let status = monitor.resetStatus {
                         Text(status).accessibilityIdentifier("resetStatus")
                     }
