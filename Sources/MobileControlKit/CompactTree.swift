@@ -134,7 +134,7 @@ public enum CompactTree {
     /// How after differs from before, element by element, keyed by ref.
     ///
     /// - added: the line of each element new in after.
-    /// - removed: the identity of each element gone from after.
+    /// - removed: the ref of each element gone from after.
     /// - changed: an element in both whose attributes differ, as its identity
     ///   and each change, such as `e24 button "Flight" #flight: selected
     ///   false→true`. Three or more elements that only moved by the same
@@ -190,7 +190,7 @@ public enum CompactTree {
             changedLines.append(entry.identity + ": " + differences.joined(separator: ", "))
         }
         let removed =
-            old.filter { entry in entry.ref.map { !newRefs.contains($0) } ?? false }.map(\.identity) + oldLines
+            old.compactMap { entry in entry.ref.flatMap { newRefs.contains($0) ? nil : $0 } } + oldLines
         return limited(added: added, changed: changedLines, removed: removed, settled: settled, limit: limit)
     }
 

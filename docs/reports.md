@@ -176,8 +176,7 @@ to settle.
   `@5,80,63x28→5,90,63x28`. A JSON value shows only its changed keys. Three
   or more elements that moved by the same offset, within a point, share a
   line, as a scroll moves them: `moved 0,-556: e205 e207 e208`.
-- `removed`: the ref, type, label and identifier of each element that is
-  gone.
+- `removed`: the ref of each element that is gone.
 
 A report lists at most 120 lines and counts the rest in `omitted`.
 
@@ -286,7 +285,8 @@ into the run's directory.
 
 On a simulator, the app's errors and faults logged since the previous step
 that no earlier result in the session listed. Repeats fold into one line with
-a `count`. At most 20 are listed and the rest are counted in
+a `count`. Lines that differ only in memory addresses, such as `0x117ab2610`,
+repeat each other. At most 20 are listed and the rest are counted in
 `logErrorsOmitted`. `logErrorsRepeated` counts the lines that repeat errors an
 earlier result listed, such as the errors each launch logs again.
 The session holds the listed errors across runs, so a second run in the
