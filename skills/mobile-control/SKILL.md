@@ -37,7 +37,10 @@ existing folder. A simulator app's clock and time zone move with a `clock` step
 after a `launch` with `standIns: ["clock"]`. Reset it in `finally`. A
 simulator's Low Power Mode, thermal state, memory warnings and battery are a
 `deviceState` step. The app reads the battery only after a `launch` with
-`standIns: ["battery"]`. Reset it in `finally`.
+`standIns: ["battery"]`. Reset it in `finally`. A simulator app gets
+Bluetooth peripherals after a `launch` with `standIns: ["bluetooth"]` and
+`MOBILE_CONTROL_BLUETOOTH` in its environment, from a host you start first,
+such as `StandIns/bluetooth/host/peripherals.py`.
 
 ## Reach the tools
 

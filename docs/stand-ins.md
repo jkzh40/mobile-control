@@ -281,6 +281,88 @@ With Xcode 27.2 and iOS 27.0, both plans pass on an iPhone 17 Pro and an
 A device has no route. `deviceState` fails on a device and names Settings >
 Battery for Low Power Mode.
 
+## Bluetooth
+
+A simulator's CoreBluetooth reports `unsupported`. `StandIns/bluetooth`
+gives an app launched with `standIns: ["bluetooth"]` the central role. A
+host on the Mac plays the peripherals over TCP:
+
+- `[CBCentralManager alloc]` returns the library's subclass. An app's own
+  subclass is left alone.
+- The app gets subclasses of `CBPeripheral`, `CBMutableService` and
+  `CBMutableCharacteristic`, so its code runs unchanged.
+- `CBManager.authorization` answers allowed always.
+- The process shares one TCP connection among its managers. Each manager
+  gets only its own events.
+- The manager's state is unknown until the host says hello, then powered
+  on. It turns powered off when the connection fails or closes, and each
+  connected peripheral disconnects.
+
+`MOBILE_CONTROL_BLUETOOTH` in the launch environment names the host as
+`host:port`. Without it, the library uses `127.0.0.1:5810`. Core starts no
+host, so start one before the plan:
+
+```sh
+StandIns/bluetooth/host/peripherals.py &            # the strap in heart-rate-strap.json, on 127.0.0.1:5810
+StandIns/bluetooth/host/conformance.py              # 18 checks of the protocol against the running host
+Examples/apps/build Pulse
+mobile-control install .build/apps/Pulse.app --device "iPhone 17 Pro"
+mobile-control run Examples/bluetooth-heart-rate.json --device "iPhone 17 Pro"
+```
+
+`StandIns/bluetooth/host/` holds the host's side:
+
+| File | What it is |
+| --- | --- |
+| [PROTOCOL.md](../StandIns/bluetooth/host/PROTOCOL.md) | The protocol, version 1: JSON lines over TCP. The app sends `op`s, the host sends `event`s. Characteristics are named by GATT handle. Errors are ATT and `CBError` codes |
+| `peripherals.py` | A host that plays the peripherals of a JSON file and prints each line in and out with its time |
+| `heart-rate-strap.json` | Pulse Strap: a heart rate that moves between 64 and 82 bpm each second, sensor location Chest, a control point, battery 90 % |
+| `conformance.py` | Checks any host against the protocol |
+
+A host in another language needs only PROTOCOL.md. A bridge can forward the
+requests to a device's own firmware on the Mac.
+
+Examples/apps/Pulse is a heart-rate monitor written as such apps are. It
+has a restore identifier and the `bluetooth-central` background mode. It
+lists the straps it finds, and a tap on one connects, subscribes to the heart
+rate, reads the sensor location and battery, and enables a write to the
+control point.
+[Examples/bluetooth-heart-rate.json](../Examples/bluetooth-heart-rate.json)
+waits for Bluetooth to be on, taps Pulse Strap, and reads the heart rate,
+sensor location and battery from the tree. It then writes the control point
+and waits for the answer.
+
+With Xcode 27.2, the plan passes on an iPhone 17 Pro simulator with iOS
+26.5 and a 13-inch iPad Pro (M5) simulator with iOS 27.0, with
+`peripherals.py` on this Mac. `peripherals.py` passes `conformance.py`. On
+the iPhone 17 Pro:
+
+- Without the stand-in, Pulse shows `Bluetooth: not supported`.
+- Pointed at a port where no host listens, it shows `Bluetooth: off`.
+- The restore identifier and the background mode do not break the library.
+  The library ignores the restore identifier and never calls
+  `willRestoreState`. After 20 s at the Home Screen, the app was still
+  connected and showed a new rate 1.2 s after it came back.
+
+Limits:
+
+- Central role only. An app that advertises with `CBPeripheralManager` gets
+  nothing.
+- No pairing, security, descriptors, L2CAP channels or state restoration.
+- A host listens on `127.0.0.1`. Anyone who reaches its port can use its
+  peripherals.
+- `peripherals.py` plays fixed values and `heartRate` only. A receiver that
+  streams framed messages, such as a GDL 90 ADS-B receiver over Bluetooth
+  LE, needs a host that replays recorded frames on a notifying
+  characteristic. Such a host was not built. Receivers that send GDL 90
+  over Wi-Fi do not use CoreBluetooth, so this stand-in does not apply to
+  them.
+
+A device has its own radio, so there the stand-in would matter only to play
+repeatable peripherals. A device has no route for the library (see
+[Injection routes](#injection-routes)). A launch with `standIns` fails on a
+device and names that.
+
 ## Code from attrapp
 
 Copy attrapp's library files at commit `56adc6d` into `StandIns/<name>/`.
@@ -288,7 +370,9 @@ Keep the MIT notice at the top of each file, and rename its `ATTRAPP_`
 variables and `attrapp` paths to `MOBILE_CONTROL_` and `mobile-control`.
 attrapp's controllers are Python. Reimplement them in Swift in Core. Each
 copied library adds its private calls and its origin to
-[internals.md](internals.md).
+[internals.md](internals.md). The Bluetooth host stays Python, as attrapp
+wrote it. It runs on the Mac outside Core, and the protocol lets a host in
+any language replace it.
 
 ## Injection routes
 
