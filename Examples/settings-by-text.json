@@ -1,5 +1,5 @@
 {
-  "version": 25,
+  "version": 26,
   "bundleIdentifier": "com.apple.Preferences",
   "initialState": "activate",
   "failureContext": "screenshot",

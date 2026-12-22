@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 25,
+  "version": 26,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -74,7 +74,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 25,
+  "version": 26,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -222,6 +222,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `increaseContrast` | `enabled` | Turn a simulator's Increase Contrast on or off. Undo it in `finally` |
 | `networkRecording` | `enabled` | Turn CFNetwork's HAR recording in a simulator on or off. Undo it in `finally`. See [Network recording](stand-ins.md#network-recording) |
 | `har` | optional `bundleIdentifier` | Write the requests recorded since `networkRecording` turned on as `NN-<id>.har`: the app's, or every process's |
+| `clock` | `reset`, `zone`, `now`, `shift`, `rate`, optional `bundleIdentifier` | Move the wall clock and time zone of simulator apps launched with `standIns: ["clock"]`. Undo it in `finally` with `reset: true`. See [Clock](stand-ins.md#clock) |
 | `see` | `overlay`, and the reading fields | Read the screen with Apple Vision. See [Vision](vision.md) |
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
@@ -545,7 +546,7 @@ plan's `devices` names them, and each step's `device` says where it plays:
 
 ```json
 {
-  "version": 25,
+  "version": 26,
   "bundleIdentifier": "com.apple.mobilesafari",
   "devices": {"sender": "${SENDER}", "receiver": "iPhone 17"},
   "commands": [

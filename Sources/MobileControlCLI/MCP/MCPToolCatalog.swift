@@ -70,32 +70,33 @@ enum MCPToolCatalog {
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
             accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
             slider position 0 to 1). type (text, and selector with timeout 5 or none \
-            for the focused field; clear: true empties it first, and text is optional). assert \
+            for the focused field; clear: true empties it first, text optional). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
             or count) fails with actual values. assertTree (template or path, timeout 0; lines \
             as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
             or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
-            or the app until it shows, and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
-            velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
+            or the app to it and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            velocity slow, default, fast (default) or points/s, pressSeconds, holdSeconds). gesture \
             (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot, \
-            and the step fails if it changed there. space: points (default), \
+            failing if it changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
             Wait: waitStable (quiet 0.3, timeout 5) for a still tree. pause (seconds).
             Device: orientation (orientation). location (latitude, longitude). locationRoute (waypoints \
             [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
             System, over the front app: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
-            notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps it on SpringBoard's or the app's front alert.
+            notificationCenter, controlCenter or spotlight), then read it in com.apple.springboard with \
+            initialState none. alert (button, timeout 5) taps it on the front alert.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
             cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
-            enroll, unenroll, match or fail): match and fail answer the shown prompt. keychain (reset true). \
+            enroll, unenroll, or match or fail the shown prompt). keychain (reset true). \
             addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally. \
-            networkRecording (enabled). har (bundleIdentifier) saves a .har.
+            networkRecording (enabled). har (bundleIdentifier) saves a .har. clock (zone, now, shift +1d, rate, \
+            reset, bundleIdentifier) needs standIns ["clock"].
             App: launch (bundleIdentifier, arguments, environment, standIns). activate, target, uninstall (bundleIdentifier). \
-            terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path on the Mac). \
+            terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path). \
             resetApp (bundleIdentifier, \
             path on a device) reinstalls it, clearing its data.
             Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \

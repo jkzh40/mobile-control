@@ -249,3 +249,50 @@ struct NetworkCommand: ParsableCommand {
         func run() throws { try execution.run([Step(id: "har", .har(bundleIdentifier: bundleIdentifier))]) }
     }
 }
+
+struct ClockCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "clock", abstract: "Move a simulator app's wall clock and time zone.",
+        discussion: """
+            Only an app launched with the clock stand-in follows: a plan's standIns ["clock"], or a launch step's. \
+            The change applies in this order: --reset, --zone, --now, --shift, --rate. See docs/stand-ins.md.
+            """)
+
+    @Argument(help: "The app whose own clock changes. Without it, the clock of every app without its own.")
+    var bundleIdentifier: String?
+
+    @Flag(
+        help: """
+            Start from the Mac's time, rate and zone. Without an app, end each app's own clock too. \
+            With an app alone, it follows the clock of every app again.
+            """)
+    var reset = false
+
+    @Option(help: "A time zone identifier, such as Europe/Stockholm.")
+    var zone: String?
+
+    @Option(help: "An ISO date, such as 2027-03-28T01:59:50. Without an offset, local time in the clock's zone.")
+    var now: String?
+
+    @Option(help: "A signed amount such as +1d, -90m or +1h30m.")
+    var shift: String?
+
+    @Option(help: "Seconds of the app's clock per real second. 0 stops it.")
+    var rate: Double?
+
+    @OptionGroup var execution: ExecutionOptions
+
+    private var change: ClockChange {
+        ClockChange(bundleIdentifier: bundleIdentifier, reset: reset, zone: zone, now: now, shift: shift, rate: rate)
+    }
+
+    func validate() throws {
+        do {
+            try change.validate()
+        } catch let error as CommandError {
+            throw ValidationError(error.message)
+        }
+    }
+
+    func run() throws { try execution.run([Step(id: "clock", .clock(change))]) }
+}

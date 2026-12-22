@@ -1,5 +1,5 @@
 {
-  "version": 25,
+  "version": 26,
   "bundleIdentifier": "dev.local.mobilecontrol.fetch",
   "initialState": "launch",
   "standIns": ["network"],

@@ -59,4 +59,5 @@ at commit `56adc6d`.
 
 | Library | From attrapp | Private API |
 | --- | --- | --- |
+| `StandIns/clock` | `experiments/clock/attrapp-clock.m` | Calls `-[UIApplication significantTimeChange]` and posts `_UIApplicationSignificantTimeChangeNotification`, UIKit's handler for SpringBoard's `SignificantTimeChangeNotification`. Relies on libsystem_c's `clock_gettime`, `time` and `clock_gettime_nsec_np` reading `gettimeofday` inside their image, and on libdispatch arming wall-clock timers through `dispatch_walltime` |
 | `StandIns/network` | `experiments/network/attrapp-network.m` | Interposes `SecTaskCopyValueForEntitlement`, which iOS exports but declares only in macOS's SDK. CFNetwork's preferences `har-capture-global` and `har-body-size-limit` in `com.apple.CFNetwork`, its notification `com.apple.CFNetwork.har-capture-update`, and its log category `HAR` are undocumented |

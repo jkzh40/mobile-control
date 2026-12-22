@@ -196,6 +196,7 @@ mobile-control content-size accessibility-large                       # large is
 mobile-control increase-contrast true                                 # or false
 mobile-control network record true                                    # CFNetwork's HAR recording, or false
 mobile-control network har <bundle-id>                                # the requests of an app launched with standIns ["network"]
+mobile-control clock --zone Europe/Stockholm --now 2027-03-28T01:59:50 # the clock of apps launched with standIns ["clock"]
 ```
 
 ### Recordings and the journal
@@ -332,7 +333,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
 | [Private XCTest APIs](docs/internals.md) | The undocumented XCTest calls the runner makes |
-| [Simulator stand-ins](docs/stand-ins.md) | Where stand-in controllers, libraries and hosts live, how a library reaches the app, and network recording as HAR |
+| [Simulator stand-ins](docs/stand-ins.md) | Where stand-in controllers, libraries and hosts live, how a library reaches the app, network recording as HAR, and an app's clock and time zone |
 
 [Examples/](Examples/) holds plans that the tests decode, and the apps some
 of them drive.

@@ -95,10 +95,11 @@ shows permission prompts, and in the step's app while it is in front.
 ## Simulator controls
 
 `push`, `statusBar`, `clipboard`, `biometric`, `keychain`, `addMedia`,
-`contentSize`, `increaseContrast`, `networkRecording` and `har` run simctl on
-the Mac, with or without a session, and fail on a device. For
+`contentSize`, `increaseContrast`, `networkRecording`, `har` and `clock` run
+simctl on the Mac, with or without a session, and fail on a device. For
 `networkRecording` and `har`, see
-[Network recording](stand-ins.md#network-recording).
+[Network recording](stand-ins.md#network-recording). For `clock`, see
+[Clock](stand-ins.md#clock).
 
 ```json
 {"action": "push", "bundleIdentifier": "com.example.app", "payload": {"aps": {"alert": {"title": "Hi", "body": "There"}}}}
