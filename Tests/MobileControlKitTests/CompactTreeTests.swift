@@ -124,13 +124,13 @@ final class CompactTreeTests: XCTestCase {
             ["moved 0,-50: e2 e3 e4", #"e5 button "B e5" #id-e5: @0,300,10x10→0,280,10x10"#])
     }
 
-    func testNewElementsComeAsLinesAndGoneOnesAsIdentities() {
+    func testNewElementsComeAsLinesAndGoneOnesAsRefs() {
         let before = entries([button("e2"), button("e3")])
         let after = entries([button("e2"), button("e9", y: 20)])
 
         let changes = CompactTree.changes(from: before, to: after, settled: false, limit: 10)
         XCTAssertEqual(changes.added, [#"e9 button "B e9" #id-e9 @0,20,10x10"#])
-        XCTAssertEqual(changes.removed, [#"e3 button "B e3" #id-e3"#])
+        XCTAssertEqual(changes.removed, ["e3"])
         XCTAssertEqual(changes.changed, [])
         XCTAssertEqual(CompactTree.changes(from: nil, to: after, settled: true, limit: 10).added.count, 3)
     }
@@ -157,5 +157,15 @@ final class CompactTreeTests: XCTestCase {
 
         XCTAssertEqual(folded.map(\.time), ["1", "3"])
         XCTAssertEqual(folded.map(\.count), [2, nil])
+    }
+
+    func testLogLinesThatDifferOnlyInAddressesFold() {
+        let message = { (address: String) in
+            "Failed to read pattern library data: NSUnderlyingError=\(address) {Error Domain=NSPOSIXErrorDomain Code=2}"
+        }
+        let first = LogLine(time: "1", level: "Error", subsystem: nil, category: nil, message: message("0x117ab2610"))
+        let second = LogLine(time: "2", level: "Error", subsystem: nil, category: nil, message: message("0x1185ad110"))
+
+        XCTAssertEqual(LogLine.folded([first, second]).map(\.count), [2])
     }
 }
