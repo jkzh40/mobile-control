@@ -66,6 +66,16 @@ public enum CompactTree {
         public struct Box: Equatable, Sendable {
             public var x, y, width, height: Int
 
+            /// The part of both frames, or nil when they do not overlap.
+            func intersection(_ other: Box) -> Box? {
+                let left = max(x, other.x)
+                let top = max(y, other.y)
+                let right = min(x + width, other.x + other.width)
+                let bottom = min(y + height, other.y + other.height)
+                guard left < right, top < bottom else { return nil }
+                return Box(x: left, y: top, width: right - left, height: bottom - top)
+            }
+
             func holds(_ other: Box) -> Bool {
                 x <= other.x && y <= other.y && other.x + other.width <= x + width
                     && other.y + other.height <= y + height
@@ -149,10 +159,21 @@ public enum CompactTree {
     /// Elements without refs compare by line. Without before, every element
     /// is new. Over limit lines, new elements keep at least half the room,
     /// and changed and removed ones a quarter each when they need it.
+    ///
+    /// When the action removed more than half of before's elements, or
+    /// added more than half of after's, the changes are the new screen
+    /// instead: after's lines on the screen, indented as a tree shows them,
+    /// and the count of removed elements.
     public static func changes(from before: [Entry]?, to after: [Entry], settled: Bool, limit: Int)
         -> ScreenChanges
     {
         let comparison = compare(before, after)
+        if comparison.removed.count * 2 > (before ?? []).count || comparison.added.count * 2 > after.count {
+            let lines = onScreen(after).map { String(repeating: " ", count: $0.depth) + $0.line }
+            return ScreenChanges(
+                screen: Array(lines.prefix(limit)), removedCount: comparison.removed.count, settled: settled,
+                omitted: lines.count > limit ? lines.count - limit : nil)
+        }
         var moves: [Offset: [String]] = [:]
         var moveOrder: [Offset] = []
         for (previous, entry, _) in comparison.changed {
@@ -180,6 +201,24 @@ public enum CompactTree {
         return limited(
             added: comparison.added.map(\.line), changed: changedLines, removed: removed, settled: settled,
             limit: limit)
+    }
+
+    /// The entries that show on the screen: each meets the part of the
+    /// first entry's frame, the tree's root, that its shown ancestors' frames
+    /// leave visible. A list's rows scrolled out of the list are left out,
+    /// and so are their texts, which XCTest can place inside the list.
+    static func onScreen(_ entries: [Entry]) -> [Entry] {
+        guard let screen = entries.first?.frame else { return [] }
+        var shown: [Entry] = []
+        var visible: [(depth: Int, area: Entry.Box?)] = []
+        for entry in entries {
+            while let last = visible.last, last.depth >= entry.depth { visible.removeLast() }
+            let area = visible.isEmpty ? screen : visible[visible.count - 1].area
+            let seen = area.flatMap { $0.intersection(entry.frame) }
+            visible.append((entry.depth, seen))
+            if seen != nil { shown.append(entry) }
+        }
+        return shown
     }
 
     /// The frames of the elements whose changes changes reports: new and

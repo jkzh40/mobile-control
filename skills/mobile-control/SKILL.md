@@ -66,8 +66,8 @@ for (const c of r.content) c.type === "image" ? image(c) : text(c.text);
    then `label`, with `type`. Batch a path whose screens you know, such as tab, then
    menu, then row, into one call.
 4. Read each action's `changes` instead of calling `tree` again. After a
-   tap that opens a screen, `changes.added` lists the new screen's
-   elements with their refs. Call `tree` only when `changes.settled` is
+   tap that opens a screen, `changes.screen` lists the elements on the
+   new screen with their refs. Call `tree` only when `changes.settled` is
    false or lines were omitted.
    A tap that changed nothing lists the controls inside its element in
    `hint`: tap one of those instead of guessing coordinates.

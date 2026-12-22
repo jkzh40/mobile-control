@@ -470,7 +470,9 @@ extension Output {
 
 /// What a step changed on the screen, element by element of the compact
 /// tree: the lines of new elements, each changed element with its changes,
-/// and the identities of elements that are gone. See CompactTree.changes.
+/// and the identities of elements that are gone. When the step replaced most
+/// of the tree, screen holds the new screen's lines in their place, and
+/// removedCount counts the elements that are gone. See CompactTree.changes.
 /// settled is false when the screen still changed when the runner stopped
 /// waiting for it.
 public struct ScreenChanges: Codable, Sendable, Equatable {
@@ -482,6 +484,9 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
     public var added: [String]
     public var changed: [String]
     public var removed: [String]
+    /// The new screen's tree lines, when the step replaced most of the tree.
+    public var screen: [String]?
+    public var removedCount: Int?
     public var settled: Bool
     /// Lines left out over the limit.
     public var omitted: Int?
@@ -494,7 +499,43 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
         self.omitted = omitted
     }
 
-    public var isEmpty: Bool { added.isEmpty && changed.isEmpty && removed.isEmpty }
+    public init(screen: [String], removedCount: Int, settled: Bool, omitted: Int? = nil) {
+        self.init(added: [], removed: [], settled: settled, omitted: omitted)
+        self.screen = screen
+        self.removedCount = removedCount
+    }
+
+    public var isEmpty: Bool { screen == nil && added.isEmpty && changed.isEmpty && removed.isEmpty }
+
+    private enum CodingKeys: String, CodingKey {
+        case added, changed, removed, screen, removedCount, settled, omitted
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        added = try container.decodeIfPresent([String].self, forKey: .added) ?? []
+        changed = try container.decodeIfPresent([String].self, forKey: .changed) ?? []
+        removed = try container.decodeIfPresent([String].self, forKey: .removed) ?? []
+        screen = try container.decodeIfPresent([String].self, forKey: .screen)
+        removedCount = try container.decodeIfPresent(Int.self, forKey: .removedCount)
+        settled = try container.decode(Bool.self, forKey: .settled)
+        omitted = try container.decodeIfPresent(Int.self, forKey: .omitted)
+    }
+
+    /// A screen replaces added, changed and removed, so they are left out.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let screen {
+            try container.encode(screen, forKey: .screen)
+            try container.encodeIfPresent(removedCount, forKey: .removedCount)
+        } else {
+            try container.encode(added, forKey: .added)
+            try container.encode(changed, forKey: .changed)
+            try container.encode(removed, forKey: .removed)
+        }
+        try container.encode(settled, forKey: .settled)
+        try container.encodeIfPresent(omitted, forKey: .omitted)
+    }
 }
 
 /// What a crash report says, in short. file is the full report.
