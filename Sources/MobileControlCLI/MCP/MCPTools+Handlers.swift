@@ -30,6 +30,7 @@ extension MCPTools {
         let report: String
         let failed: StepResult?
         let changes: ScreenChanges?
+        let hint: String?
     }
 
     func runPlan(_ request: RunPlanArguments) throws -> ToolResult {
@@ -63,7 +64,7 @@ extension MCPTools {
         var result = try ToolResult.json(
             PlanSummary(
                 succeeded: report.succeeded, steps: report.allResults.count, report: file.path, failed: failed,
-                changes: report.results.last?.changes),
+                changes: report.results.last?.changes, hint: report.results.last?.hint),
             isError: !report.succeeded)
         if let path = failed?.context?.screenshot, let png = FileManager.default.contents(atPath: path) {
             result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")

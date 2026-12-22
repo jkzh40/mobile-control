@@ -105,7 +105,9 @@ device or a simulator, without changing the system's:
   rotation. The step needs its changes: a plan whose step does not report
   them fails before it runs. `attempts` lists each play without changes,
   and the last play's result stands, so a step that never changes the
-  screen still succeeds. A tap whose effect does not show in the tree
+  screen still succeeds. A play whose result has a
+  [`hint`](reports.md#hint) is not repeated: the same tap would miss the
+  controls it names again. A tap whose effect does not show in the tree
   within the settle window, such as one that starts a network request,
   taps twice. [Examples/tap-after-rotation.json](../Examples/tap-after-rotation.json)
   taps during a rotation.

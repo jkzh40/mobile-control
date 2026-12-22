@@ -100,13 +100,17 @@ public struct PlanRun: Sendable {
 
     /// Why a step with a retry plays again after result, or nil when it does
     /// not: its action did not run, or with whenUnchanged, it ran and changed
-    /// nothing. A step whose app exited does not play again.
+    /// nothing. A step whose app exited does not play again, and neither does
+    /// one whose hint names controls inside its element: the same tap would
+    /// miss them again.
     static func replay(_ step: Step, after result: StepResult) -> String? {
         guard let retry = step.retry, result.appExited != true else { return nil }
         if result.status == .failed, result.performed != true {
             return result.error ?? "\(step.command.action) failed"
         }
-        if retry.whenUnchanged, result.status == .ok, let changes = result.changes, changes.settled, changes.isEmpty {
+        if retry.whenUnchanged, result.status == .ok, result.hint == nil, let changes = result.changes,
+            changes.settled, changes.isEmpty
+        {
             return "the \(step.command.action) ran and changed nothing"
         }
         return nil

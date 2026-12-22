@@ -128,6 +128,46 @@ final class HitTestTests: XCTestCase {
         XCTAssertNil(row.reread(as: node("another row", scrolled.frame, nil)))
     }
 
+    private func typed(_ type: String, _ label: String, _ x: Double, _ children: [ElementNode]? = []) -> ElementNode {
+        var element = node(label, Frame(x: x, y: 0, width: 40, height: 20), children)
+        element.type = type
+        return element
+    }
+
+    /// Fails if a tap on a Settings switch row lands at the row's centre,
+    /// which leaves its toggle as it was, or if a switch with no single
+    /// toggle inside, or a cell, gives the tap away.
+    func testATapOnASwitchActsOnTheOneSwitchInsideIt() {
+        let toggle = typed("switch", "", 700)
+        let row = typed("switch", "Moving Map", 0, [toggle])
+        XCTAssertEqual(row.tapTarget, toggle)
+        XCTAssertEqual(toggle.tapTarget, toggle)
+        let pair = typed("switch", "Pair", 0, [toggle, typed("switch", "", 750)])
+        XCTAssertEqual(pair.tapTarget, pair)
+        let cell = typed("cell", "", 0, [toggle])
+        XCTAssertEqual(cell.tapTarget, cell)
+    }
+
+    /// Fails if the hint lists a disabled control, text, a row's toggle
+    /// beside the row, or more than hintControls lines, or appears for an
+    /// element without controls.
+    func testAnUnchangedTapHintListsTheEnabledControlsInside() {
+        var disabled = typed("button", "Off", 10)
+        disabled.enabled = false
+        let buttons = (1...6).map { typed("button", "B\($0)", Double($0) * 50) }
+        var cell = typed("cell", "", 0, [typed("staticText", "Title", 0), disabled] + buttons)
+        cell.ref = "e1"
+        XCTAssertEqual(
+            cell.unchangedTapHint,
+            "nothing changed. e1 cell holds enabled controls that may take the tap: "
+                + buttons.prefix(5).map(CompactTree.line).joined(separator: "; ") + "; and 1 more")
+        XCTAssertNil(typed("cell", "", 0, [typed("staticText", "Title", 0)]).unchangedTapHint)
+        let row = typed("switch", "Moving Map", 0, [typed("switch", "", 700)])
+        XCTAssertEqual(
+            typed("cell", "", 0, [row]).unchangedTapHint,
+            "nothing changed. cell holds enabled controls that may take the tap: " + CompactTree.line(row))
+    }
+
     func testAPointOutsideFindsNothingAndTheResultHasNoChildren() {
         XCTAssertEqual(window.path(to: Point(x: 150, y: 15)), [])
         XCTAssertTrue(window.path(to: Point(x: 5, y: 15)).allSatisfy { $0.children == nil })

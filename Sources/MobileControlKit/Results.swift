@@ -204,6 +204,44 @@ public enum TapObstacle: Equatable, Sendable {
     case covered(ElementNode)
 }
 
+extension ElementNode {
+    /// The most controls an unchanged tap's hint lists.
+    public static let hintControls = 5
+
+    /// The element a tap, doubleTap or press on this element acts on: the
+    /// one switch among a switch's descendants, or else this element. A
+    /// Settings switch row is a switch that holds its toggle, and a tap at
+    /// the row's centre leaves the toggle as it was.
+    public var tapTarget: ElementNode {
+        guard type == ElementTypeName.switch.rawValue else { return self }
+        let switches = descendants.filter { $0.type == ElementTypeName.switch.rawValue }
+        return switches.count == 1 ? switches[0] : self
+    }
+
+    /// For a tap on this element that changed nothing: the enabled controls
+    /// inside it as tree lines, at most hintControls, which may be what the
+    /// tap meant to reach. Nil when it holds none. A control another one's
+    /// tap acts on, such as a Settings row's toggle, is left out.
+    public var unchangedTapHint: String? {
+        let enabled = descendants.filter {
+            CompactTree.interactiveTypes.contains($0.type) && $0.type != ElementTypeName.keyboard.rawValue
+                && $0.enabled && !$0.frame.isEmpty
+        }
+        let redirected = enabled.compactMap { $0.tapTarget == $0 ? nil : $0.tapTarget }
+        let controls = enabled.filter { !redirected.contains($0) }
+        guard !controls.isEmpty else { return nil }
+        let name = [ref, type].compactMap { $0 }.joined(separator: " ")
+        let more = controls.count - Self.hintControls
+        return "nothing changed. \(name) holds enabled controls that may take the tap: "
+            + controls.prefix(Self.hintControls).map(CompactTree.line).joined(separator: "; ")
+            + (more > 0 ? "; and \(more) more" : "")
+    }
+
+    private var descendants: [ElementNode] {
+        (children ?? []).flatMap { [$0] + $0.descendants }
+    }
+}
+
 extension Frame {
     public var center: Point { Point(x: x + width / 2, y: y + height / 2) }
 
@@ -513,6 +551,9 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var appState: AppState?
     public var appExited: Bool?
     public var changes: ScreenChanges?
+    /// For a tap, doubleTap or press whose changes settled empty: the
+    /// enabled controls inside its element, which may take the tap instead.
+    public var hint: String?
     public var crash: CrashSummary?
     /// The log errors no earlier result in the session listed.
     public var logErrors: [LogLine]?

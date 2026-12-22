@@ -39,7 +39,9 @@ drives an installed app through a signed XCUITest runner. Its MCP server is
    into one plan, `steps` command or `run_steps` call. Read the tree once
    at the end.
 5. Read each action's `changes` instead of calling `tree` again. Check
-   `status`, `appExited`, `crash` and `logErrors` in every result.
+   `status`, `appExited`, `crash` and `logErrors` in every result. A tap
+   that changed nothing lists the controls inside its element in `hint`:
+   tap one of those instead of guessing coordinates.
    To read an app's `print` output, start it with `--console`: each
    result's `console` lists the new lines, and
    `logs/<bundle-id>.console` in the session directory holds all.

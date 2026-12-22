@@ -45,6 +45,9 @@ final class CommandExecutor {
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
+    /// The element the running tap, doubleTap or press acted on, as a
+    /// snapshot showed it, with its children.
+    private var tapped: ElementNode?
     /// Whether the running step's action has touched the app, though it
     /// may throw after: adjust after a slide, or after XCTest scrolled a wheel.
     private var acted = false
@@ -102,6 +105,7 @@ final class CommandExecutor {
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
         var baseline = lastEntries
         resolvedSelector = nil
+        tapped = nil
         acted = false
         touchedAt = nil
         lookupSeconds = 0
@@ -158,7 +162,9 @@ final class CommandExecutor {
             let settling = Date()
             defer { timing.settle = Date().timeIntervalSince(settling) }
             do {
-                result.changes = try changes(since: baseline)
+                let changes = try changes(since: baseline)
+                result.changes = changes
+                if changes.settled, changes.isEmpty { result.hint = tapped?.unchangedTapHint }
             } catch {
                 result.status = .failed
                 result.error = "the step ran, but the screen cannot be read after it: \(error.localizedDescription)"
@@ -444,13 +450,15 @@ final class CommandExecutor {
         case .assertTree(.path(let path), _):
             throw RunnerError("the Mac reads the template at \(path) before the step reaches the runner")
         case .tap(let query):
-            return try acting(on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
+            return try acting(
+                on: query, in: elementTree, tapping: true, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
         case .doubleTap(let query):
             return try acting(
-                on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, count: 2) }, on: { $0.doubleTap() })
+                on: query, in: elementTree, tapping: true, at: { try $0.tap(at: $1, in: $2, count: 2) },
+                on: { $0.doubleTap() })
         case .press(let query, let seconds):
             return try acting(
-                on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, seconds: seconds) },
+                on: query, in: elementTree, tapping: true, at: { try $0.tap(at: $1, in: $2, seconds: seconds) },
                 on: { $0.press(forDuration: seconds) })
         case .type(let query?, let text, let clear):
             let app = try current()
@@ -929,15 +937,19 @@ final class CommandExecutor {
     /// centre or the element is disabled, it takes snapshots until the query's
     /// timeout, and then fails without acting. A snapshot that only checks
     /// the target gives way to a full one when the tap might not reach it.
+    /// A tap, doubleTap or press, tapping, acts on the element's tapTarget
+    /// and records it as tapped.
     private func acting(
-        on query: ElementQuery, in snapshot: Snapshot?,
+        on query: ElementQuery, in snapshot: Snapshot?, tapping: Bool = false,
         at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void, on element: (XCUIElement) throws -> Void
     ) throws -> Output {
         let touches = try synthesizer()
         let deadline = Date().addingTimeInterval(query.timeout)
         var snapshot = snapshot
         while let current = snapshot {
-            guard let node = query.selector.match(in: current.tree),
+            let matched = query.selector.match(in: current.tree)
+            let target = tapping ? matched?.tapTarget : matched
+            guard let matched, let node = target,
                 let centre = touches.centre(of: node.frame, in: current.tree.frame)
             else {
                 guard current.checksTarget else { break }
@@ -945,12 +957,20 @@ final class CommandExecutor {
                 continue
             }
             let tree = current.tree
-            if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+            if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: matched, in: tree) }
             if current.checksTarget {
+                // The snapshot read only the matched element again, not the switch inside it. A
+                // full one costs a Settings row nothing more: the hit test at its toggle finds an
+                // element the snapshot lacks, so reaches fails for the toggle itself too.
+                guard node == matched else {
+                    snapshot = try timedCapture()
+                    continue
+                }
                 let checking = Date()
                 let reaches = try reaches(node, at: centre, in: current)
                 lookupSeconds += Date().timeIntervalSince(checking)
                 if reaches {
+                    if tapping { tapped = node }
                     try point(touches, centre, tree.frame.cgRect)
                     return .element(ElementSnapshot(node))
                 }
@@ -967,6 +987,7 @@ final class CommandExecutor {
             let checking = Date()
             guard let obstacle = try obstacle(to: node, at: centre, in: current) else {
                 lookupSeconds += Date().timeIntervalSince(checking)
+                if tapping { tapped = node }
                 try point(touches, centre, tree.frame.cgRect)
                 return .element(ElementSnapshot(node))
             }
@@ -989,10 +1010,18 @@ final class CommandExecutor {
             defer { lookupSeconds += Date().timeIntervalSince(querying) }
             let tenths = (max(0, deadline.timeIntervalSince(querying)) * 10).rounded() / 10
             let remaining = ElementQuery(query.selector, timeout: tenths)
-            found = try ElementFinder(app: current()).existing(located(remaining))
+            let element = try ElementFinder(app: current()).existing(located(remaining))
+            found = tapping ? Self.tapTarget(of: element) : element
         }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
+    }
+
+    /// The query's counterpart of ElementNode.tapTarget.
+    private static func tapTarget(of element: XCUIElement) -> XCUIElement {
+        guard element.elementType == .switch else { return element }
+        let switches = element.descendants(matching: .switch)
+        return switches.count == 1 ? switches.element(boundBy: 0) : element
     }
 
     /// A full snapshot inside an action, which counts as lookup.
