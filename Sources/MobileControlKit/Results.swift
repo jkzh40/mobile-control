@@ -498,7 +498,9 @@ public struct LogLine: Codable, Sendable, Equatable {
 
     /// Lines with the same key repeat each other.
     public var key: String {
-        [level, subsystem ?? "", category ?? "", message].joined(separator: "\u{1F}")
+        // Addresses differ between repeats of one error, such as an NSError's underlying error.
+        let message = message.replacingOccurrences(of: "0x[0-9a-fA-F]+", with: "0x…", options: .regularExpression)
+        return [level, subsystem ?? "", category ?? "", message].joined(separator: "\u{1F}")
     }
 
     /// The lines with repeats folded into the first of each, in order.
