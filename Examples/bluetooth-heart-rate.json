@@ -1,0 +1,81 @@
+{
+  "version": 27,
+  "bundleIdentifier": "dev.local.mobilecontrol.pulse",
+  "initialState": "launch",
+  "launchEnvironment": {
+    "MOBILE_CONTROL_BLUETOOTH": "127.0.0.1:5810"
+  },
+  "standIns": ["bluetooth"],
+  "commands": [
+    {
+      "id": "bluetooth-on",
+      "action": "wait",
+      "selector": {
+        "label": "Bluetooth: on"
+      },
+      "timeout": 10
+    },
+    {
+      "id": "connect-strap",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "labelContains": "Pulse Strap"
+      },
+      "timeout": 10
+    },
+    {
+      "id": "connected",
+      "action": "assert",
+      "selector": {
+        "identifier": "connected"
+      },
+      "label": "Connected to: Pulse Strap",
+      "timeout": 10
+    },
+    {
+      "id": "heart-rate",
+      "action": "wait",
+      "selector": {
+        "identifier": "heartRate",
+        "labelMatches": "Heart rate: (6[4-9]|7[0-9]|8[0-2]) bpm"
+      },
+      "timeout": 10
+    },
+    {
+      "id": "sensor-read",
+      "action": "assert",
+      "selector": {
+        "identifier": "location"
+      },
+      "label": "Sensor on: Chest",
+      "timeout": 5
+    },
+    {
+      "id": "battery-read",
+      "action": "assert",
+      "selector": {
+        "identifier": "battery"
+      },
+      "label": "Battery: 90%",
+      "timeout": 5
+    },
+    {
+      "id": "write-control-point",
+      "action": "tap",
+      "selector": {
+        "type": "button",
+        "label": "Reset energy expended"
+      }
+    },
+    {
+      "id": "written",
+      "action": "assert",
+      "selector": {
+        "identifier": "resetStatus"
+      },
+      "label": "Energy reset",
+      "timeout": 5
+    }
+  ]
+}

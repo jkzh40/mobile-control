@@ -334,7 +334,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
 | [Private XCTest APIs](docs/internals.md) | The undocumented XCTest calls the runner makes |
-| [Simulator stand-ins](docs/stand-ins.md) | Where stand-in controllers, libraries and hosts live, how a library reaches the app, network recording as HAR, an app's clock and time zone, and Low Power Mode, heat, memory warnings and battery |
+| [Simulator stand-ins](docs/stand-ins.md) | Where stand-in controllers, libraries and hosts live, how a library reaches the app, network recording as HAR, an app's clock and time zone, Low Power Mode, heat, memory warnings and battery, and Bluetooth peripherals played from the Mac |
 
 [Examples/](Examples/) holds plans that the tests decode, and the apps some
 of them drive.
@@ -358,7 +358,7 @@ of them drive.
 ## Development
 
 ```sh
-bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator, the stand-in libraries, the example apps
+bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator, the stand-in libraries, the example apps, the Bluetooth host against its protocol
 ```
 
 After editing `project.yml`, run `xcodegen generate` and commit the project.

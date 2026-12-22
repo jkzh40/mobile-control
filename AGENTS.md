@@ -35,7 +35,8 @@
 
 - `bin/check` runs the tool rules: swift-format (`.swift-format`), the Swift
   tests, the project against `project.yml`, an unsigned runner build for
-  devices and the Simulator, `StandIns/build` and `Examples/apps/build`.
+  devices and the Simulator, `StandIns/build`, `Examples/apps/build` and
+  `conformance.py` against `peripherals.py`, the Bluetooth host.
 - Review rules: a change to the runner or the session path is checked with a
   plan on a device, and the summary says which device and Xcode.
 - Scripts: `#!/bin/sh` with `set -eu`, a header with what the script does,
