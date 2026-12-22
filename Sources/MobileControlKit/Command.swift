@@ -18,14 +18,19 @@ public struct Launch: Sendable, Equatable {
     /// standard output and standard error to the session's console file.
     /// The runner then waits for the process and activates it.
     public var console: Bool
+    /// The simulator stand-ins whose libraries the app loads, by their
+    /// folder's name in StandIns/. The Mac puts them into the environment.
+    public var standIns: [String]
 
     public init(
-        bundleIdentifier: String, arguments: [String] = [], environment: [String: String] = [:], console: Bool = false
+        bundleIdentifier: String, arguments: [String] = [], environment: [String: String] = [:], console: Bool = false,
+        standIns: [String] = []
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.arguments = arguments
         self.environment = environment
         self.console = console
+        self.standIns = standIns
     }
 }
 
@@ -197,6 +202,12 @@ public enum Command: Sendable, Equatable {
     /// Turns a simulator's Increase Contrast on or off, which it keeps, from
     /// the Mac.
     case increaseContrast(enabled: Bool)
+    /// Turns CFNetwork's HAR recording in a simulator on or off, from the
+    /// Mac. Only an app launched with the network stand-in is recorded.
+    case networkRecording(enabled: Bool)
+    /// The requests CFNetwork recorded since the recording was turned on, as
+    /// a HAR file: the app's, or with nil every process's.
+    case har(bundleIdentifier: String?)
     /// Opens a URL as the system does: a web page in Safari, a deep link in
     /// its app.
     case openURL(URL)
@@ -277,6 +288,8 @@ public enum Command: Sendable, Equatable {
         case .addMedia: "addMedia"
         case .contentSize: "contentSize"
         case .increaseContrast: "increaseContrast"
+        case .networkRecording: "networkRecording"
+        case .har: "har"
         case .openURL: "openURL"
         case .siri: "siri"
         case .appearance: "appearance"
@@ -300,8 +313,8 @@ public enum Command: Sendable, Equatable {
     public var runsOnHost: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
-            .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
+            .networkRecording, .har, .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             true
         default: selector?.screen != nil
         }
@@ -325,7 +338,8 @@ public enum Command: Sendable, Equatable {
     public var needsSession: Bool {
         switch self {
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
+            .networkRecording, .har:
             false
         default: true
         }
@@ -356,8 +370,8 @@ public enum Command: Sendable, Equatable {
         case .target, .idleWaits, .wait, .waitGone, .exists, .assert, .assertTree, .elementAt, .pause, .waitStable,
             .location,
             .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar,
-            .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .screenshot,
-            .describe, .tree,
+            .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .networkRecording,
+            .har, .screenshot, .describe, .tree,
             .audit,
             .see, .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
             false
@@ -428,6 +442,7 @@ extension Command: Codable {
         case reference, region, limit, minimumScore, minimumTemplateScore, scaleMin, scaleMax, gone, longest
         case exists, count, value, label, valueContains, labelContains, selected, hittable
         case path, variables, maxSwipes, service, access, payload, clear, event, console, name, actions, position
+        case standIns
         case time, batteryLevel, batteryState, wifiBars, cellularBars, operatorName, template
         case mask, maximumDifference, reset, paths, size, ignore
     }
@@ -437,7 +452,7 @@ extension Command: Codable {
     /// The keys each action reads besides `action`. A step's object holds
     /// these and no others.
     static let fields: [String: Set<Key>] = [
-        "launch": [.bundleIdentifier, .arguments, .environment, .console], "activate": [.bundleIdentifier],
+        "launch": [.bundleIdentifier, .arguments, .environment, .console, .standIns], "activate": [.bundleIdentifier],
         "target": [.bundleIdentifier], "terminate": [], "forceClose": [], "idleWaits": [.enabled],
         "wait": [.selector, .timeout],
         "waitGone": [.selector, .timeout], "exists": [.selector],
@@ -464,6 +479,7 @@ extension Command: Codable {
         "statusBar": [.clear, .time, .batteryLevel, .batteryState, .wifiBars, .cellularBars, .operatorName],
         "clipboard": [.text], "biometric": [.event],
         "keychain": [.reset], "addMedia": [.paths], "contentSize": [.size], "increaseContrast": [.enabled],
+        "networkRecording": [.enabled], "har": [.bundleIdentifier],
         "openURL": [.url], "siri": [.text], "appearance": [.appearance], "show": [.surface], "screenshot": [],
         "describe": [], "tree": [.maxDepth, .actions], "audit": [], "see": readingFields.union([.overlay]),
         "find": readingFields.union([
@@ -533,7 +549,8 @@ extension Command: Codable {
                     bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier),
                     arguments: try c.decodeIfPresent([String].self, forKey: .arguments) ?? [],
                     environment: try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:],
-                    console: try c.decodeIfPresent(Bool.self, forKey: .console) ?? false))
+                    console: try c.decodeIfPresent(Bool.self, forKey: .console) ?? false,
+                    standIns: try c.decodeIfPresent([String].self, forKey: .standIns) ?? []))
         case "activate": self = .activate(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "target": self = .target(bundleIdentifier: try c.decode(String.self, forKey: .bundleIdentifier))
         case "terminate": self = .terminate
@@ -728,6 +745,8 @@ extension Command: Codable {
             self = .addMedia(paths: paths)
         case "contentSize": self = .contentSize(try c.decode(ContentSize.self, forKey: .size))
         case "increaseContrast": self = .increaseContrast(enabled: try c.decode(Bool.self, forKey: .enabled))
+        case "networkRecording": self = .networkRecording(enabled: try c.decode(Bool.self, forKey: .enabled))
+        case "har": self = .har(bundleIdentifier: try c.decodeIfPresent(String.self, forKey: .bundleIdentifier))
         case "openURL":
             let text = try c.decode(String.self, forKey: .url)
             guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else {
@@ -820,13 +839,16 @@ extension Command: Codable {
             try c.encode(launch.arguments, forKey: .arguments)
             try c.encode(launch.environment, forKey: .environment)
             if launch.console { try c.encode(true, forKey: .console) }
+            if !launch.standIns.isEmpty { try c.encode(launch.standIns, forKey: .standIns) }
         case .activate(let bundleIdentifier), .target(let bundleIdentifier), .uninstall(let bundleIdentifier):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
         case .install(let path): try c.encode(path, forKey: .path)
         case .resetApp(let bundleIdentifier, let path):
             try c.encode(bundleIdentifier, forKey: .bundleIdentifier)
             try c.encodeIfPresent(path, forKey: .path)
-        case .idleWaits(let enabled), .increaseContrast(let enabled): try c.encode(enabled, forKey: .enabled)
+        case .idleWaits(let enabled), .increaseContrast(let enabled), .networkRecording(let enabled):
+            try c.encode(enabled, forKey: .enabled)
+        case .har(let bundleIdentifier): try c.encodeIfPresent(bundleIdentifier, forKey: .bundleIdentifier)
         case .wait(let q), .waitGone(let q), .tap(let q), .doubleTap(let q): try query(q)
         case .exists(let selector): try c.encode(selector, forKey: .selector)
         case .assert(let q, let expectation):

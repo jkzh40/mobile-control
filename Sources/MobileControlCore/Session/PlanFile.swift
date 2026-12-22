@@ -126,11 +126,24 @@ public struct PlanRun: Sendable {
     }
 
     /// text with each secret's value replaced by ${NAME}, the longest value
-    /// first, so that one holding another goes whole.
+    /// first, so that one holding another goes whole. The value goes also
+    /// where a URL, a form or a JSON string encodes it, as a HAR file holds it.
     func redacting(_ text: String) -> String {
-        secretValues.sorted { $0.value.count > $1.value.count }.reduce(text) {
-            $0.replacingOccurrences(of: $1.value, with: "${\($1.name)}")
-        }
+        secretValues.flatMap { secret in Self.encodings(of: secret.value).map { ($0, secret.name) } }
+            .sorted { $0.0.count > $1.0.count }
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: "${\($1.1)}") }
+    }
+
+    private static func encodings(of value: String) -> Set<String> {
+        let form = value.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        let json = [JSONSerialization.WritingOptions.fragmentsAllowed, [.fragmentsAllowed, .withoutEscapingSlashes]]
+            .compactMap { try? JSONSerialization.data(withJSONObject: value, options: $0) }
+            .map { String(decoding: $0.dropFirst().dropLast(), as: UTF8.self) }
+        return Set(
+            [
+                value, value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed), form,
+                form?.replacingOccurrences(of: "%20", with: "+"),
+            ].compactMap { $0 } + json)
     }
 
     /// A tree read per frame cannot keep up with the frames, so a recording

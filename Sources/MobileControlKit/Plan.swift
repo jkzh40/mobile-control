@@ -207,7 +207,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 24
+    public static let version = 25
 
     /// Whether steps report what they changed on the screen when nothing
     /// says. A plan file does not, since a replay checks its steps' results
@@ -224,6 +224,8 @@ public struct Plan: Codable, Sendable, Equatable {
     public var initialState: InitialState
     public var launchArguments: [String]
     public var launchEnvironment: [String: String]
+    /// With initialState launch, the simulator stand-ins the app loads.
+    public var standIns: [String]
     /// With initialState launch, writes the app's standard output and
     /// standard error to the session's console file.
     public var launchConsole: Bool
@@ -246,7 +248,8 @@ public struct Plan: Codable, Sendable, Equatable {
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
-        launchEnvironment: [String: String] = [:], launchConsole: Bool = false, waitsForIdle: Bool = true,
+        launchEnvironment: [String: String] = [:], standIns: [String] = [], launchConsole: Bool = false,
+        waitsForIdle: Bool = true,
         reportsChanges: Bool = fileReportsChanges, failureContext: FailureContext = fileFailureContext,
         commands: [Step], finally: [Step] = [], devices: [String: String] = [:]
     ) {
@@ -254,6 +257,7 @@ public struct Plan: Codable, Sendable, Equatable {
         self.initialState = initialState
         self.launchArguments = launchArguments
         self.launchEnvironment = launchEnvironment
+        self.standIns = standIns
         self.launchConsole = launchConsole
         self.waitsForIdle = waitsForIdle
         self.reportsChanges = reportsChanges
@@ -264,8 +268,8 @@ public struct Plan: Codable, Sendable, Equatable {
     }
 
     enum Key: String, CodingKey, CaseIterable {
-        case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, launchConsole, waitsForIdle
-        case reportsChanges, failureContext, commands, finally, devices
+        case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, standIns, launchConsole
+        case waitsForIdle, reportsChanges, failureContext, commands, finally, devices
     }
 
     public init(from decoder: any Decoder) throws {
@@ -280,6 +284,11 @@ public struct Plan: Codable, Sendable, Equatable {
         initialState = try c.decodeIfPresent(InitialState.self, forKey: .initialState) ?? .activate
         launchArguments = try c.decodeIfPresent([String].self, forKey: .launchArguments) ?? []
         launchEnvironment = try c.decodeIfPresent([String: String].self, forKey: .launchEnvironment) ?? [:]
+        standIns = try c.decodeIfPresent([String].self, forKey: .standIns) ?? []
+        if !standIns.isEmpty, initialState != .launch {
+            throw DecodingError.dataCorruptedError(
+                forKey: .standIns, in: c, debugDescription: "standIns needs initialState launch")
+        }
         launchConsole = try c.decodeIfPresent(Bool.self, forKey: .launchConsole) ?? false
         if launchConsole, initialState != .launch {
             throw DecodingError.dataCorruptedError(
@@ -352,6 +361,7 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(initialState, forKey: .initialState)
         try c.encode(launchArguments, forKey: .launchArguments)
         try c.encode(launchEnvironment, forKey: .launchEnvironment)
+        if !standIns.isEmpty { try c.encode(standIns, forKey: .standIns) }
         if launchConsole { try c.encode(true, forKey: .launchConsole) }
         try c.encode(waitsForIdle, forKey: .waitsForIdle)
         try c.encode(reportsChanges, forKey: .reportsChanges)
@@ -401,7 +411,7 @@ public struct Plan: Codable, Sendable, Equatable {
                 .launch(
                     Launch(
                         bundleIdentifier: bundleIdentifier, arguments: launchArguments, environment: launchEnvironment,
-                        console: launchConsole)), isPrologue: true)
+                        console: launchConsole, standIns: standIns)), isPrologue: true)
         case .activate: Step(id: "activate", .activate(bundleIdentifier: bundleIdentifier), isPrologue: true)
         case .none: Step(id: "target", .target(bundleIdentifier: bundleIdentifier), isPrologue: true)
         }

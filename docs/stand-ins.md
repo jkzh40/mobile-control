@@ -28,11 +28,12 @@ The rules:
    it. A library is Objective-C or C. It is a new runtime boundary: it runs
    inside the app under test, so it can use neither Core nor
    `MobileControlKit`.
-3. Core gets one launch contract, such as `"standIns": ["clock"]` in a
-   plan. It resolves each name to its library, joins the libraries into
-   `DYLD_INSERT_LIBRARIES` with `:` after any value the plan's
-   `launchEnvironment` gives, and fails on a device. The first library that
-   ships builds this contract. The second reshapes it.
+3. Core owns one launch contract: `"standIns": ["network"]` in a plan, or
+   in a `launch` step. `StandInLibraries` resolves each name to its library,
+   builds it when a file in its folder is newer, and joins the libraries into
+   `DYLD_INSERT_LIBRARIES` with `:` after any value the launch's environment
+   gives. A launch with stand-ins fails on a device. The second library that
+   ships reshapes the contract if it needs to.
 4. A state file that Core writes and a library reads is a contract in two
    languages. A Swift test compares Core's writer with a fixture in
    `StandIns/<name>/`. The library's check on a simulator reads the same
@@ -53,6 +54,73 @@ mobile-control run Examples/stand-in-probe.json --device "iPhone 17 Pro" \
 ```
 
 A new Xcode or runtime that stops the route fails that plan.
+
+## Network recording
+
+CFNetwork keeps a HAR 1.2 entry for each request of a process: headers,
+bodies, timings and the server's address. It logs each entry as JSON to the
+unified log, subsystem `com.apple.CFNetwork`, category `HAR`. It does so when
+three things hold:
+
+1. Its preference `har-capture-global` in `com.apple.CFNetwork` is a later
+   date. It reads the simulator's preferences again on the notification
+   `com.apple.CFNetwork.har-capture-update`.
+2. The log keeps the category. The runtime's logging profile turns it off.
+3. The process has `get-task-allow`. A simulator app lacks it.
+   `StandIns/network` answers yes when CFNetwork, and only CFNetwork, asks.
+
+`networkRecording` with `enabled: true` sets the first two, writes when it
+started, and tells running apps. `har` reads the log since then with
+`log show` and writes `NN-<id>.har`. `enabled: false` undoes the first two.
+
+```sh
+Examples/apps/build Fetch
+mobile-control install .build/apps/Fetch.app --device "iPhone 17 Pro"
+mobile-control run Examples/network-har.json --device "iPhone 17 Pro"
+mobile-control network record true      # the same steps from the shell
+mobile-control network har dev.local.mobilecontrol.fetch
+```
+
+[Examples/network-har.json](../Examples/network-har.json) launches the
+Fetch app with the stand-in, loads `https://example.com/` and writes a HAR
+with that request, its status 200 and its body.
+
+- TLS is untouched. CFNetwork logs the body after it decrypts it for the app,
+  so certificate pinning still runs.
+- An entry keeps a body up to 1 MiB, `har-body-size-limit`. CFNetwork's own
+  default is 1 KiB. `content.size` keeps the whole size. A 5.3 MB text
+  response logs 1.1 MB in 36 lines at 1 MiB, and 5.8 MB in 178 lines with
+  no cut. `log show` reads either in 0.9 s.
+- A binary body is base64 with `encoding: base64`.
+- Each entry has `_process`, the name of the process that logged it. With a
+  `bundleIdentifier`, `har` keeps the app's entries and those that another
+  process, such as `nsurlsessiond`, made for it.
+- A recording ends after a day without `enabled: false`.
+- `har` fails when it finds no request. An app launched without the stand-in
+  gets no entries. So do loads in Safari or a web view, which WebKit's
+  networking process makes.
+
+### On a device
+
+A development-signed app has `get-task-allow`, so a device needs no library.
+mobile-control cannot set the preference there, so `networkRecording` and
+`har` fail on a device and name the device route: a run with Instruments'
+Network template (docs/plans.md § Traces), then a HAR export of its trace.
+
+```sh
+mobile-control run plan.json --device <UDID> --trace Network
+mkdir -p har
+xcrun xctrace export --input <the report's trace> --har --output har
+```
+
+- The plan's app must be development-signed, as for any `--trace`.
+- `xctrace export --har` fails when the output folder does not exist.
+- Without `--no-prompt`, which `--trace` passes, `xctrace record` with this
+  template waits for Enter at a privacy prompt.
+
+On an 11-inch iPad Pro (4th generation), iPadOS 27.2.1, Xcode 27.2, a run
+with `--trace Network` that launched a development-signed app wrote a trace
+whose HAR held that app's requests, with statuses and bodies.
 
 ## Code from attrapp
 
@@ -97,6 +165,6 @@ own Debug build could carry a library, but no stand-in needs that yet.
 
 ## Checks
 
-`bin/check` runs `StandIns/build`, so a library that stops compiling with a
+`bin/check` runs `StandIns/build` and `Examples/apps/build`, so a library that stops compiling with a
 new Xcode fails the check. A library that looks up private API at run time
 breaks its stand-in's plan, not the build, when an Xcode removes that API.

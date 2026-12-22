@@ -19,7 +19,7 @@ final class ShortcutTests: XCTestCase {
         "push": "push",
         "statusBar": "status-bar", "clipboard": "clipboard", "biometric": "biometric",
         "keychain": "keychain", "addMedia": "add-media", "contentSize": "content-size",
-        "increaseContrast": "increase-contrast",
+        "increaseContrast": "increase-contrast", "networkRecording": "network", "har": "network",
         "screenshot": "screenshot",
         "describe": "describe", "tree": "tree", "audit": "audit", "see": "see", "find": "find",
         "compare": "compare", "waitScreen": "wait-screen",

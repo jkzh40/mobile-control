@@ -177,6 +177,7 @@ public enum JournalExport {
                 plan.initialState = .launch
                 plan.launchArguments = launch.arguments
                 plan.launchEnvironment = launch.environment
+                plan.standIns = launch.standIns
                 plan.launchConsole = launch.console
                 plan.commands.removeFirst()
             case .activate(bundleIdentifier):

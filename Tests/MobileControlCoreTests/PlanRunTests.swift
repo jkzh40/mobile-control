@@ -99,6 +99,20 @@ final class PlanRunTests: XCTestCase {
         XCTAssertEqual(redacted.output, .compactTree(#"e1 textField ="ada@example.com, ${PASSWORD}, ${PIN}""#))
     }
 
+    /// Fails if a secret's value stays where a HAR file holds it encoded: in
+    /// a URL, a form body or a JSON string.
+    func testAHARShowsAnEncodedSecretAsItsName() {
+        let planned = PlanRun(steps: [], variables: ["TOKEN": #"p@ss w"rd/1"#], secrets: ["TOKEN"])
+        let har =
+            #"{"url":"https://example.com/?token=p@ss%20w%22rd/1","text":"token=p%40ss+w%22rd%2F1","#
+            + #""value":"p@ss w\"rd/1","escaped":"p@ss w\"rd\/1"}"#
+
+        XCTAssertEqual(
+            planned.redacting(har),
+            #"{"url":"https://example.com/?token=${TOKEN}","text":"token=${TOKEN}","#
+                + #""value":"${TOKEN}","escaped":"${TOKEN}"}"#)
+    }
+
     /// Fails if a type step whose filled text holds a secret's value among
     /// other text goes to the runner unredacted, so XCTest logs the value,
     /// or if text with no secret is redacted.
@@ -214,7 +228,7 @@ final class PlanRunTests: XCTestCase {
                 Plan.self,
                 from: Data(
                     #"""
-                    {"version": 24, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
+                    {"version": 25, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
                       {"action": "tap", "selector": {"label": "Go"}, "retry": {"times": 1, "whenUnchanged": true}}]}
                     """#.utf8))
         }
@@ -237,14 +251,14 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
             #"""
-            {"version": 24, "bundleIdentifier": "a", "commands": [
+            {"version": 25, "bundleIdentifier": "a", "commands": [
               {"id": "email", "action": "type", "text": "${EMAIL}"},
               {"id": "password", "action": "type", "text": "${PASSWORD}"}]}
             """#, to: root.appending(path: "flows/login.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 24, "bundleIdentifier": "a", "initialState": "none", "commands": [
+            {"version": 25, "bundleIdentifier": "a", "initialState": "none", "commands": [
               {"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${USER}"}}]}
             """#, to: main)
 
@@ -267,7 +281,7 @@ final class PlanRunTests: XCTestCase {
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 24, "bundleIdentifier": "a", "commands": [
+            {"version": 25, "bundleIdentifier": "a", "commands": [
               {"id": "general", "action": "assertTree", "path": "screens/${SCREEN}.template", "timeout": 2}]}
             """#, to: main)
 
@@ -286,12 +300,12 @@ final class PlanRunTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
-            #"{"version": 24, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
+            #"{"version": 25, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
             to: root.appending(path: "other.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 24, "bundleIdentifier": "a", "commands": [
+            {"version": 25, "bundleIdentifier": "a", "commands": [
               {"id": "sign-in", "action": "runPlan", "path": "other.json"},
               {"id": "done", "action": "tap", "selector": {"label": "Done"}}]}
             """#, to: main)
@@ -308,7 +322,7 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         for (name, other) in [("a", "b"), ("b", "a")] {
             try write(
-                #"{"version": 24, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
+                #"{"version": 25, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
                 to: root.appending(path: "\(name).json"))
         }
         let a = root.appending(path: "a.json")
