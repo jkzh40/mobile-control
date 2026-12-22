@@ -1,5 +1,5 @@
 {
-  "version": 26,
+  "version": 27,
   "bundleIdentifier": "dev.local.mobilecontrol.clock",
   "initialState": "launch",
   "standIns": ["clock"],

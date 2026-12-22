@@ -209,6 +209,78 @@ A device has no route: an app there loads only a library that its team
 signed into its bundle. `clock` fails on a device and names Settings >
 General > Date & Time.
 
+## Phone and pad state
+
+A simulator has Low Power Mode and a thermal state, but no control sets
+them. Its UIKit has no battery: `batteryLevel` is always -1 and
+`batteryState` is unknown. A `deviceState` step sets them from the Mac:
+
+```json
+{"action": "deviceState", "lowPowerMode": true}
+{"action": "deviceState", "thermalState": "serious"}
+{"action": "deviceState", "batteryLevel": 12, "batteryState": "discharging"}
+{"action": "deviceState", "memoryWarning": true}
+{"action": "deviceState", "reset": true}
+```
+
+| Field | How | What the app sees | Library |
+| --- | --- | --- | --- |
+| `lowPowerMode` | The simulator's `notifyutil` sets and posts `com.apple.system.lowpowermode` | `ProcessInfo.isLowPowerModeEnabled` and `NSProcessInfoPowerStateDidChange`. The status bar's battery turns yellow | No |
+| `thermalState` | It sets `com.apple.system.thermalpressurelevel`: `nominal` 0, `fair` 10, `serious` 20, `critical` 30 | `ProcessInfo.thermalState` and `thermalStateDidChangeNotification` | No |
+| `memoryWarning` | Core touches the file that CoreSimulator names in `SIMULATOR_MEMORY_WARNINGS`, as Simulator.app's menu item does | `didReceiveMemoryWarningNotification`, in every process of the simulator | No |
+| `batteryLevel`, `batteryState` | It sets `com.apple.system.powersources.percent`, packed as IOKit's `IOPSGetPercentRemaining` reads it | `UIDevice.batteryLevel`, `batteryState` and their notifications, with monitoring on | `StandIns/battery` |
+
+- The step applies `reset`, `lowPowerMode`, `thermalState`, the battery,
+  then `memoryWarning`. It returns the state the simulator then holds, such
+  as `Low Power Mode on, thermal state serious, battery 12% discharging`.
+- `batteryState` is `charging`, `charged` or `discharging`, as in
+  `statusBar`. Without it, the battery is discharging, or charged at 100.
+  The app reads them as `.charging`, `.full` and `.unplugged`.
+- The battery leaves the status bar as it is. Set the status bar's battery
+  with a `statusBar` step.
+- `reset` turns Low Power Mode off, the thermal state to nominal and the
+  battery to none, which the app reads as -1 and unknown.
+- An app launched after Low Power Mode turned on reads it as on, so that
+  step may come before the launch.
+- The simulator keeps the state until it shuts down. A boot starts with
+  none of it. Reset it in `finally`.
+- notifyd drops a state that no process registers for. attrapp saw a battery
+  set before any app read it disappear. The step reads the states back and
+  fails when the battery did not hold. Then launch the app with
+  `standIns: ["battery"]` first. With iOS 27.0 the battery held without an
+  app.
+- On an 11-inch iPad Pro (M5) simulator with iOS 27.0, `serious` and
+  `critical` end the runner: runningboardd's thermal condition ends
+  testmanagerd's assertion. The app keeps running and sees the state. The
+  steps after it fail with `cannot reach the runner` until the state is
+  `nominal` or `fair` again. The iPhone 17 Pro simulator keeps the runner at
+  each level.
+
+```sh
+Examples/apps/build DeviceState
+mobile-control install .build/apps/DeviceState.app --device "iPhone 17 Pro"
+mobile-control run Examples/device-state.json --device "iPhone 17 Pro"
+mobile-control run Examples/memory-warning.json --device "iPhone 17 Pro"
+mobile-control device-state --low-power-mode true --thermal-state serious   # the same step from the shell
+mobile-control device-state --reset
+```
+
+Examples/apps/DeviceState shows the four states and prints each change.
+[Examples/device-state.json](../Examples/device-state.json) launches it
+with the battery stand-in, turns Low Power Mode on, sets the thermal state
+to fair and the battery to 12 %, checks each label, and resets the state in
+`finally`. It uses `fair`, since `serious` ends the runner on an iPad
+simulator.
+[Examples/memory-warning.json](../Examples/memory-warning.json) launches
+it with console, sends a memory warning and checks the count. The step's
+`console` holds the app's line `Memory warning 1`.
+
+With Xcode 27.2 and iOS 27.0, both plans pass on an iPhone 17 Pro and an
+11-inch iPad Pro (M5) simulator.
+
+A device has no route. `deviceState` fails on a device and names Settings >
+Battery for Low Power Mode.
+
 ## Code from attrapp
 
 Copy attrapp's library files at commit `56adc6d` into `StandIns/<name>/`.

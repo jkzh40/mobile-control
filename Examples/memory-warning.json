@@ -1,0 +1,22 @@
+{
+  "version": 27,
+  "bundleIdentifier": "dev.local.mobilecontrol.devicestate",
+  "initialState": "launch",
+  "launchConsole": true,
+  "commands": [
+    {
+      "id": "warn",
+      "action": "deviceState",
+      "memoryWarning": true
+    },
+    {
+      "id": "app-received-it",
+      "action": "assert",
+      "selector": {
+        "identifier": "memoryWarnings"
+      },
+      "label": "Memory warnings: 1",
+      "timeout": 5
+    }
+  ]
+}

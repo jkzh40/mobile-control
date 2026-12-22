@@ -82,6 +82,9 @@ enum DeviceSteps {
         case .clock(let change):
             try simulatorOnly(command, on: device, instead: SimulatorClock.onDevice)
             return .text(try SimulatorClock.set(change, on: device.identifier))
+        case .deviceState(let change):
+            try simulatorOnly(command, on: device, instead: SimulatorDeviceState.onDevice)
+            return .text(try SimulatorDeviceState.set(change, on: device.identifier))
         default:
             preconditionFailure("\(command.action) needs a session")
         }

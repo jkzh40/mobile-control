@@ -34,7 +34,10 @@ step, a `launch` with `standIns: ["network"]`, the app's requests, then a
 `har` step. On a device, run a plan on a development-signed app with
 `--trace Network`, then `xcrun xctrace export --har` its trace into an
 existing folder. A simulator app's clock and time zone move with a `clock` step
-after a `launch` with `standIns: ["clock"]`. Reset it in `finally`.
+after a `launch` with `standIns: ["clock"]`. Reset it in `finally`. A
+simulator's Low Power Mode, thermal state, memory warnings and battery are a
+`deviceState` step. The app reads the battery only after a `launch` with
+`standIns: ["battery"]`. Reset it in `finally`.
 
 ## Reach the tools
 

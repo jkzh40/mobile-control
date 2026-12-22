@@ -59,11 +59,10 @@ enum MCPToolCatalog {
             Run steps on an app until one fails. A step is {"action": ..., fields}. An unknown \
             field fails, listing the valid ones.
             A result has status, appState, output, and for an action changes (added, changed, moved, \
-            removed). appExited, crash and logErrors report a crash and new log errors. A \
-            failed step has context: the interactive tree and elements near its selector.
-            Any step takes id, optional and retry.
+            removed). appExited, crash and logErrors report crashes and new log errors. A \
+            failed step adds the context failureContext names.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
-            identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
+            identifierPrefix, labelContains and valueContains (any case), labelMatches and valueMatches (a \
             whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
             region, space and index, on a screenshot.
@@ -86,15 +85,16 @@ enum MCPToolCatalog {
             [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
             System, over the front app: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
-            notificationCenter, controlCenter or spotlight), then read it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps it on the front alert.
+            notificationCenter, controlCenter or spotlight), then read com.apple.springboard with \
+            initialState none. alert (button, timeout 5) on the front alert.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
-            cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
+            cellularBars, operatorName, or clear true). clipboard (text, or none to read). biometric (event: \
             enroll, unenroll, or match or fail the shown prompt). keychain (reset true). \
-            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally. \
+            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo both in finally. \
             networkRecording (enabled). har (bundleIdentifier) saves a .har. clock (zone, now, shift +1d, rate, \
-            reset, bundleIdentifier) needs standIns ["clock"].
+            reset, bundleIdentifier) needs standIns ["clock"]. deviceState (reset, lowPowerMode, thermalState, \
+            memoryWarning, batteryLevel, batteryState: standIns ["battery"]).
             App: launch (bundleIdentifier, arguments, environment, standIns). activate, target, uninstall (bundleIdentifier). \
             terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path). \
             resetApp (bundleIdentifier, \
@@ -104,7 +104,7 @@ enum MCPToolCatalog {
             {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing. \
             assertLayout (ignore [selector]) fails on truncated text, overlaps and off-screen controls.
             Plan: runPlan (path, variables) plays another plan's start step and commands here. ${NAME} in a \
-            step's strings comes from variables or the server's environment.
+            string comes from variables or the server's environment.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,

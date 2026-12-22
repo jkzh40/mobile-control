@@ -296,3 +296,52 @@ struct ClockCommand: ParsableCommand {
 
     func run() throws { try execution.run([Step(id: "clock", .clock(change))]) }
 }
+
+extension DeviceStateChange.ThermalState: ExpressibleByArgument {}
+
+struct DeviceStateCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "device-state",
+        abstract: "Set a simulator's Low Power Mode, thermal state and battery, or send a memory warning.",
+        discussion: """
+            The change applies in this order: --reset, --low-power-mode, --thermal-state, the battery, \
+            --memory-warning. The simulator keeps the state until it shuts down. Only an app launched with the battery \
+            stand-in reads the battery: a plan's standIns ["battery"], or a launch step's. See docs/stand-ins.md.
+            """)
+
+    @Flag(help: "Turn Low Power Mode off, the thermal state to nominal and the battery to none first.")
+    var reset = false
+
+    @Option(help: "true or false.")
+    var lowPowerMode: Bool?
+
+    @Option(help: "nominal, fair, serious or critical.")
+    var thermalState: DeviceStateChange.ThermalState?
+
+    @Option(help: "From 0 to 100.")
+    var batteryLevel: Int?
+
+    @Option(help: "charging, charged or discharging. Without it, discharging, or charged at 100.")
+    var batteryState: StatusBarOverride.BatteryState?
+
+    @Flag(help: "Send each app in the simulator a memory warning.")
+    var memoryWarning = false
+
+    @OptionGroup var execution: ExecutionOptions
+
+    private var change: DeviceStateChange {
+        DeviceStateChange(
+            reset: reset, lowPowerMode: lowPowerMode, thermalState: thermalState, batteryLevel: batteryLevel,
+            batteryState: batteryState, memoryWarning: memoryWarning)
+    }
+
+    func validate() throws {
+        do {
+            try change.validate()
+        } catch let error as CommandError {
+            throw ValidationError(error.message)
+        }
+    }
+
+    func run() throws { try execution.run([Step(id: "device-state", .deviceState(change))]) }
+}
