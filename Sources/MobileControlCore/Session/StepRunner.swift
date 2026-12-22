@@ -195,6 +195,7 @@ public struct StepRunner: Sendable {
                     result.error = error.localizedDescription
                 }
             }
+            if let pixels = result.pixels { result.pixels = try writing(pixels, name: name, planned: planned) }
             if planned.capturesEachStep, !written.isPrologue { capture(after: result.id, name: name, planned: planned) }
             var logErrors: [LogLine] = []
             if let app {
@@ -434,6 +435,27 @@ public struct StepRunner: Sendable {
         }
     }
 
+    /// pixels with the region of its screen written as the step's file with
+    /// a `-pixels` suffix, at a model's size. Without the file when the
+    /// screen could show a secret.
+    private func writing(_ pixels: PixelChange, name: String, planned: PlanRun) throws -> PixelChange {
+        var pixels = pixels
+        guard let screen = pixels.screen else { return pixels }
+        pixels.screen = nil
+        let shown: Artifact
+        do {
+            shown = try hidingSecrets(screen, of: planned)
+        } catch let error as SecretsShow {
+            note(error.localizedDescription)
+            return pixels
+        }
+        guard let data = shown.data else { return pixels }
+        let file = artifacts.appending(path: "\(name)-pixels.jpg")
+        try ModelImage.jpeg(png: data, crop: pixels.region, scale: shown.scale ?? 1).write(to: file)
+        pixels.image = file.path
+        return pixels
+    }
+
     /// Writes the screen after the step as a StepCapture named name and its
     /// suffix. The capture serves diff and does not decide the step: a
     /// screenshot that fails is noted and leaves no capture, and a tree that
@@ -534,7 +556,10 @@ public struct StepRunner: Sendable {
         let steps = ScreenSteps(
             session: session, file: { artifacts.appending(path: name + $0) },
             runner: { inner in
-                var result = try runner(Step(id: step.id, inner.command, reportsChanges: inner.reportsChanges))
+                var result = try runner(
+                    Step(
+                        id: step.id, inner.command, reportsChanges: inner.reportsChanges,
+                        reportsPixels: inner.reportsPixels))
                 if case .artifact(let artifact)? = result.output {
                     result.output = .artifact(try hidingSecrets(artifact, of: planned))
                 }
@@ -542,11 +567,12 @@ public struct StepRunner: Sendable {
                 if inner.command != .screenshot { action = result }
                 return result
             }, hidingSecrets: { try hidingSecrets($0, of: planned) }, reportsChanges: step.reportsChanges,
-            updatesBaselines: planned.updatesBaselines)
+            reportsPixels: step.reportsPixels, updatesBaselines: planned.updatesBaselines)
         var result = Self.timed(step) { try steps.run(step.command) }
         result.appState = last?.appState
         result.appExited = last?.appExited
         result.changes = action?.changes
+        result.pixels = action?.pixels
         result.touchedAt = action?.touchedAt
         if result.status == .failed { result.performed = action?.performed }
         return result

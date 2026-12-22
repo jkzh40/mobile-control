@@ -172,7 +172,8 @@ final class MCPTools {
         return record
     }
 
-    /// The report as compact JSON, with each screenshot as a scaled JPEG after it.
+    /// The report as compact JSON, with each screenshot as a scaled JPEG
+    /// after it, then each action's pixels.
     private func run(_ steps: [Step], _ device: String?, treeAsText: Bool = true) throws -> ToolResult {
         try result(of: try reportOf(steps, device), treeAsText: treeAsText)
     }
@@ -188,6 +189,9 @@ final class MCPTools {
             if let png = FileManager.default.contents(atPath: path) {
                 result.addImage(try ModelImage.jpeg(png: png), mimeType: "image/jpeg")
             }
+        }
+        for path in report.allResults.compactMap(\.pixels?.image) {
+            result.addImage(try Data(contentsOf: URL(filePath: path)), mimeType: "image/jpeg")
         }
         return result
     }

@@ -42,6 +42,9 @@ final class CommandExecutor {
     private var last: Snapshot?
     private var lastTree: ElementNode? { last?.tree }
     private var lastEntries: [CompactTree.Entry]?
+    /// Whether a step since the last action that compared pixels switched
+    /// apps or turned the screen, whose animation may outlast the step.
+    private var screenMayMove = true
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
@@ -103,6 +106,13 @@ final class CommandExecutor {
                 appState: .notRunning, appExited: true)
         }
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
+        // The capture before the action runs while the step reads the app.
+        let capturing =
+            reportsChanges && step.reportsPixels != false && step.command.comparesPixels
+            ? PendingCapture(screen, untilStill: screenMayMove) : nil
+        var screenBefore: PendingCapture.Capture?
+        // An app whose state cannot be read counts as moving.
+        let activatesFrontApp = try? isFront(activatedBy: step.command)
         var baseline = lastEntries
         resolvedSelector = nil
         tapped = nil
@@ -119,6 +129,11 @@ final class CommandExecutor {
             if reportsChanges, baseline == nil {
                 if elementTree == nil, try process()?.state.isForeground == true { _ = try snapshot() }
                 baseline = lastEntries
+            }
+            if let capturing {
+                let waiting = Date()
+                screenBefore = try capturing.wait()
+                timing.pixels = Date().timeIntervalSince(waiting)
             }
             let performing = Date()
             let read = performing.timeIntervalSince(started)
@@ -162,9 +177,14 @@ final class CommandExecutor {
             let settling = Date()
             defer { timing.settle = Date().timeIntervalSince(settling) }
             do {
-                let changes = try changes(since: baseline)
+                let (changes, screenAfter) = try changes(since: baseline, capturing: screenBefore != nil)
                 result.changes = changes
                 if changes.settled, changes.isEmpty { result.hint = tapped?.unchangedTapHint }
+                if let screenBefore, let screenAfter {
+                    let comparing = Date()
+                    result.pixels = try pixels(from: screenBefore, to: screenAfter, since: baseline)
+                    timing.pixels = (timing.pixels ?? 0) + Date().timeIntervalSince(comparing)
+                }
             } catch {
                 result.status = .failed
                 result.error = "the step ran, but the screen cannot be read after it: \(error.localizedDescription)"
@@ -174,6 +194,9 @@ final class CommandExecutor {
             self.watched = (app.bundleIdentifier, after.pid)
         } else {
             self.watched = nil
+        }
+        if step.command.changesScreen {
+            screenMayMove = !step.command.comparesPixels && activatesFrontApp != true
         }
         if ran || acted, result.status == .failed { result.performed = true }
         result.timing = timing
@@ -197,6 +220,15 @@ final class CommandExecutor {
             return (.runningForeground, pid)
         }
         return (state.isForeground ? .runningBackground : state, pid)
+    }
+
+    /// Whether command activates the current app while it is in front, which
+    /// moves nothing on the screen. Each run_steps call starts so.
+    private func isFront(activatedBy command: Command) throws -> Bool {
+        guard case .activate(let bundleIdentifier) = command, app?.bundleIdentifier == bundleIdentifier else {
+            return false
+        }
+        return try process()?.state == .runningForeground
     }
 
     /// Fails when the current app is not in front. XCTest's queries and
@@ -345,34 +377,84 @@ final class CommandExecutor {
 
     /// Snapshots until the compact-tree entries hold for quiet seconds and
     /// show no activity indicator. settled is false when they still changed,
-    /// or showed one, at timeout.
-    private func settle(quiet: Double, timeout: Double) throws -> (tree: ElementNode, settled: Bool) {
+    /// or showed one, at timeout. With capturing, the screen is captured
+    /// once after each change of the entries, in place of a wait between
+    /// snapshots, so that the capture costs the quiet time little.
+    private func settle(quiet: Double, timeout: Double, capturing: Bool = false) throws -> (
+        tree: ElementNode, settled: Bool, screen: ScreenCapture.Image?
+    ) {
         let start = Date()
         var tree = try snapshot()
         var entries = lastEntries
         var since = Date()
+        var captured: ScreenCapture.Image?
         while true {
             let loading = CompactTree.showsActivity(entries ?? [])
-            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, true) }
-            if Date().timeIntervalSince(start) >= timeout { return (tree, false) }
-            Thread.sleep(forTimeInterval: 0.02)
+            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, true, captured) }
+            if Date().timeIntervalSince(start) >= timeout {
+                return (tree, false, try captured ?? (capturing ? capturePixels() : nil))
+            }
+            if capturing, captured == nil {
+                captured = try capturePixels()
+            } else {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
             tree = try snapshot()
             if lastEntries != entries {
                 entries = lastEntries
                 since = Date()
+                captured = nil
             }
         }
     }
 
-    private func changes(since baseline: [CompactTree.Entry]?) throws -> ScreenChanges {
-        let settled: Bool
+    /// The changes since baseline once the tree settles, and with capturing
+    /// a capture of the screen since the tree last changed.
+    private func changes(since baseline: [CompactTree.Entry]?, capturing: Bool) throws -> (
+        ScreenChanges, ScreenCapture.Image?
+    ) {
+        let settled: (tree: ElementNode, settled: Bool, screen: ScreenCapture.Image?)
         do {
-            settled = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout).settled
+            settled = try settle(
+                quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout, capturing: capturing)
         } catch let error where Self.isServerNotFound(error) {
             Thread.sleep(forTimeInterval: Self.serverNotFoundWait)
-            settled = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout).settled
+            settled = try settle(
+                quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout, capturing: capturing)
         }
-        return CompactTree.changes(from: baseline, to: lastEntries ?? [], settled: settled, limit: Self.changesLimit)
+        return (
+            CompactTree.changes(
+                from: baseline, to: lastEntries ?? [], settled: settled.settled, limit: Self.changesLimit),
+            settled.screen
+        )
+    }
+
+    private func capturePixels() throws -> ScreenCapture.Image {
+        try screen.capture(.jpeg(quality: PixelChange.quality))
+    }
+
+    /// How the screen changed from before to after where the tree's changes
+    /// since baseline do not explain it, with after's JPEG. Nil when the
+    /// screen turned, or the change is too small to count.
+    private func pixels(
+        from before: PendingCapture.Capture, to after: ScreenCapture.Image, since baseline: [CompactTree.Entry]?
+    ) throws -> PixelChange? {
+        guard before.image.orientation == after.orientation else { return nil }
+        let grids = (before: before.grid, after: try screen.grid(after))
+        let size = screen.uprightSize(after.orientation)
+        let changed = CompactTree.changedFrames(from: baseline, to: lastEntries ?? [])
+        let frames = { (boxes: [CompactTree.Entry.Box]) in
+            boxes.map { Frame(x: Double($0.x), y: Double($0.y), width: Double($0.width), height: Double($0.height)) }
+        }
+        let change = PixelChange.unexplained(
+            before: grids.before, after: grids.after, explained: frames(changed.frames),
+            keyboard: frames(changed.keyboard), screen: (size.width / screen.scale, size.height / screen.scale))
+        guard var change else { return nil }
+        change.screen = Artifact(
+            fileExtension: "jpg",
+            data: try OrientationTag.jpeg(after.data, orientation: after.orientation.exifOrientation),
+            scale: screen.scale)
+        return change
     }
 
     /// Whether XCTest's snapshot failed because it did not find the app's

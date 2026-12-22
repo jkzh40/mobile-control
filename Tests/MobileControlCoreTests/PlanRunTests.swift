@@ -214,7 +214,7 @@ final class PlanRunTests: XCTestCase {
                 Plan.self,
                 from: Data(
                     #"""
-                    {"version": 23, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
+                    {"version": 24, "bundleIdentifier": "a", "reportsChanges": \#(reportsChanges), "commands": [
                       {"action": "tap", "selector": {"label": "Go"}, "retry": {"times": 1, "whenUnchanged": true}}]}
                     """#.utf8))
         }
@@ -237,14 +237,14 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
             #"""
-            {"version": 23, "bundleIdentifier": "a", "commands": [
+            {"version": 24, "bundleIdentifier": "a", "commands": [
               {"id": "email", "action": "type", "text": "${EMAIL}"},
               {"id": "password", "action": "type", "text": "${PASSWORD}"}]}
             """#, to: root.appending(path: "flows/login.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 23, "bundleIdentifier": "a", "initialState": "none", "commands": [
+            {"version": 24, "bundleIdentifier": "a", "initialState": "none", "commands": [
               {"id": "login", "action": "runPlan", "path": "flows/login.json", "variables": {"EMAIL": "${USER}"}}]}
             """#, to: main)
 
@@ -267,7 +267,7 @@ final class PlanRunTests: XCTestCase {
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 23, "bundleIdentifier": "a", "commands": [
+            {"version": 24, "bundleIdentifier": "a", "commands": [
               {"id": "general", "action": "assertTree", "path": "screens/${SCREEN}.template", "timeout": 2}]}
             """#, to: main)
 
@@ -286,12 +286,12 @@ final class PlanRunTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: "mobile-control-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try write(
-            #"{"version": 23, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
+            #"{"version": 24, "bundleIdentifier": "b", "commands": [{"id": "allow", "action": "tap", "selector": {"label": "Allow"}}]}"#,
             to: root.appending(path: "other.json"))
         let main = root.appending(path: "main.json")
         try write(
             #"""
-            {"version": 23, "bundleIdentifier": "a", "commands": [
+            {"version": 24, "bundleIdentifier": "a", "commands": [
               {"id": "sign-in", "action": "runPlan", "path": "other.json"},
               {"id": "done", "action": "tap", "selector": {"label": "Done"}}]}
             """#, to: main)
@@ -308,7 +308,7 @@ final class PlanRunTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         for (name, other) in [("a", "b"), ("b", "a")] {
             try write(
-                #"{"version": 23, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
+                #"{"version": 24, "bundleIdentifier": "x", "commands": [{"action": "runPlan", "path": "\#(other).json"}]}"#,
                 to: root.appending(path: "\(name).json"))
         }
         let a = root.appending(path: "a.json")

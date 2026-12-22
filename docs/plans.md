@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 23,
+  "version": 24,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -70,7 +70,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 23,
+  "version": 24,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -114,6 +114,9 @@ device or a simulator, without changing the system's:
 - `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
   screenshot its coordinates came from. See
   [Coordinates from a screenshot](#coordinates-from-a-screenshot).
+- `"reportsPixels": false` on an action that reports
+  [`pixels`](reports.md#pixels) saves its two captures of the screen. Its
+  `changes` stay.
 - `"measure": true` on a `tap`, `doubleTap`, `press`, `tapAt` or `gesture`
   times the screen's response to its touch. `"maximumResponse": 0.25` also
   fails the step when the response is slower. See
@@ -534,7 +537,7 @@ plan's `devices` names them, and each step's `device` says where it plays:
 
 ```json
 {
-  "version": 23,
+  "version": 24,
   "bundleIdentifier": "com.apple.mobilesafari",
   "devices": {"sender": "${SENDER}", "receiver": "iPhone 17"},
   "commands": [

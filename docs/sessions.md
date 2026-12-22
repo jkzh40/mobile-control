@@ -295,6 +295,8 @@ the interface orientation, at once.
   steps and MCP crops use the upright image.
 - A `screenshot` step writes a lossless PNG in about 0.1 s on a device, half
   the time `XCUIScreen` takes.
+- An action that reports [`pixels`](reports.md#pixels) captures a JPEG at
+  quality 0.6 before and after it.
 - `screenshot --ref` or `--region` in points crops it. `--max-size` fits its
   long edge, and `--jpeg` encodes JPEG, as MCP `screenshot` does. The result
   goes next to the PNG as `<name>-cropped`, and the report's last result

@@ -71,6 +71,9 @@ for (const c of r.content) c.type === "image" ? image(c) : text(c.text);
    false or lines were omitted.
    A tap that changed nothing lists the controls inside its element in
    `hint`: tap one of those instead of guessing coordinates.
+   An action that changed pixels its `changes` do not explain, such as a
+   pinch on a chart or a map, returns `pixels` and a JPEG of the region:
+   read it instead of taking a screenshot.
 5. Check `status`, `appExited`, `crash` and `logErrors` in every result.
    A failed step's `context` holds the interactive tree and the elements
    near its selector: act on it before reading the tree again.
