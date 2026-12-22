@@ -203,6 +203,50 @@ public enum CompactTree {
             limit: limit)
     }
 
+    /// What kept snapshots from settling: each element that changed from one
+    /// snapshot to the next, as its identity and the attributes that
+    /// changed, `added` or `removed`, most often changed first, and whether
+    /// the last snapshot shows an activity indicator. Elements without refs
+    /// pair by line, so a change to one shows as removed and added.
+    public static func unsettled(_ snapshots: [[Entry]], limit: Int) -> ScreenChanges.Unsettled {
+        var changes: [String: (identity: String, kinds: [String], count: Int, first: Int)] = [:]
+        func note(_ entry: Entry, _ kinds: [String]) {
+            let key = entry.ref ?? entry.line
+            var change = changes[key] ?? (entry.identity, [], 0, changes.count)
+            change.identity = entry.identity
+            change.kinds += kinds.filter { !change.kinds.contains($0) }
+            change.count += 1
+            changes[key] = change
+        }
+        for (before, after) in zip(snapshots, snapshots.dropFirst()) {
+            let comparison = compare(before, after)
+            for entry in comparison.added { note(entry, ["added"]) }
+            for entry in comparison.removed { note(entry, ["removed"]) }
+            let old = Dictionary(before.compactMap { entry in entry.ref.map { ($0, entry) } }) { first, _ in first }
+            for entry in after {
+                guard let ref = entry.ref, let previous = old[ref], previous != entry else { continue }
+                note(entry, attributes(from: previous, to: entry))
+            }
+        }
+        let lines = changes.values.sorted { ($1.count, $0.first) < ($0.count, $1.first) }
+            .map { $0.identity + ": " + $0.kinds.joined(separator: ", ") }
+        return ScreenChanges.Unsettled(
+            changing: Array(lines.prefix(limit)), omitted: lines.count > limit ? lines.count - limit : nil,
+            activityIndicator: showsActivity(snapshots.last ?? []))
+    }
+
+    /// The names of the attributes that differ from before to after.
+    private static func attributes(from before: Entry, to after: Entry) -> [String] {
+        let checks: [(String, Bool)] = [
+            ("type", before.type != after.type), ("label", before.label != after.label),
+            ("identifier", before.identifier != after.identifier), ("value", before.value != after.value),
+            ("placeholder", before.placeholder != after.placeholder), ("frame", before.frame != after.frame),
+            ("enabled", before.enabled != after.enabled), ("selected", before.selected != after.selected),
+            ("actions", before.actions != after.actions), ("depth", before.depth != after.depth),
+        ]
+        return checks.filter(\.1).map(\.0)
+    }
+
     /// The entries that show on the screen: each meets the part of the
     /// first entry's frame, the tree's root, that its shown ancestors' frames
     /// leave visible. A list's rows scrolled out of the list are left out,

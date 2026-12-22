@@ -474,12 +474,33 @@ extension Output {
 /// of the tree, screen holds the new screen's lines in their place, and
 /// removedCount counts the elements that are gone. See CompactTree.changes.
 /// settled is false when the screen still changed when the runner stopped
-/// waiting for it.
+/// waiting for it, and unsettled then says what kept it changing.
 public struct ScreenChanges: Codable, Sendable, Equatable {
     /// How long the tree must hold still after an action before its changes
     /// are read, and the longest wait for that. settled says whether it held.
     public static let quietSeconds = 0.2
     public static let settleTimeout = 2.0
+    /// The end of an unsettled wait whose changes unsettled lists, and the
+    /// most elements it lists.
+    public static let unsettledSeconds = 0.5
+    public static let unsettledLimit = 10
+
+    /// What kept the screen from settling: the elements that changed in the
+    /// last unsettledSeconds of the wait, each as its identity and what
+    /// changed, such as `e134 image #compassDark: frame`, and whether an
+    /// activity indicator showed at the end. See CompactTree.unsettled.
+    public struct Unsettled: Codable, Sendable, Equatable {
+        public var changing: [String]
+        /// Changing elements left out over the limit.
+        public var omitted: Int?
+        public var activityIndicator: Bool
+
+        public init(changing: [String], omitted: Int? = nil, activityIndicator: Bool) {
+            self.changing = changing
+            self.omitted = omitted
+            self.activityIndicator = activityIndicator
+        }
+    }
 
     public var added: [String]
     public var changed: [String]
@@ -488,6 +509,8 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
     public var screen: [String]?
     public var removedCount: Int?
     public var settled: Bool
+    /// Nil when settled, and in journals written before the runner read it.
+    public var unsettled: Unsettled?
     /// Lines left out over the limit.
     public var omitted: Int?
 
@@ -508,7 +531,7 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
     public var isEmpty: Bool { screen == nil && added.isEmpty && changed.isEmpty && removed.isEmpty }
 
     private enum CodingKeys: String, CodingKey {
-        case added, changed, removed, screen, removedCount, settled, omitted
+        case added, changed, removed, screen, removedCount, settled, unsettled, omitted
     }
 
     public init(from decoder: any Decoder) throws {
@@ -519,6 +542,7 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
         screen = try container.decodeIfPresent([String].self, forKey: .screen)
         removedCount = try container.decodeIfPresent(Int.self, forKey: .removedCount)
         settled = try container.decode(Bool.self, forKey: .settled)
+        unsettled = try container.decodeIfPresent(Unsettled.self, forKey: .unsettled)
         omitted = try container.decodeIfPresent(Int.self, forKey: .omitted)
     }
 
@@ -534,6 +558,7 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
             try container.encode(removed, forKey: .removed)
         }
         try container.encode(settled, forKey: .settled)
+        try container.encodeIfPresent(unsettled, forKey: .unsettled)
         try container.encodeIfPresent(omitted, forKey: .omitted)
     }
 }

@@ -376,23 +376,28 @@ final class CommandExecutor {
     }
 
     /// Snapshots until the compact-tree entries hold for quiet seconds and
-    /// show no activity indicator. settled is false when they still changed,
-    /// or showed one, at timeout. With capturing, the screen is captured
-    /// once after each change of the entries, in place of a wait between
-    /// snapshots, so that the capture costs the quiet time little.
+    /// show no activity indicator. unsettled is nil when they did, and else
+    /// says what changed in the last ScreenChanges.unsettledSeconds before
+    /// timeout. With capturing, the screen is captured once after each
+    /// change of the entries, in place of a wait between snapshots, so that
+    /// the capture costs the quiet time little.
     private func settle(quiet: Double, timeout: Double, capturing: Bool = false) throws -> (
-        tree: ElementNode, settled: Bool, screen: ScreenCapture.Image?
+        tree: ElementNode, unsettled: ScreenChanges.Unsettled?, screen: ScreenCapture.Image?
     ) {
         let start = Date()
         var tree = try snapshot()
         var entries = lastEntries
         var since = Date()
         var captured: ScreenCapture.Image?
+        // Each change of the entries, from the last one before the window on.
+        var recent: [(time: Date, entries: [CompactTree.Entry])] = [(since, entries ?? [])]
         while true {
             let loading = CompactTree.showsActivity(entries ?? [])
-            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, true, captured) }
+            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, nil, captured) }
             if Date().timeIntervalSince(start) >= timeout {
-                return (tree, false, try captured ?? (capturing ? capturePixels() : nil))
+                Self.dropBeforeWindow(&recent)
+                let unsettled = CompactTree.unsettled(recent.map(\.entries), limit: ScreenChanges.unsettledLimit)
+                return (tree, unsettled, try captured ?? (capturing ? capturePixels() : nil))
             }
             if capturing, captured == nil {
                 captured = try capturePixels()
@@ -404,8 +409,16 @@ final class CommandExecutor {
                 entries = lastEntries
                 since = Date()
                 captured = nil
+                recent.append((since, entries ?? []))
+                Self.dropBeforeWindow(&recent)
             }
         }
+    }
+
+    /// Keeps the last change before the window as the state it starts from.
+    private static func dropBeforeWindow(_ recent: inout [(time: Date, entries: [CompactTree.Entry])]) {
+        let windowStart = Date().addingTimeInterval(-ScreenChanges.unsettledSeconds)
+        while recent.count > 1, recent[1].time <= windowStart { recent.removeFirst() }
     }
 
     /// The changes since baseline once the tree settles, and with capturing
@@ -413,7 +426,7 @@ final class CommandExecutor {
     private func changes(since baseline: [CompactTree.Entry]?, capturing: Bool) throws -> (
         ScreenChanges, ScreenCapture.Image?
     ) {
-        let settled: (tree: ElementNode, settled: Bool, screen: ScreenCapture.Image?)
+        let settled: (tree: ElementNode, unsettled: ScreenChanges.Unsettled?, screen: ScreenCapture.Image?)
         do {
             settled = try settle(
                 quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout, capturing: capturing)
@@ -422,11 +435,10 @@ final class CommandExecutor {
             settled = try settle(
                 quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout, capturing: capturing)
         }
-        return (
-            CompactTree.changes(
-                from: baseline, to: lastEntries ?? [], settled: settled.settled, limit: Self.changesLimit),
-            settled.screen
-        )
+        var changes = CompactTree.changes(
+            from: baseline, to: lastEntries ?? [], settled: settled.unsettled == nil, limit: Self.changesLimit)
+        changes.unsettled = settled.unsettled
+        return (changes, settled.screen)
     }
 
     private func capturePixels() throws -> ScreenCapture.Image {
@@ -597,10 +609,9 @@ final class CommandExecutor {
             return nil
         case .waitStable(let quiet, let timeout):
             let started = Date()
-            guard try settle(quiet: quiet, timeout: timeout).settled else {
-                let loading = CompactTree.showsActivity(lastEntries ?? [])
+            if let unsettled = try settle(quiet: quiet, timeout: timeout).unsettled {
                 throw RunnerError(
-                    loading
+                    unsettled.activityIndicator
                         ? "an activity indicator still showed after \(timeout) s"
                         : "the screen still changed after \(timeout) s")
             }
