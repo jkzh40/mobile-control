@@ -128,6 +128,73 @@ final class HitTestTests: XCTestCase {
         XCTAssertNil(row.reread(as: node("another row", scrolled.frame, nil)))
     }
 
+    private func typed(_ type: String, _ label: String, _ x: Double, _ children: [ElementNode]? = []) -> ElementNode {
+        var element = node(label, Frame(x: x, y: 0, width: 40, height: 20), children)
+        element.type = type
+        return element
+    }
+
+    /// Fails if a tap on a Settings switch row lands at the row's centre,
+    /// which leaves its toggle as it was, or if a switch with no single
+    /// toggle inside, or a cell, gives the tap away.
+    func testATapOnASwitchActsOnTheOneSwitchInsideIt() {
+        let toggle = typed("switch", "", 700)
+        let row = typed("switch", "Moving Map", 0, [toggle])
+        XCTAssertEqual(row.tapTarget, toggle)
+        XCTAssertEqual(toggle.tapTarget, toggle)
+        let pair = typed("switch", "Pair", 0, [toggle, typed("switch", "", 750)])
+        XCTAssertEqual(pair.tapTarget, pair)
+        let cell = typed("cell", "", 0, [toggle])
+        XCTAssertEqual(cell.tapTarget, cell)
+    }
+
+    /// Fails if the hint lists a disabled control, text, a row's toggle
+    /// beside the row, or more than hintControls lines, or appears for an
+    /// element without controls.
+    func testAnUnchangedTapHintListsTheEnabledControlsInside() {
+        var disabled = typed("button", "Off", 10)
+        disabled.enabled = false
+        let buttons = (1...6).map { typed("button", "B\($0)", Double($0) * 50) }
+        var cell = typed("cell", "", 0, [typed("staticText", "Title", 0), disabled] + buttons)
+        cell.ref = "e1"
+        XCTAssertEqual(
+            cell.unchangedTapHint,
+            "nothing changed. e1 cell holds enabled controls that may take the tap: "
+                + buttons.prefix(5).map(CompactTree.line).joined(separator: "; ") + "; and 1 more")
+        XCTAssertNil(typed("cell", "", 0, [typed("staticText", "Title", 0)]).unchangedTapHint)
+        let row = typed("switch", "Moving Map", 0, [typed("switch", "", 700)])
+        XCTAssertEqual(
+            typed("cell", "", 0, [row]).unchangedTapHint,
+            "nothing changed. cell holds enabled controls that may take the tap: " + CompactTree.line(row))
+    }
+
+    /// Fails if a cover's error lists an image, an empty text, a button
+    /// without a label or identifier, a button's own text, or more than
+    /// coverContents lines.
+    func testACoversHintListsTheTextsAndButtonsItHolds() {
+        let texts = (1...8).map { typed("staticText", "Line \($0)", Double($0)) }
+        let ok = typed("button", "OK", 10, [typed("staticText", "OK", 10)])
+        let dialog = typed(
+            "other", "", 0,
+            [typed("image", "Logo", 0), typed("staticText", "", 0), typed("button", "", 0)] + texts + [ok])
+        let cover = typed("other", "", 0, [dialog])
+        XCTAssertEqual(cover.heldTextsAndButtons, texts + [ok])
+        XCTAssertEqual(
+            ElementNode.coverHint(cover.heldTextsAndButtons, held: true),
+            "It holds: " + texts.map(CompactTree.line).joined(separator: "; ") + "; and 1 more")
+        XCTAssertNil(ElementNode.coverHint([], held: false))
+    }
+
+    /// Fails if the elements that may show in front of a backdrop include
+    /// one whose centre lies outside it.
+    func testTheCandidatesInFrontOfABackdropLieInsideIt() {
+        let inside = typed("button", "Unlock", 10)
+        let outside = typed("staticText", "Clock", 300)
+        let backdrop = typed("button", "", 0)
+        let app = node("app", Frame(x: 0, y: 0, width: 400, height: 20), [outside, backdrop, inside])
+        XCTAssertEqual(app.textsAndButtons(inside: Frame(x: 0, y: 0, width: 100, height: 20)), [inside])
+    }
+
     func testAPointOutsideFindsNothingAndTheResultHasNoChildren() {
         XCTAssertEqual(window.path(to: Point(x: 150, y: 15)), [])
         XCTAssertTrue(window.path(to: Point(x: 5, y: 15)).allSatisfy { $0.children == nil })

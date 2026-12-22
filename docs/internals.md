@@ -50,3 +50,16 @@ wait for animations through `_supportsAnimationsIdleNotifications` and
 `_notifyWhenAnimationsAreIdle:`, for at most 3 s while the process is
 `foreground`. With `idleWaits` or `waitsForIdle` false, they return at once.
 An Xcode without these methods fails the session start.
+
+## Stand-in libraries
+
+The [stand-in](stand-ins.md) libraries run inside a simulator app, not in the
+runner. They come from [everlof/attrapp](https://github.com/everlof/attrapp)
+at commit `56adc6d`.
+
+| Library | From attrapp | Private API |
+| --- | --- | --- |
+| `StandIns/clock` | `experiments/clock/attrapp-clock.m` | Calls `-[UIApplication significantTimeChange]` and posts `_UIApplicationSignificantTimeChangeNotification`, UIKit's handler for SpringBoard's `SignificantTimeChangeNotification`. Relies on libsystem_c's `clock_gettime`, `time` and `clock_gettime_nsec_np` reading `gettimeofday` inside their image, and on libdispatch arming wall-clock timers through `dispatch_walltime` |
+| `StandIns/bluetooth` | `bluetooth/attrapp-bluetooth.m` | Adds `+allocWithZone:` to `CBCentralManager` and replaces `+[CBManager authorization]`. Subclasses `CBCentralManager`, `CBPeripheral`, `CBMutableService` and `CBMutableCharacteristic`, and starts them with `-[NSObject init]` and skips CoreBluetooth's initializers, which would ask the simulator's `bluetoothd`. Their state lives in the subclasses, behind the public getters they override |
+| `StandIns/battery` | `experiments/state/attrapp-battery.m` | Replaces `UIDevice`'s `batteryLevel`, `batteryState`, `isBatteryMonitoringEnabled` and `setBatteryMonitoringEnabled:`. Reads the notify state `com.apple.system.powersources.percent` in the layout of IOKit's `IOPSGetPercentRemaining`, which is undocumented |
+| `StandIns/network` | `experiments/network/attrapp-network.m` | Interposes `SecTaskCopyValueForEntitlement`, which iOS exports but declares only in macOS's SDK. CFNetwork's preferences `har-capture-global` and `har-body-size-limit` in `com.apple.CFNetwork`, its notification `com.apple.CFNetwork.har-capture-update`, and its log category `HAR` are undocumented |

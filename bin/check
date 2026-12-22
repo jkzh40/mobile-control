@@ -1,7 +1,9 @@
 #!/bin/sh
 # Runs the repository's checks: swift-format, the Swift tests, that the
 # committed Xcode project matches project.yml, and an unsigned build of the
-# runner for iOS devices and the Simulator, whose SDKs differ.
+# runner for iOS devices and the Simulator, whose SDKs differ, the stand-in
+# libraries and example apps for the Simulator, and the Bluetooth host
+# against its protocol.
 #
 # Usage: bin/check
 # Exits: 0 when every check passes, 1 when one fails, 2 when a tool is missing.
@@ -22,7 +24,8 @@ echo "== project" >&2
 # XcodeGen names the package's folder reference after the checkout's
 # directory. A link named mobile-control makes a worktree generate the same.
 link=$(mktemp -d)
-trap 'rm -rf "$link"' EXIT
+host=
+trap '[ -z "$host" ] || kill "$host" 2>/dev/null; rm -rf "$link"' EXIT
 ln -s "$ROOT" "$link/mobile-control"
 xcodegen generate --quiet --spec "$link/mobile-control/project.yml"
 if ! git diff --quiet -- MobileControl.xcodeproj; then
@@ -35,4 +38,28 @@ for platform in iOS 'iOS Simulator'; do
     xcodebuild -project MobileControl.xcodeproj -scheme MobileControl -destination "generic/platform=$platform" \
         -derivedDataPath .build/check -quiet CODE_SIGNING_ALLOWED=NO build-for-testing
 done
+echo "== stand-ins" >&2
+StandIns/build >/dev/null
+echo "== example apps" >&2
+Examples/apps/build >/dev/null
+echo "== bluetooth host" >&2
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 StandIns/bluetooth/host/peripherals.py --port="$port" >"$link/host.log" 2>&1 &
+host=$!
+# peripherals.py prints its serving line once it listens. Give it 5 s.
+tries=0
+until grep -q '"serving"' "$link/host.log"; do
+    tries=$((tries + 1))
+    if [ "$tries" -gt 50 ] || ! kill -0 "$host" 2>/dev/null; then
+        cat "$link/host.log" >&2
+        echo "check: peripherals.py did not start on port $port" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
+if ! StandIns/bluetooth/host/conformance.py "127.0.0.1:$port" >"$link/conformance.log"; then
+    cat "$link/conformance.log" >&2
+    echo "check: conformance.py failed against peripherals.py" >&2
+    exit 1
+fi
 echo "check: ok" >&2

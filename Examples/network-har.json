@@ -1,0 +1,40 @@
+{
+  "version": 27,
+  "bundleIdentifier": "dev.local.mobilecontrol.fetch",
+  "initialState": "launch",
+  "standIns": ["network"],
+  "commands": [
+    {
+      "id": "record",
+      "action": "networkRecording",
+      "enabled": true
+    },
+    {
+      "id": "load",
+      "action": "tap",
+      "selector": {
+        "label": "Load"
+      }
+    },
+    {
+      "id": "loaded",
+      "action": "wait",
+      "selector": {
+        "labelContains": "Status 200"
+      },
+      "timeout": 15
+    },
+    {
+      "id": "har",
+      "action": "har",
+      "bundleIdentifier": "dev.local.mobilecontrol.fetch"
+    }
+  ],
+  "finally": [
+    {
+      "id": "stop-recording",
+      "action": "networkRecording",
+      "enabled": false
+    }
+  ]
+}

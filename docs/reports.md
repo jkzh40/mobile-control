@@ -119,6 +119,16 @@ some SwiftUI buttons that the snapshot types as buttons.
   its tree line, or the element is disabled. An element of another app's
   process shows as `another app's` and its line. The hit
   test took 3 to 4 ms on an iPad Pro.
+- When the tree holds the element at the centre, the error adds what shows
+  on it, as at most 8 tree lines and how many more. These are the texts and
+  buttons it holds, such as a dialog's message and its OK button. A cover
+  that holds none, such as a transparent backdrop that the app lists beside
+  its dialog, gets the texts and buttons inside its frame that the hit test
+  at their centre finds. A button's own text is left out:
+
+  ```
+  the centre of e8 button is under e21 other #dialogCover @0,0,1194x834 after 5.0 s, which would take the tap. It holds: e24 staticText "Displaying Ownship…" @411,372,372x41; e25 button "OK" #dialogOK @411,429,372x35
+  ```
 - An element that XCUITest's query found, when the snapshot did not show it,
   goes through XCUITest's own tap without this check. When a retry's
   snapshot no longer shows the element, the query waits only for the rest
@@ -130,6 +140,10 @@ some SwiftUI buttons that the snapshot types as buttons.
   [`hideKeyboard`](plans.md#hiding-the-keyboard).
 - To check that a disabled element is disabled, use `assert` with
   `enabled: false`. A tap on it fails.
+- A `tap`, `doubleTap` or `press` on a switch that holds exactly one switch
+  acts on the inner switch, and `output` names it. A Settings switch row is
+  such a switch: a tap at the row's centre leaves the toggle as it was. The
+  `resolvedSelector` of a ref still names the row.
 - A step that reads the app's elements or frame fails at once when the app is
   not in front. This covers every element action, `tree`, `describe` and
   `audit`. On iPadOS 27.2.1, XCTest did not answer such a step within 60 s.
@@ -172,10 +186,90 @@ to settle.
   `@5,80,63x28→5,90,63x28`. A JSON value shows only its changed keys. Three
   or more elements that moved by the same offset, within a point, share a
   line, as a scroll moves them: `moved 0,-556: e205 e207 e208`.
-- `removed`: the ref, type, label and identifier of each element that is
-  gone.
+- `removed`: the ref of each element that is gone.
+
+A step that removed more than half of the elements of the snapshot before
+it, or added more than half of the elements after it, opened a new screen
+or covered most of one. Its changes have the new screen in place of
+`added`, `changed` and `removed`:
+
+- `screen`: the tree lines of the elements whose frames meet the part of
+  the app's frame that their ancestors' frames leave visible, indented as
+  `tree` shows them. So a list's rows scrolled out of the list are left
+  out, with their texts. `tree` lists them, and `scrollTo` reaches them.
+  A sibling that covers an element, such as a list's section header over
+  a row, does not leave it out.
+- `removedCount`: how many elements are gone.
 
 A report lists at most 120 lines and counts the rest in `omitted`.
+
+When `settled` is false, `unsettled` says what kept the screen changing.
+An agent can tell a slow load from a screen that animates for good, such
+as a moving position on a map:
+
+- `changing`: each element that changed in the last 0.5 s of the wait, at
+  most 10, as its ref, type, label and identifier and what changed: an
+  attribute (`type`, `label`, `identifier`, `value`, `placeholder`,
+  `frame`, `enabled`, `selected`, `actions`, `depth`), `added` or
+  `removed`. The runner compares each snapshot with the one before, so an
+  element that came and went shows `added, removed`. Elements that changed
+  most often come first. `omitted` counts the rest.
+- `activityIndicator`: whether an activity indicator showed at the end.
+
+```json
+"settled": false,
+"unsettled": {"changing": ["e134 image #compassDark: frame"], "activityIndicator": false}
+```
+
+### `pixels`
+
+How the screen changed where the step's `changes` do not explain it, such
+as a chart that a pinch zoomed or one that a tap opened, whose frequencies
+and minimums are pixels. It comes on a `tap`, `doubleTap`, `press`, `type`,
+`key`, `hideKeyboard`, `accessibilityAction`, `adjust`, `swipe`,
+`scrollTo`, `tapAt`, `drag`, `gesture` or `alert` that reports its changes.
+
+- The runner captures the screen as JPEG while it reads the app before the
+  action, and again after the tree's last change, at the start of its 0.2 s
+  quiet time, in place of a wait between snapshots. It compares the two as 64 by 64 cells of grey.
+- After a step that switched apps or turned the screen, the capture before
+  the next action waits until the screen holds still for 0.2 s, for up to
+  1 s. Without the wait, Settings' first tap after FliteDeckPro returned
+  the app switch as pixels. An `activate` of the app in front, as each MCP
+  call starts with, moves nothing and needs no wait.
+- A cell changed when its grey moved by 12 or more of 255. The frame of
+  each element that `changes` names explains the cells it touches: added,
+  removed, and changed ones where they were and where they are. A frame
+  over a quarter of the screen, such as a PDF or a map view, explains
+  nothing. A keyboard that shows or hides explains its frame whatever its
+  size, and so do the added or removed elements that hold it, such as its
+  input view.
+- `pixels` comes when 1 % or more of the cells changed outside those
+  frames. FliteDeckPro's pulsing position on its map changed 0.6 to 0.7 %
+  on an iPad Pro.
+- `region` bounds those cells in points. Over half the screen, it is the
+  whole screen. `share` is their share of the cells.
+- `image` is the region as a JPEG at most 1024 px on its long edge, written
+  next to the step's files as `NN-<id>-pixels.jpg`. A secret's element is
+  filled, as in a screenshot. MCP tools return the image after the result.
+- A step with `"reportsPixels": false` captures nothing and has no
+  `pixels`. So does one that turns the screen.
+
+### `hint`
+
+On a `tap`, `doubleTap` or `press` whose `changes` settled with nothing
+added, changed or removed: the enabled controls inside the element, as tree
+lines, at most 5, and how many more. One of them may be what the tap meant
+to reach. A Settings switch row is listed without its toggle, since a tap on
+the row acts on the toggle:
+
+```
+nothing changed. e12 cell holds enabled controls that may take the tap: e14 button "Info" @700,10,40x40
+```
+
+A tap on an element without controls inside, or through XCUITest's query,
+has no hint. A [`whenUnchanged`](plans.md#step-options) retry does not
+repeat a step with a hint.
 
 Interactive calls report changes: shortcuts unless `--no-changes` is given,
 and MCP tools unless `reportsChanges` is false. A plan file reports them only
@@ -191,7 +285,8 @@ leave `timing` out, and the journal keeps it.
 | --- | --- | --- |
 | `lookup` | runner | The check that the app is in front, the read of the element and the hit test, the snapshot, and XCUITest's query |
 | `action` | runner | The action itself |
-| `settle` | runner | The wait for the tree to hold still, and the changes |
+| `settle` | runner | The wait for the tree to hold still, and the changes, with the capture for [`pixels`](#pixels) after the action |
+| `pixels` | runner | The wait for the capture before the action, which runs during `lookup`, and the comparison |
 | `transport` | Mac | The round trip outside the runner: connection, coding, and waits behind other requests |
 | `check` | Mac | A [screenshot check](plans.md#coordinates-from-a-screenshot) |
 | `context` | Mac | The failure context |
@@ -266,7 +361,8 @@ into the run's directory.
 
 On a simulator, the app's errors and faults logged since the previous step
 that no earlier result in the session listed. Repeats fold into one line with
-a `count`. At most 20 are listed and the rest are counted in
+a `count`. Lines that differ only in memory addresses, such as `0x117ab2610`,
+repeat each other. At most 20 are listed and the rest are counted in
 `logErrorsOmitted`. `logErrorsRepeated` counts the lines that repeat errors an
 earlier result listed, such as the errors each launch logs again.
 The session holds the listed errors across runs, so a second run in the

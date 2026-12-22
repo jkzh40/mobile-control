@@ -1,0 +1,38 @@
+#!/bin/sh
+# Builds each example app in Examples/apps/<name>/ for the iOS Simulator
+# into .build/apps/<name>.app. An app is every .swift file in its folder and
+# its Info.plist. Plans in Examples/ install these apps.
+#
+# Usage: Examples/apps/build [name...]
+# Exits: 0 when every app builds, 1 when one fails, 2 on an unknown name.
+set -eu
+
+ROOT=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+OUT="$ROOT/.build/apps"
+
+if [ $# -eq 0 ]; then
+    for dir in "$ROOT"/Examples/apps/*/; do
+        set -- "$@" "$(basename -- "$dir")"
+    done
+fi
+
+for name in "$@"; do
+    dir="$ROOT/Examples/apps/$name"
+    if [ ! -d "$dir" ]; then
+        echo "build: no app named $name in Examples/apps/" >&2
+        exit 2
+    fi
+    app="$OUT/$name.app"
+    rm -rf "$app"
+    mkdir -p "$app"
+    cp "$dir/Info.plist" "$app/Info.plist"
+    # The deployment target matches the runner's in project.yml.
+    for arch in arm64 x86_64; do
+        (cd "$dir" && xcrun --sdk iphonesimulator swiftc -parse-as-library -O \
+            -target "$arch-apple-ios17.0-simulator" -o "$OUT/$name-$arch" ./*.swift)
+    done
+    lipo -create -output "$app/$name" "$OUT/$name-arm64" "$OUT/$name-x86_64"
+    rm "$OUT/$name-arm64" "$OUT/$name-x86_64"
+    codesign --force --sign - "$app" 2>/dev/null
+    echo "$app"
+done

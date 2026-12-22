@@ -1,0 +1,16 @@
+{
+  "apps" : {
+    "dev.local.mobilecontrol.clock" : {
+      "anchor" : 1800000000,
+      "offset" : 3600,
+      "rate" : 0,
+      "zone" : "Asia/Tokyo"
+    }
+  },
+  "device" : {
+    "anchor" : 1800000000,
+    "offset" : -86400,
+    "rate" : 2,
+    "zone" : "Europe/Stockholm"
+  }
+}

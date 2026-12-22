@@ -75,6 +75,9 @@ shows permission prompts, and in the step's app while it is in front.
 - An alert without that button fails the step and lists the buttons it has.
 - No alert fails the step too. Make the step `optional` for a prompt that
   shows only sometimes.
+- When no alert shows but the app in front shows a button with that label,
+  such as an in-app dialog's OK, the error gives the button's tree line. Tap
+  it with a selector or its ref.
 - An alert is an element of type `alert`. Safari's page dialogs are not
   alerts: tap their buttons with a selector.
 
@@ -92,8 +95,12 @@ shows permission prompts, and in the step's app while it is in front.
 ## Simulator controls
 
 `push`, `statusBar`, `clipboard`, `biometric`, `keychain`, `addMedia`,
-`contentSize` and `increaseContrast` run simctl on the Mac, with or without a
-session, and fail on a device.
+`contentSize`, `increaseContrast`, `networkRecording`, `har`, `clock` and
+`deviceState` run simctl on the Mac, with or without a session, and fail on a
+device. For `networkRecording` and `har`, see
+[Network recording](stand-ins.md#network-recording). For `clock`, see
+[Clock](stand-ins.md#clock). For `deviceState`, see
+[Phone and pad state](stand-ins.md#phone-and-pad-state).
 
 ```json
 {"action": "push", "bundleIdentifier": "com.example.app", "payload": {"aps": {"alert": {"title": "Hi", "body": "There"}}}}

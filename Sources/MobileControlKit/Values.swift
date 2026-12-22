@@ -612,6 +612,144 @@ public struct StatusBarOverride: Sendable, Equatable {
     }
 }
 
+/// A change to the wall clock and time zone of simulator apps launched with
+/// the clock stand-in. It applies in this order: reset, zone, now, shift,
+/// rate. The clock keeps running from where it is unless now, shift or rate
+/// moves it.
+public struct ClockChange: Sendable, Equatable {
+    /// The app whose own clock changes. With nil, the clock of every app
+    /// without its own.
+    public var bundleIdentifier: String?
+    /// Ends the clock's changes first, so that the changes that follow start
+    /// from the Mac's time, rate and time zone. Without bundleIdentifier, it
+    /// also ends every app's own clock. With it alone, the app follows the
+    /// clock of every app again.
+    public var reset: Bool
+    /// A time zone identifier, such as Europe/Stockholm.
+    public var zone: String?
+    /// An ISO date, such as 2027-03-28T01:59:50 or 2027-03-28. Without an
+    /// offset it is local time in the clock's time zone.
+    public var now: String?
+    /// A signed amount such as +1d, -90m or +1h30m, in s, m, h, d or w.
+    public var shift: String?
+    /// Seconds of the app's clock per real second: 0 stops it, 60 runs a
+    /// minute each second.
+    public var rate: Double?
+
+    public init(
+        bundleIdentifier: String? = nil, reset: Bool = false, zone: String? = nil, now: String? = nil,
+        shift: String? = nil, rate: Double? = nil
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.reset = reset
+        self.zone = zone
+        self.now = now
+        self.shift = shift
+        self.rate = rate
+    }
+
+    public func validate() throws {
+        guard reset || zone != nil || now != nil || shift != nil || rate != nil else {
+            throw CommandError("a clock change needs reset, zone, now, shift or rate")
+        }
+        if let zone, TimeZone(identifier: zone) == nil {
+            throw CommandError("\(zone) is not a time zone such as Europe/Stockholm")
+        }
+        if let now, Self.date(now, in: TimeZone(identifier: "UTC")!) == nil {
+            throw CommandError("now \(now) is not an ISO date such as 2027-03-28T01:59:50 or 2027-03-28")
+        }
+        if let shift, Self.seconds(shift) == nil {
+            throw CommandError("shift \(shift) is not an amount such as +1d, -90m or +1h30m")
+        }
+        if let rate, !(rate >= 0 && rate.isFinite) { throw CommandError("rate must be 0 or more") }
+    }
+
+    /// text as a date, read in zone when it gives no offset.
+    public static func date(_ text: String, in zone: TimeZone) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        for format in [
+            "yyyy-MM-dd'T'HH:mm:ssXXXXX", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mmXXXXX", "yyyy-MM-dd'T'HH:mm",
+            "yyyy-MM-dd",
+        ] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
+    }
+
+    /// A shift such as +1d, -90m or +1h30m in seconds.
+    public static func seconds(_ text: String) -> Double? {
+        let units: [Character: Double] = ["s": 1, "m": 60, "h": 3600, "d": 86_400, "w": 604_800]
+        var rest = Substring(text)
+        let sign: Double = rest.first == "-" ? -1 : 1
+        if rest.first == "-" || rest.first == "+" { rest = rest.dropFirst() }
+        var total = 0.0
+        var number = ""
+        for character in rest {
+            if character.isASCII, character.isNumber || character == "." {
+                number.append(character)
+            } else if let unit = units[character], let value = Double(number) {
+                total += value * unit
+                number = ""
+            } else {
+                return nil
+            }
+        }
+        guard number.isEmpty, !rest.isEmpty else { return nil }
+        return sign * total
+    }
+}
+
+/// A change to a simulator's phone and pad state. It applies in this order:
+/// reset, lowPowerMode, thermalState, the battery, memoryWarning. The
+/// simulator keeps the state until it shuts down.
+public struct DeviceStateChange: Sendable, Equatable {
+    /// ProcessInfo.ThermalState's cases.
+    public enum ThermalState: String, Codable, Sendable, CaseIterable {
+        case nominal, fair, serious, critical
+    }
+
+    /// Turns Low Power Mode off, the thermal state to nominal and the
+    /// battery to none, which apps read as unknown, first.
+    public var reset: Bool
+    public var lowPowerMode: Bool?
+    public var thermalState: ThermalState?
+    /// The battery's percentage, which an app reads only with the battery
+    /// stand-in.
+    public var batteryLevel: Int?
+    /// discharging by default, or charged at 100.
+    public var batteryState: StatusBarOverride.BatteryState?
+    /// Sends each app in the simulator a memory warning.
+    public var memoryWarning: Bool
+
+    public init(
+        reset: Bool = false, lowPowerMode: Bool? = nil, thermalState: ThermalState? = nil, batteryLevel: Int? = nil,
+        batteryState: StatusBarOverride.BatteryState? = nil, memoryWarning: Bool = false
+    ) {
+        self.reset = reset
+        self.lowPowerMode = lowPowerMode
+        self.thermalState = thermalState
+        self.batteryLevel = batteryLevel
+        self.batteryState = batteryState
+        self.memoryWarning = memoryWarning
+    }
+
+    public func validate() throws {
+        guard batteryState == nil || batteryLevel != nil else {
+            throw CommandError("batteryState needs batteryLevel")
+        }
+        guard reset || lowPowerMode != nil || thermalState != nil || batteryLevel != nil || memoryWarning else {
+            throw CommandError(
+                "a device state change needs reset, lowPowerMode, thermalState, batteryLevel or memoryWarning")
+        }
+        guard batteryLevel.map({ (0...100).contains($0) }) ?? true else {
+            throw CommandError("batteryLevel runs from 0 to 100")
+        }
+    }
+}
+
 /// A place on Earth in decimal degrees.
 public struct Coordinate: Codable, Sendable, Equatable {
     public var latitude: Double

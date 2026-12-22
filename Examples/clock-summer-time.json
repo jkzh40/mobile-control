@@ -1,0 +1,62 @@
+{
+  "version": 27,
+  "bundleIdentifier": "dev.local.mobilecontrol.clock",
+  "initialState": "launch",
+  "standIns": ["clock"],
+  "commands": [
+    {
+      "id": "before-summer-time",
+      "action": "clock",
+      "zone": "Europe/Stockholm",
+      "now": "2027-03-28T01:59:50"
+    },
+    {
+      "id": "winter",
+      "action": "assert",
+      "selector": {
+        "identifier": "zone"
+      },
+      "label": "Europe/Stockholm UTC+01:00",
+      "timeout": 5
+    },
+    {
+      "id": "shows-the-moved-clock",
+      "action": "wait",
+      "selector": {
+        "labelContains": "2027-03-28 01:59:5"
+      }
+    },
+    {
+      "id": "past-the-change",
+      "action": "wait",
+      "selector": {
+        "labelContains": "2027-03-28 03:00:0"
+      },
+      "timeout": 20
+    },
+    {
+      "id": "summer",
+      "action": "assert",
+      "selector": {
+        "identifier": "zone"
+      },
+      "label": "Europe/Stockholm UTC+02:00, daylight saving time"
+    },
+    {
+      "id": "told",
+      "action": "assert",
+      "selector": {
+        "identifier": "significant"
+      },
+      "labelContains": "Significant time changes: 2",
+      "timeout": 2
+    }
+  ],
+  "finally": [
+    {
+      "id": "reset-clock",
+      "action": "clock",
+      "reset": true
+    }
+  ]
+}

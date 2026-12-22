@@ -65,6 +65,21 @@ public enum CompactTree {
         /// A frame in whole points.
         public struct Box: Equatable, Sendable {
             public var x, y, width, height: Int
+
+            /// The part of both frames, or nil when they do not overlap.
+            func intersection(_ other: Box) -> Box? {
+                let left = max(x, other.x)
+                let top = max(y, other.y)
+                let right = min(x + width, other.x + other.width)
+                let bottom = min(y + height, other.y + other.height)
+                guard left < right, top < bottom else { return nil }
+                return Box(x: left, y: top, width: right - left, height: bottom - top)
+            }
+
+            func holds(_ other: Box) -> Bool {
+                x <= other.x && y <= other.y && other.x + other.width <= x + width
+                    && other.y + other.height <= y + height
+            }
         }
 
         /// The element's line, without indentation.
@@ -134,7 +149,7 @@ public enum CompactTree {
     /// How after differs from before, element by element, keyed by ref.
     ///
     /// - added: the line of each element new in after.
-    /// - removed: the identity of each element gone from after.
+    /// - removed: the ref of each element gone from after.
     /// - changed: an element in both whose attributes differ, as its identity
     ///   and each change, such as `e24 button "Flight" #flight: selected
     ///   false→true`. Three or more elements that only moved by the same
@@ -144,37 +159,28 @@ public enum CompactTree {
     /// Elements without refs compare by line. Without before, every element
     /// is new. Over limit lines, new elements keep at least half the room,
     /// and changed and removed ones a quarter each when they need it.
+    ///
+    /// When the action removed more than half of before's elements, or
+    /// added more than half of after's, the changes are the new screen
+    /// instead: after's lines on the screen, indented as a tree shows them,
+    /// and the count of removed elements.
     public static func changes(from before: [Entry]?, to after: [Entry], settled: Bool, limit: Int)
         -> ScreenChanges
     {
-        let old = before ?? []
-        let oldByRef = Dictionary(old.compactMap { entry in entry.ref.map { ($0, entry) } }) { first, _ in first }
-        let newRefs = Set(after.compactMap(\.ref))
-        var oldLines = old.filter { $0.ref == nil }.map(\.line)
-        var added: [String] = []
-        var changed: [(entry: Entry, changes: [String])] = []
+        let comparison = compare(before, after)
+        if comparison.removed.count * 2 > (before ?? []).count || comparison.added.count * 2 > after.count {
+            let lines = onScreen(after).map { String(repeating: " ", count: $0.depth) + $0.line }
+            return ScreenChanges(
+                screen: Array(lines.prefix(limit)), removedCount: comparison.removed.count, settled: settled,
+                omitted: lines.count > limit ? lines.count - limit : nil)
+        }
         var moves: [Offset: [String]] = [:]
         var moveOrder: [Offset] = []
-        for entry in after {
-            guard let ref = entry.ref else {
-                if let at = oldLines.firstIndex(of: entry.line) {
-                    oldLines.remove(at: at)
-                } else {
-                    added.append(entry.line)
-                }
-                continue
-            }
-            guard let previous = oldByRef[ref] else {
-                added.append(entry.line)
-                continue
-            }
-            let differences = Self.differences(from: previous, to: entry)
-            guard !differences.isEmpty else { continue }
-            if let offset = Self.offset(from: previous, to: entry) {
+        for (previous, entry, _) in comparison.changed {
+            if let ref = entry.ref, let offset = Self.offset(from: previous, to: entry) {
                 if moves[offset] == nil { moveOrder.append(offset) }
                 moves[offset, default: []].append(ref)
             }
-            changed.append((entry, differences))
         }
         let position = Dictionary(after.enumerated().compactMap { index, entry in entry.ref.map { ($0, index) } }) {
             first, _ in first
@@ -186,12 +192,124 @@ public enum CompactTree {
             changedLines.append("moved \(group.offset.x),\(group.offset.y): " + refs.joined(separator: " "))
             grouped.formUnion(group.refs)
         }
-        for (entry, differences) in changed where !grouped.contains(entry.ref ?? "") {
+        for (_, entry, differences) in comparison.changed where !grouped.contains(entry.ref ?? "") {
             changedLines.append(entry.identity + ": " + differences.joined(separator: ", "))
         }
         let removed =
-            old.filter { entry in entry.ref.map { !newRefs.contains($0) } ?? false }.map(\.identity) + oldLines
-        return limited(added: added, changed: changedLines, removed: removed, settled: settled, limit: limit)
+            comparison.removed.compactMap(\.ref)
+            + comparison.removed.filter { $0.ref == nil }.map(\.line)
+        return limited(
+            added: comparison.added.map(\.line), changed: changedLines, removed: removed, settled: settled,
+            limit: limit)
+    }
+
+    /// What kept snapshots from settling: each element that changed from one
+    /// snapshot to the next, as its identity and the attributes that
+    /// changed, `added` or `removed`, most often changed first, and whether
+    /// the last snapshot shows an activity indicator. Elements without refs
+    /// pair by line, so a change to one shows as removed and added.
+    public static func unsettled(_ snapshots: [[Entry]], limit: Int) -> ScreenChanges.Unsettled {
+        var changes: [String: (identity: String, kinds: [String], count: Int, first: Int)] = [:]
+        func note(_ entry: Entry, _ kinds: [String]) {
+            let key = entry.ref ?? entry.line
+            var change = changes[key] ?? (entry.identity, [], 0, changes.count)
+            change.identity = entry.identity
+            change.kinds += kinds.filter { !change.kinds.contains($0) }
+            change.count += 1
+            changes[key] = change
+        }
+        for (before, after) in zip(snapshots, snapshots.dropFirst()) {
+            let comparison = compare(before, after)
+            for entry in comparison.added { note(entry, ["added"]) }
+            for entry in comparison.removed { note(entry, ["removed"]) }
+            let old = Dictionary(before.compactMap { entry in entry.ref.map { ($0, entry) } }) { first, _ in first }
+            for entry in after {
+                guard let ref = entry.ref, let previous = old[ref], previous != entry else { continue }
+                note(entry, attributes(from: previous, to: entry))
+            }
+        }
+        let lines = changes.values.sorted { ($1.count, $0.first) < ($0.count, $1.first) }
+            .map { $0.identity + ": " + $0.kinds.joined(separator: ", ") }
+        return ScreenChanges.Unsettled(
+            changing: Array(lines.prefix(limit)), omitted: lines.count > limit ? lines.count - limit : nil,
+            activityIndicator: showsActivity(snapshots.last ?? []))
+    }
+
+    /// The names of the attributes that differ from before to after.
+    private static func attributes(from before: Entry, to after: Entry) -> [String] {
+        let checks: [(String, Bool)] = [
+            ("type", before.type != after.type), ("label", before.label != after.label),
+            ("identifier", before.identifier != after.identifier), ("value", before.value != after.value),
+            ("placeholder", before.placeholder != after.placeholder), ("frame", before.frame != after.frame),
+            ("enabled", before.enabled != after.enabled), ("selected", before.selected != after.selected),
+            ("actions", before.actions != after.actions), ("depth", before.depth != after.depth),
+        ]
+        return checks.filter(\.1).map(\.0)
+    }
+
+    /// The entries that show on the screen: each meets the part of the
+    /// first entry's frame, the tree's root, that its shown ancestors' frames
+    /// leave visible. A list's rows scrolled out of the list are left out,
+    /// and so are their texts, which XCTest can place inside the list.
+    static func onScreen(_ entries: [Entry]) -> [Entry] {
+        guard let screen = entries.first?.frame else { return [] }
+        var shown: [Entry] = []
+        var visible: [(depth: Int, area: Entry.Box?)] = []
+        for entry in entries {
+            while let last = visible.last, last.depth >= entry.depth { visible.removeLast() }
+            let area = visible.isEmpty ? screen : visible[visible.count - 1].area
+            let seen = area.flatMap { $0.intersection(entry.frame) }
+            visible.append((entry.depth, seen))
+            if seen != nil { shown.append(entry) }
+        }
+        return shown
+    }
+
+    /// The frames of the elements whose changes changes reports: new and
+    /// removed elements, and changed ones where they were and where they are.
+    /// keyboard holds the frames of a keyboard that showed or hid and of the
+    /// new or removed elements that hold it, such as its input view.
+    public static func changedFrames(from before: [Entry]?, to after: [Entry]) -> (
+        frames: [Entry.Box], keyboard: [Entry.Box]
+    ) {
+        let comparison = compare(before, after)
+        let comings = comparison.added + comparison.removed
+        let keyboards = comings.filter { $0.type == ElementTypeName.keyboard.rawValue }.map(\.frame)
+        let keyboard = comings.map(\.frame).filter { frame in keyboards.contains { frame.holds($0) } }
+        return (
+            comings.map(\.frame) + comparison.changed.flatMap { [$0.before.frame, $0.after.frame] }, keyboard
+        )
+    }
+
+    /// after's elements against before's, keyed by ref. Elements without
+    /// refs pair by line. removed lists the elements with refs first.
+    private static func compare(_ before: [Entry]?, _ after: [Entry]) -> (
+        added: [Entry], changed: [(before: Entry, after: Entry, differences: [String])], removed: [Entry]
+    ) {
+        let old = before ?? []
+        let oldByRef = Dictionary(old.compactMap { entry in entry.ref.map { ($0, entry) } }) { first, _ in first }
+        let newRefs = Set(after.compactMap(\.ref))
+        var unpaired = old.filter { $0.ref == nil }
+        var added: [Entry] = []
+        var changed: [(before: Entry, after: Entry, differences: [String])] = []
+        for entry in after {
+            guard let ref = entry.ref else {
+                if let at = unpaired.firstIndex(where: { $0.line == entry.line }) {
+                    unpaired.remove(at: at)
+                } else {
+                    added.append(entry)
+                }
+                continue
+            }
+            guard let previous = oldByRef[ref] else {
+                added.append(entry)
+                continue
+            }
+            let differences = Self.differences(from: previous, to: entry)
+            if !differences.isEmpty { changed.append((previous, entry, differences)) }
+        }
+        let removed = old.filter { entry in entry.ref.map { !newRefs.contains($0) } ?? false } + unpaired
+        return (added, changed, removed)
     }
 
     /// The attribute changes from before to after, in line order. A frame

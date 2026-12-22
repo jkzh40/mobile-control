@@ -17,6 +17,7 @@ struct ScreenSteps {
     /// takes a scene.
     let hidingSecrets: @Sendable (Artifact) throws -> Artifact
     var reportsChanges: Bool?
+    var reportsPixels: Bool?
     /// Whether assertScreen rewrites a baseline the screen does not match.
     var updatesBaselines = false
 
@@ -67,7 +68,9 @@ struct ScreenSteps {
                 )
             }
             let action = try runner(
-                Step(Self.action(command, at: result.matches[index], scale: scale), reportsChanges: reportsChanges))
+                Step(
+                    Self.action(command, at: result.matches[index], scale: scale), reportsChanges: reportsChanges,
+                    reportsPixels: reportsPixels))
             return (.found(result, overlay: nil), action.status == .failed ? action.error ?? "the action failed" : nil)
         case .wait(let query), .waitGone(let query):
             guard let target = query.selector.screen else { break }

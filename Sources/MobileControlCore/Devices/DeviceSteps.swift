@@ -72,6 +72,19 @@ enum DeviceSteps {
             try ProcessRunner.run(
                 ["xcrun", "simctl", "ui", device.identifier, "increase_contrast", enabled ? "enabled" : "disabled"],
                 capture: true)
+        case .networkRecording(let enabled):
+            try simulatorOnly(command, on: device, instead: NetworkRecording.onDevice)
+            try NetworkRecording.record(enabled, on: device.identifier)
+        case .har(let bundleIdentifier):
+            try simulatorOnly(command, on: device, instead: NetworkRecording.onDevice)
+            return .artifact(
+                Artifact(fileExtension: "har", data: try NetworkRecording.archive(bundleIdentifier, on: device)))
+        case .clock(let change):
+            try simulatorOnly(command, on: device, instead: SimulatorClock.onDevice)
+            return .text(try SimulatorClock.set(change, on: device.identifier))
+        case .deviceState(let change):
+            try simulatorOnly(command, on: device, instead: SimulatorDeviceState.onDevice)
+            return .text(try SimulatorDeviceState.set(change, on: device.identifier))
         default:
             preconditionFailure("\(command.action) needs a session")
         }

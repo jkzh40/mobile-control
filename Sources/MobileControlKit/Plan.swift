@@ -14,6 +14,9 @@ public struct Step: Codable, Sendable, Equatable {
     public var id: String?
     public var command: Command
     public var reportsChanges: Bool?
+    /// False leaves out the pixels of an action that reports its changes,
+    /// and the screen captures they cost. Nil and true report them.
+    public var reportsPixels: Bool?
     public var failureContext: FailureContext?
     /// Whether a failure is reported as skipped, and the run goes on.
     public var optional: Bool
@@ -34,14 +37,16 @@ public struct Step: Codable, Sendable, Equatable {
     public var device: String?
 
     public init(
-        id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, failureContext: FailureContext? = nil,
-        optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil, measure: Bool = false,
+        id: String? = nil, _ command: Command, reportsChanges: Bool? = nil, reportsPixels: Bool? = nil,
+        failureContext: FailureContext? = nil, optional: Bool = false, retry: Retry? = nil, screenshot: String? = nil,
+        measure: Bool = false,
         maximumResponse: Double? = nil, isPrologue: Bool = false, device: String? = nil
     ) {
         self.id = id
         self.device = device
         self.command = command
         self.reportsChanges = reportsChanges
+        self.reportsPixels = reportsPixels
         self.failureContext = failureContext
         self.optional = optional
         self.retry = retry
@@ -54,13 +59,15 @@ public struct Step: Codable, Sendable, Equatable {
     public var measures: Bool { measure || maximumResponse != nil }
 
     enum Key: String, CodingKey, CaseIterable {
-        case id, reportsChanges, failureContext, optional, retry, screenshot, measure, maximumResponse, device
+        case id, reportsChanges, reportsPixels, failureContext, optional, retry, screenshot, measure, maximumResponse
+        case device
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         id = try container.decodeIfPresent(String.self, forKey: .id)
         reportsChanges = try container.decodeIfPresent(Bool.self, forKey: .reportsChanges)
+        reportsPixels = try container.decodeIfPresent(Bool.self, forKey: .reportsPixels)
         failureContext = try container.decodeIfPresent(FailureContext.self, forKey: .failureContext)
         optional = try container.decodeIfPresent(Bool.self, forKey: .optional) ?? false
         retry = try container.decodeIfPresent(Retry.self, forKey: .retry)
@@ -88,6 +95,11 @@ public struct Step: Codable, Sendable, Equatable {
                     "\(command.action) takes no whenUnchanged: only "
                     + Retry.unchangedActions.sorted().joined(separator: ", ") + " play again when nothing changed")
         }
+        if reportsPixels != nil, !command.comparesPixels {
+            throw DecodingError.dataCorruptedError(
+                forKey: .reportsPixels, in: container,
+                debugDescription: "\(command.action) takes no reportsPixels: it does not compare the screen's pixels")
+        }
         if screenshot != nil, !Self.screenshotActions.contains(command.action) {
             throw DecodingError.dataCorruptedError(
                 forKey: .screenshot, in: container,
@@ -113,6 +125,7 @@ public struct Step: Codable, Sendable, Equatable {
         var container = encoder.container(keyedBy: Key.self)
         try container.encodeIfPresent(id, forKey: .id)
         try container.encodeIfPresent(reportsChanges, forKey: .reportsChanges)
+        try container.encodeIfPresent(reportsPixels, forKey: .reportsPixels)
         try container.encodeIfPresent(failureContext, forKey: .failureContext)
         if optional { try container.encode(optional, forKey: .optional) }
         try container.encodeIfPresent(retry, forKey: .retry)
@@ -194,7 +207,7 @@ public enum InitialState: String, Codable, Sendable {
 }
 
 public struct Plan: Codable, Sendable, Equatable {
-    public static let version = 23
+    public static let version = 27
 
     /// Whether steps report what they changed on the screen when nothing
     /// says. A plan file does not, since a replay checks its steps' results
@@ -211,6 +224,8 @@ public struct Plan: Codable, Sendable, Equatable {
     public var initialState: InitialState
     public var launchArguments: [String]
     public var launchEnvironment: [String: String]
+    /// With initialState launch, the simulator stand-ins the app loads.
+    public var standIns: [String]
     /// With initialState launch, writes the app's standard output and
     /// standard error to the session's console file.
     public var launchConsole: Bool
@@ -233,7 +248,8 @@ public struct Plan: Codable, Sendable, Equatable {
 
     public init(
         bundleIdentifier: String, initialState: InitialState = .activate, launchArguments: [String] = [],
-        launchEnvironment: [String: String] = [:], launchConsole: Bool = false, waitsForIdle: Bool = true,
+        launchEnvironment: [String: String] = [:], standIns: [String] = [], launchConsole: Bool = false,
+        waitsForIdle: Bool = true,
         reportsChanges: Bool = fileReportsChanges, failureContext: FailureContext = fileFailureContext,
         commands: [Step], finally: [Step] = [], devices: [String: String] = [:]
     ) {
@@ -241,6 +257,7 @@ public struct Plan: Codable, Sendable, Equatable {
         self.initialState = initialState
         self.launchArguments = launchArguments
         self.launchEnvironment = launchEnvironment
+        self.standIns = standIns
         self.launchConsole = launchConsole
         self.waitsForIdle = waitsForIdle
         self.reportsChanges = reportsChanges
@@ -251,8 +268,8 @@ public struct Plan: Codable, Sendable, Equatable {
     }
 
     enum Key: String, CodingKey, CaseIterable {
-        case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, launchConsole, waitsForIdle
-        case reportsChanges, failureContext, commands, finally, devices
+        case version, bundleIdentifier, initialState, launchArguments, launchEnvironment, standIns, launchConsole
+        case waitsForIdle, reportsChanges, failureContext, commands, finally, devices
     }
 
     public init(from decoder: any Decoder) throws {
@@ -267,6 +284,11 @@ public struct Plan: Codable, Sendable, Equatable {
         initialState = try c.decodeIfPresent(InitialState.self, forKey: .initialState) ?? .activate
         launchArguments = try c.decodeIfPresent([String].self, forKey: .launchArguments) ?? []
         launchEnvironment = try c.decodeIfPresent([String: String].self, forKey: .launchEnvironment) ?? [:]
+        standIns = try c.decodeIfPresent([String].self, forKey: .standIns) ?? []
+        if !standIns.isEmpty, initialState != .launch {
+            throw DecodingError.dataCorruptedError(
+                forKey: .standIns, in: c, debugDescription: "standIns needs initialState launch")
+        }
         launchConsole = try c.decodeIfPresent(Bool.self, forKey: .launchConsole) ?? false
         if launchConsole, initialState != .launch {
             throw DecodingError.dataCorruptedError(
@@ -339,6 +361,7 @@ public struct Plan: Codable, Sendable, Equatable {
         try c.encode(initialState, forKey: .initialState)
         try c.encode(launchArguments, forKey: .launchArguments)
         try c.encode(launchEnvironment, forKey: .launchEnvironment)
+        if !standIns.isEmpty { try c.encode(standIns, forKey: .standIns) }
         if launchConsole { try c.encode(true, forKey: .launchConsole) }
         try c.encode(waitsForIdle, forKey: .waitsForIdle)
         try c.encode(reportsChanges, forKey: .reportsChanges)
@@ -388,7 +411,7 @@ public struct Plan: Codable, Sendable, Equatable {
                 .launch(
                     Launch(
                         bundleIdentifier: bundleIdentifier, arguments: launchArguments, environment: launchEnvironment,
-                        console: launchConsole)), isPrologue: true)
+                        console: launchConsole, standIns: standIns)), isPrologue: true)
         case .activate: Step(id: "activate", .activate(bundleIdentifier: bundleIdentifier), isPrologue: true)
         case .none: Step(id: "target", .target(bundleIdentifier: bundleIdentifier), isPrologue: true)
         }
@@ -402,7 +425,7 @@ public struct Plan: Codable, Sendable, Equatable {
         steps.enumerated().map { index, step in
             Step(
                 id: step.id ?? "\(prefix)\(index + 1)-\(step.command.action)", step.command,
-                reportsChanges: step.reportsChanges ?? reportsChanges,
+                reportsChanges: step.reportsChanges ?? reportsChanges, reportsPixels: step.reportsPixels,
                 failureContext: step.failureContext ?? failureContext, optional: step.optional, retry: step.retry,
                 screenshot: step.screenshot, measure: step.measure, maximumResponse: step.maximumResponse,
                 device: step.device)

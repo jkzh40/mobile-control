@@ -1,5 +1,5 @@
 {
-  "version": 23,
+  "version": 27,
   "bundleIdentifier": "com.apple.Preferences",
   "initialState": "launch",
   "launchArguments": [],

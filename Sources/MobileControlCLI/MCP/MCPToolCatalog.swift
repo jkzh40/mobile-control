@@ -10,8 +10,12 @@ enum MCPToolCatalog {
         Drives installed iPhone and iPad apps on devices and simulators through an XCUITest runner.
         1. Call tree to read the screen. Each line starts with a ref such as e12.
         2. Act with run_steps, with {"ref": "e12"} as the selector. A ref names exactly the element the tree showed.
-        3. Read each action's changes instead of calling tree again. Call tree when changes.settled is false or \
-        lines were omitted.
+        3. Read each action's changes instead of calling tree again. An action that opens a screen returns its \
+        tree in changes.screen. Call tree when lines were omitted, or changes.settled is false and \
+        changes.unsettled shows a load: an activity indicator, or elements that came and went. An element \
+        that moves for good, such as a map's position, needs no tree. An action \
+        whose screen changed where its changes do not explain it, such as a pinch on a chart, returns \
+        pixels and a JPEG of the region: read it instead of taking a screenshot.
         4. Check status, appExited, crash and logErrors in every result.
         5. Take a screenshot only for what the tree does not show, and crop it with ref or region. A tapAt, drag \
         or gesture whose coordinates came from a screenshot takes its path as "screenshot", so that it does not \
@@ -54,51 +58,53 @@ enum MCPToolCatalog {
             """
             Run steps on an app until one fails. A step is {"action": ..., fields}. An unknown \
             field fails, listing the valid ones.
-            A result has status, appState, output, and for an action changes (added, changed, moved and removed \
-            elements). appExited, crash and logErrors report a crash and new log errors. A \
-            failed step has context: the interactive tree and elements near its selector.
-            Any step takes id, optional and retry.
+            A result has status, appState, output, and for an action changes (added, changed, moved, \
+            removed). appExited, crash and logErrors report crashes and new log errors. A \
+            failed step adds the context failureContext names.
             Selector: {"ref": "e12"} from tree, or {type, identifier, label, value, index}, each exact, with \
-            identifierPrefix, labelContains and valueContains (ignoring case), labelMatches and valueMatches (a \
+            identifierPrefix, labelContains and valueContains (any case), labelMatches and valueMatches (a \
             whole-text regex), and within (an ancestor's selector). Where the tree misses a screen, tap, \
             doubleTap, press, wait, waitGone and exists take {"text": ...} or {"image": path}, with minimumScore 0.8, \
-            region, space and index, matched on a screenshot.
+            region, space and index, on a screenshot.
             Element: tap, doubleTap, wait, waitGone (selector, timeout 5). exists (selector). press (also seconds 1). \
             accessibilityAction (also name, from tree with actions). adjust (also pickerWheel value, or \
             slider position 0 to 1). type (text, and selector with timeout 5 or none \
-            for the focused element; clear: true empties the field first, and text may be left out). assert \
+            for the focused field; clear: true empties it first, text optional). assert \
             (selector, timeout 0, and exists, value, label, valueContains, labelContains, enabled, selected, hittable \
-            or count) fails with the actual values. assertTree (template or path, timeout 0; lines \
+            or count) fails with actual values. assertTree (template or path, timeout 0; lines \
             as tree with template prints) names the first unmatched line.
             Touch: key (key: return, delete, tab or space). hideKeyboard (iPad only). swipe (direction up, down, left \
             or right, optional selector). scrollTo (selector, direction up, maxSwipes 10) swipes the within element \
-            or the app until the element shows, and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
-            velocity slow, default, fast (default) or points per second, pressSeconds, holdSeconds). gesture \
-            (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot: \
-            the step fails if the screen changed there. space: points (default), \
+            or the app to it and returns its ref. tapAt (x, y). drag (x, y, endX, endY, \
+            velocity slow, default, fast (default) or points/s, pressSeconds, holdSeconds). gesture \
+            (touches: [{x, y, t}] per finger). On these three, "screenshot" names the coordinates' screenshot, \
+            failing if it changed there. space: points (default), \
             normalized 0 to 1, or pixels of a full screenshot (not for gesture).
-            Wait: waitStable (quiet 0.3, timeout 5) until the tree is still. pause (seconds).
+            Wait: waitStable (quiet 0.3, timeout 5) for a still tree. pause (seconds).
             Device: orientation (orientation). location (latitude, longitude). locationRoute (waypoints \
             [{latitude, longitude}], speed in m/s, interval in s or distance in m). clearLocation.
-            System, over the app in front: button (button: home, volumeUp, volumeDown, action or camera). \
+            System, over the front app: button (button: home, volumeUp, volumeDown, action or camera). \
             openURL (url). siri (text). appearance (appearance: light or dark). show (surface: appSwitcher, \
-            notificationCenter, controlCenter or spotlight), then read and tap it in com.apple.springboard with \
-            initialState none. alert (button, timeout 5) taps it on SpringBoard's or the app's front alert.
+            notificationCenter, controlCenter or spotlight), then read com.apple.springboard with \
+            initialState none. alert (button, timeout 5) on the front alert.
             Simulator only: permission (service, access grant, revoke or reset, bundleIdentifier). push \
             (bundleIdentifier, payload with aps, or path). statusBar (time, batteryLevel, batteryState, wifiBars, \
-            cellularBars, operatorName, or clear true). clipboard (text sets it, none reads it). biometric (event: \
-            enroll, unenroll, match or fail): match and fail answer the prompt in front. keychain (reset true). \
-            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo these two in finally.
-            App: launch (bundleIdentifier, arguments, environment). activate, target, uninstall (bundleIdentifier). \
-            terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path on the Mac). \
+            cellularBars, operatorName, or clear true). clipboard (text, or none to read). biometric (event: \
+            enroll, unenroll, or match or fail the shown prompt). keychain (reset true). \
+            addMedia (paths). contentSize (size). increaseContrast (enabled). Undo both in finally. \
+            networkRecording (enabled). har (bundleIdentifier) saves a .har. clock (zone, now, shift +1d, rate, \
+            reset, bundleIdentifier) needs standIns ["clock"]. deviceState (reset, lowPowerMode, thermalState, \
+            memoryWarning, batteryLevel, batteryState: standIns ["battery"]).
+            App: launch (bundleIdentifier, arguments, environment, standIns). activate, target, uninstall (bundleIdentifier). \
+            terminate. forceClose (card swipe). idleWaits (enabled). install (.app or .ipa path). \
             resetApp (bundleIdentifier, \
-            path on a device) reinstalls the app, clearing its data.
+            path on a device) reinstalls it, clearing its data.
             Read: screenshot. tree (maxDepth, actions). elementAt (x, y, space). describe. audit. \
             see, find, compare and waitScreen take their tools' fields. assertScreen (path, mask [{selector} or \
             {region}], maximumDifference 0.001, timeout 0) matches the screen to a baseline PNG, written if missing. \
             assertLayout (ignore [selector]) fails on truncated text, overlaps and off-screen controls.
-            Plan: runPlan (path, variables) plays another plan's start step and commands in place. ${NAME} in a \
-            step's strings comes from variables or the server's environment.
+            Plan: runPlan (path, variables) plays another plan's start step and commands here. ${NAME} in a \
+            string comes from variables or the server's environment.
             """,
             [
                 "device": deviceProperty, "bundleIdentifier": bundleProperty,
@@ -181,7 +187,7 @@ enum MCPToolCatalog {
             """
             Run a plan file, such as a saved login flow, in the device's session, as the CLI's run does. Returns \
             succeeded, the count of steps played with the finally steps, the first failed step with its error and \
-            context, and the last command's changes. \
+            context, and the last command's changes and hint. \
             The full report stays in report.json in the run's directory, whose path the reply gives. A plan with \
             devices runs in a session on each, its steps in order across them, without device.
             """,

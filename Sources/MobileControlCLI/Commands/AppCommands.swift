@@ -215,3 +215,133 @@ struct IncreaseContrastCommand: ParsableCommand {
 
     func run() throws { try execution.run([Step(id: "increase-contrast", .increaseContrast(enabled: enabled))]) }
 }
+
+struct NetworkCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "network", abstract: "Record a simulator app's requests as HAR, with CFNetwork's own recording.",
+        discussion: """
+            Only an app launched with the network stand-in is recorded: a plan's standIns ["network"], or a \
+            launch step's. See docs/stand-ins.md.
+            """,
+        subcommands: [Record.self, HAR.self])
+
+    struct Record: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Turn the simulator's recording on or off. It ends after a day without off.")
+
+        @Argument(help: "true or false.")
+        var enabled: Bool
+
+        @OptionGroup var execution: ExecutionOptions
+
+        func run() throws { try execution.run([Step(id: "network-recording", .networkRecording(enabled: enabled))]) }
+    }
+
+    struct HAR: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "har", abstract: "Write the requests recorded since the recording turned on as a HAR file.")
+
+        @Argument(help: "The app whose requests to keep. Without it, every process's.")
+        var bundleIdentifier: String?
+
+        @OptionGroup var execution: ExecutionOptions
+
+        func run() throws { try execution.run([Step(id: "har", .har(bundleIdentifier: bundleIdentifier))]) }
+    }
+}
+
+struct ClockCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "clock", abstract: "Move a simulator app's wall clock and time zone.",
+        discussion: """
+            Only an app launched with the clock stand-in follows: a plan's standIns ["clock"], or a launch step's. \
+            The change applies in this order: --reset, --zone, --now, --shift, --rate. See docs/stand-ins.md.
+            """)
+
+    @Argument(help: "The app whose own clock changes. Without it, the clock of every app without its own.")
+    var bundleIdentifier: String?
+
+    @Flag(
+        help: """
+            Start from the Mac's time, rate and zone. Without an app, end each app's own clock too. \
+            With an app alone, it follows the clock of every app again.
+            """)
+    var reset = false
+
+    @Option(help: "A time zone identifier, such as Europe/Stockholm.")
+    var zone: String?
+
+    @Option(help: "An ISO date, such as 2027-03-28T01:59:50. Without an offset, local time in the clock's zone.")
+    var now: String?
+
+    @Option(help: "A signed amount such as +1d, -90m or +1h30m.")
+    var shift: String?
+
+    @Option(help: "Seconds of the app's clock per real second. 0 stops it.")
+    var rate: Double?
+
+    @OptionGroup var execution: ExecutionOptions
+
+    private var change: ClockChange {
+        ClockChange(bundleIdentifier: bundleIdentifier, reset: reset, zone: zone, now: now, shift: shift, rate: rate)
+    }
+
+    func validate() throws {
+        do {
+            try change.validate()
+        } catch let error as CommandError {
+            throw ValidationError(error.message)
+        }
+    }
+
+    func run() throws { try execution.run([Step(id: "clock", .clock(change))]) }
+}
+
+extension DeviceStateChange.ThermalState: ExpressibleByArgument {}
+
+struct DeviceStateCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "device-state",
+        abstract: "Set a simulator's Low Power Mode, thermal state and battery, or send a memory warning.",
+        discussion: """
+            The change applies in this order: --reset, --low-power-mode, --thermal-state, the battery, \
+            --memory-warning. The simulator keeps the state until it shuts down. Only an app launched with the battery \
+            stand-in reads the battery: a plan's standIns ["battery"], or a launch step's. See docs/stand-ins.md.
+            """)
+
+    @Flag(help: "Turn Low Power Mode off, the thermal state to nominal and the battery to none first.")
+    var reset = false
+
+    @Option(help: "true or false.")
+    var lowPowerMode: Bool?
+
+    @Option(help: "nominal, fair, serious or critical.")
+    var thermalState: DeviceStateChange.ThermalState?
+
+    @Option(help: "From 0 to 100.")
+    var batteryLevel: Int?
+
+    @Option(help: "charging, charged or discharging. Without it, discharging, or charged at 100.")
+    var batteryState: StatusBarOverride.BatteryState?
+
+    @Flag(help: "Send each app in the simulator a memory warning.")
+    var memoryWarning = false
+
+    @OptionGroup var execution: ExecutionOptions
+
+    private var change: DeviceStateChange {
+        DeviceStateChange(
+            reset: reset, lowPowerMode: lowPowerMode, thermalState: thermalState, batteryLevel: batteryLevel,
+            batteryState: batteryState, memoryWarning: memoryWarning)
+    }
+
+    func validate() throws {
+        do {
+            try change.validate()
+        } catch let error as CommandError {
+            throw ValidationError(error.message)
+        }
+    }
+
+    func run() throws { try execution.run([Step(id: "device-state", .deviceState(change))]) }
+}

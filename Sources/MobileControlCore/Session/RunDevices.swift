@@ -52,7 +52,9 @@ public struct RunDevices: Sendable {
             var runners: [String: StepRunner] = [:]
             for (name, session) in sessions {
                 guard let automation = automations[name] else { continue }
-                runners[name] = StepRunner(session: session, store: automation.launcher.store, artifacts: directory)
+                runners[name] = StepRunner(
+                    session: session, store: automation.launcher.store, artifacts: directory,
+                    standIns: StandInLibraries(root: automation.launcher.layout.root))
             }
             let played = try StepRunner.run(planned, on: runners)
             return Report(

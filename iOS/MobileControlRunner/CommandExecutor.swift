@@ -42,9 +42,15 @@ final class CommandExecutor {
     private var last: Snapshot?
     private var lastTree: ElementNode? { last?.tree }
     private var lastEntries: [CompactTree.Entry]?
+    /// Whether a step since the last action that compared pixels switched
+    /// apps or turned the screen, whose animation may outlast the step.
+    private var screenMayMove = true
     /// The app's process when the last step ended, while it was running.
     private var watched: (bundleIdentifier: String, pid: Int32)?
     private var resolvedSelector: ElementSelector?
+    /// The element the running tap, doubleTap or press acted on, as a
+    /// snapshot showed it, with its children.
+    private var tapped: ElementNode?
     /// Whether the running step's action has touched the app, though it
     /// may throw after: adjust after a slide, or after XCTest scrolled a wheel.
     private var acted = false
@@ -100,8 +106,16 @@ final class CommandExecutor {
                 appState: .notRunning, appExited: true)
         }
         let reportsChanges = step.reportsChanges == true && step.command.changesScreen
+        // The capture before the action runs while the step reads the app.
+        let capturing =
+            reportsChanges && step.reportsPixels != false && step.command.comparesPixels
+            ? PendingCapture(screen, untilStill: screenMayMove) : nil
+        var screenBefore: PendingCapture.Capture?
+        // An app whose state cannot be read counts as moving.
+        let activatesFrontApp = try? isFront(activatedBy: step.command)
         var baseline = lastEntries
         resolvedSelector = nil
+        tapped = nil
         acted = false
         touchedAt = nil
         lookupSeconds = 0
@@ -115,6 +129,11 @@ final class CommandExecutor {
             if reportsChanges, baseline == nil {
                 if elementTree == nil, try process()?.state.isForeground == true { _ = try snapshot() }
                 baseline = lastEntries
+            }
+            if let capturing {
+                let waiting = Date()
+                screenBefore = try capturing.wait()
+                timing.pixels = Date().timeIntervalSince(waiting)
             }
             let performing = Date()
             let read = performing.timeIntervalSince(started)
@@ -158,7 +177,14 @@ final class CommandExecutor {
             let settling = Date()
             defer { timing.settle = Date().timeIntervalSince(settling) }
             do {
-                result.changes = try changes(since: baseline)
+                let (changes, screenAfter) = try changes(since: baseline, capturing: screenBefore != nil)
+                result.changes = changes
+                if changes.settled, changes.isEmpty { result.hint = tapped?.unchangedTapHint }
+                if let screenBefore, let screenAfter {
+                    let comparing = Date()
+                    result.pixels = try pixels(from: screenBefore, to: screenAfter, since: baseline)
+                    timing.pixels = (timing.pixels ?? 0) + Date().timeIntervalSince(comparing)
+                }
             } catch {
                 result.status = .failed
                 result.error = "the step ran, but the screen cannot be read after it: \(error.localizedDescription)"
@@ -168,6 +194,9 @@ final class CommandExecutor {
             self.watched = (app.bundleIdentifier, after.pid)
         } else {
             self.watched = nil
+        }
+        if step.command.changesScreen {
+            screenMayMove = !step.command.comparesPixels && activatesFrontApp != true
         }
         if ran || acted, result.status == .failed { result.performed = true }
         result.timing = timing
@@ -191,6 +220,15 @@ final class CommandExecutor {
             return (.runningForeground, pid)
         }
         return (state.isForeground ? .runningBackground : state, pid)
+    }
+
+    /// Whether command activates the current app while it is in front, which
+    /// moves nothing on the screen. Each run_steps call starts so.
+    private func isFront(activatedBy command: Command) throws -> Bool {
+        guard case .activate(let bundleIdentifier) = command, app?.bundleIdentifier == bundleIdentifier else {
+            return false
+        }
+        return try process()?.state == .runningForeground
     }
 
     /// Fails when the current app is not in front. XCTest's queries and
@@ -338,35 +376,97 @@ final class CommandExecutor {
     }
 
     /// Snapshots until the compact-tree entries hold for quiet seconds and
-    /// show no activity indicator. settled is false when they still changed,
-    /// or showed one, at timeout.
-    private func settle(quiet: Double, timeout: Double) throws -> (tree: ElementNode, settled: Bool) {
+    /// show no activity indicator. unsettled is nil when they did, and else
+    /// says what changed in the last ScreenChanges.unsettledSeconds before
+    /// timeout. With capturing, the screen is captured once after each
+    /// change of the entries, in place of a wait between snapshots, so that
+    /// the capture costs the quiet time little.
+    private func settle(quiet: Double, timeout: Double, capturing: Bool = false) throws -> (
+        tree: ElementNode, unsettled: ScreenChanges.Unsettled?, screen: ScreenCapture.Image?
+    ) {
         let start = Date()
         var tree = try snapshot()
         var entries = lastEntries
         var since = Date()
+        var captured: ScreenCapture.Image?
+        // Each change of the entries, from the last one before the window on.
+        var recent: [(time: Date, entries: [CompactTree.Entry])] = [(since, entries ?? [])]
         while true {
             let loading = CompactTree.showsActivity(entries ?? [])
-            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, true) }
-            if Date().timeIntervalSince(start) >= timeout { return (tree, false) }
-            Thread.sleep(forTimeInterval: 0.02)
+            if !loading, Date().timeIntervalSince(since) >= quiet { return (tree, nil, captured) }
+            if Date().timeIntervalSince(start) >= timeout {
+                Self.dropBeforeWindow(&recent)
+                let unsettled = CompactTree.unsettled(recent.map(\.entries), limit: ScreenChanges.unsettledLimit)
+                return (tree, unsettled, try captured ?? (capturing ? capturePixels() : nil))
+            }
+            if capturing, captured == nil {
+                captured = try capturePixels()
+            } else {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
             tree = try snapshot()
             if lastEntries != entries {
                 entries = lastEntries
                 since = Date()
+                captured = nil
+                recent.append((since, entries ?? []))
+                Self.dropBeforeWindow(&recent)
             }
         }
     }
 
-    private func changes(since baseline: [CompactTree.Entry]?) throws -> ScreenChanges {
-        let settled: Bool
+    /// Keeps the last change before the window as the state it starts from.
+    private static func dropBeforeWindow(_ recent: inout [(time: Date, entries: [CompactTree.Entry])]) {
+        let windowStart = Date().addingTimeInterval(-ScreenChanges.unsettledSeconds)
+        while recent.count > 1, recent[1].time <= windowStart { recent.removeFirst() }
+    }
+
+    /// The changes since baseline once the tree settles, and with capturing
+    /// a capture of the screen since the tree last changed.
+    private func changes(since baseline: [CompactTree.Entry]?, capturing: Bool) throws -> (
+        ScreenChanges, ScreenCapture.Image?
+    ) {
+        let settled: (tree: ElementNode, unsettled: ScreenChanges.Unsettled?, screen: ScreenCapture.Image?)
         do {
-            settled = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout).settled
+            settled = try settle(
+                quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout, capturing: capturing)
         } catch let error where Self.isServerNotFound(error) {
             Thread.sleep(forTimeInterval: Self.serverNotFoundWait)
-            settled = try settle(quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout).settled
+            settled = try settle(
+                quiet: ScreenChanges.quietSeconds, timeout: ScreenChanges.settleTimeout, capturing: capturing)
         }
-        return CompactTree.changes(from: baseline, to: lastEntries ?? [], settled: settled, limit: Self.changesLimit)
+        var changes = CompactTree.changes(
+            from: baseline, to: lastEntries ?? [], settled: settled.unsettled == nil, limit: Self.changesLimit)
+        changes.unsettled = settled.unsettled
+        return (changes, settled.screen)
+    }
+
+    private func capturePixels() throws -> ScreenCapture.Image {
+        try screen.capture(.jpeg(quality: PixelChange.quality))
+    }
+
+    /// How the screen changed from before to after where the tree's changes
+    /// since baseline do not explain it, with after's JPEG. Nil when the
+    /// screen turned, or the change is too small to count.
+    private func pixels(
+        from before: PendingCapture.Capture, to after: ScreenCapture.Image, since baseline: [CompactTree.Entry]?
+    ) throws -> PixelChange? {
+        guard before.image.orientation == after.orientation else { return nil }
+        let grids = (before: before.grid, after: try screen.grid(after))
+        let size = screen.uprightSize(after.orientation)
+        let changed = CompactTree.changedFrames(from: baseline, to: lastEntries ?? [])
+        let frames = { (boxes: [CompactTree.Entry.Box]) in
+            boxes.map { Frame(x: Double($0.x), y: Double($0.y), width: Double($0.width), height: Double($0.height)) }
+        }
+        let change = PixelChange.unexplained(
+            before: grids.before, after: grids.after, explained: frames(changed.frames),
+            keyboard: frames(changed.keyboard), screen: (size.width / screen.scale, size.height / screen.scale))
+        guard var change else { return nil }
+        change.screen = Artifact(
+            fileExtension: "jpg",
+            data: try OrientationTag.jpeg(after.data, orientation: after.orientation.exifOrientation),
+            scale: screen.scale)
+        return change
     }
 
     /// Whether XCTest's snapshot failed because it did not find the app's
@@ -444,13 +544,15 @@ final class CommandExecutor {
         case .assertTree(.path(let path), _):
             throw RunnerError("the Mac reads the template at \(path) before the step reaches the runner")
         case .tap(let query):
-            return try acting(on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
+            return try acting(
+                on: query, in: elementTree, tapping: true, at: { try $0.tap(at: $1, in: $2) }, on: { $0.tap() })
         case .doubleTap(let query):
             return try acting(
-                on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, count: 2) }, on: { $0.doubleTap() })
+                on: query, in: elementTree, tapping: true, at: { try $0.tap(at: $1, in: $2, count: 2) },
+                on: { $0.doubleTap() })
         case .press(let query, let seconds):
             return try acting(
-                on: query, in: elementTree, at: { try $0.tap(at: $1, in: $2, seconds: seconds) },
+                on: query, in: elementTree, tapping: true, at: { try $0.tap(at: $1, in: $2, seconds: seconds) },
                 on: { $0.press(forDuration: seconds) })
         case .type(let query?, let text, let clear):
             let app = try current()
@@ -507,10 +609,9 @@ final class CommandExecutor {
             return nil
         case .waitStable(let quiet, let timeout):
             let started = Date()
-            guard try settle(quiet: quiet, timeout: timeout).settled else {
-                let loading = CompactTree.showsActivity(lastEntries ?? [])
+            if let unsettled = try settle(quiet: quiet, timeout: timeout).unsettled {
                 throw RunnerError(
-                    loading
+                    unsettled.activityIndicator
                         ? "an activity indicator still showed after \(timeout) s"
                         : "the screen still changed after \(timeout) s")
             }
@@ -519,14 +620,19 @@ final class CommandExecutor {
             XCUIDevice.shared.orientation = orientation.device
             return nil
         case .location, .locationRoute, .clearLocation, .install, .uninstall, .resetApp, .permission, .push,
-            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see,
-            .find, .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan:
+            .statusBar, .clipboard, .biometric, .resetKeychain, .addMedia, .contentSize, .increaseContrast,
+            .networkRecording, .har, .clock, .deviceState, .see, .find, .compare, .assertScreen, .assertLayout,
+            .waitScreen, .runPlan:
             throw RunnerError("\(command.action) runs on the Mac, not in the runner")
         case .button(let button):
             try system.press(button)
             return nil
         case .alert(let button, let timeout):
-            return .element(try system.answerAlert(button, timeout: timeout, in: app?.app))
+            if let alert = try system.answerAlert(button, timeout: timeout, in: app?.app) { return .element(alert) }
+            let hint = try appButton(labelled: button).map {
+                ". The app shows \(CompactTree.line($0)) outside an alert: tap it instead"
+            }
+            throw RunnerError("no alert within \(timeout) s\(hint ?? "")")
         case .openURL(let url):
             system.open(url)
             // On an iPad, the system reports SpringBoard in front beside the app the URL opened.
@@ -929,15 +1035,19 @@ final class CommandExecutor {
     /// centre or the element is disabled, it takes snapshots until the query's
     /// timeout, and then fails without acting. A snapshot that only checks
     /// the target gives way to a full one when the tap might not reach it.
+    /// A tap, doubleTap or press, tapping, acts on the element's tapTarget
+    /// and records it as tapped.
     private func acting(
-        on query: ElementQuery, in snapshot: Snapshot?,
+        on query: ElementQuery, in snapshot: Snapshot?, tapping: Bool = false,
         at point: (TouchSynthesizer, CGPoint, CGRect) throws -> Void, on element: (XCUIElement) throws -> Void
     ) throws -> Output {
         let touches = try synthesizer()
         let deadline = Date().addingTimeInterval(query.timeout)
         var snapshot = snapshot
         while let current = snapshot {
-            guard let node = query.selector.match(in: current.tree),
+            let matched = query.selector.match(in: current.tree)
+            let target = tapping ? matched?.tapTarget : matched
+            guard let matched, let node = target,
                 let centre = touches.centre(of: node.frame, in: current.tree.frame)
             else {
                 guard current.checksTarget else { break }
@@ -945,12 +1055,20 @@ final class CommandExecutor {
                 continue
             }
             let tree = current.tree
-            if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: node, in: tree) }
+            if query.selector.ref != nil { resolvedSelector = ElementSelector(findingAgain: matched, in: tree) }
             if current.checksTarget {
+                // The snapshot read only the matched element again, not the switch inside it. A
+                // full one costs a Settings row nothing more: the hit test at its toggle finds an
+                // element the snapshot lacks, so reaches fails for the toggle itself too.
+                guard node == matched else {
+                    snapshot = try timedCapture()
+                    continue
+                }
                 let checking = Date()
                 let reaches = try reaches(node, at: centre, in: current)
                 lookupSeconds += Date().timeIntervalSince(checking)
                 if reaches {
+                    if tapping { tapped = node }
                     try point(touches, centre, tree.frame.cgRect)
                     return .element(ElementSnapshot(node))
                 }
@@ -967,6 +1085,7 @@ final class CommandExecutor {
             let checking = Date()
             guard let obstacle = try obstacle(to: node, at: centre, in: current) else {
                 lookupSeconds += Date().timeIntervalSince(checking)
+                if tapping { tapped = node }
                 try point(touches, centre, tree.frame.cgRect)
                 return .element(ElementSnapshot(node))
             }
@@ -975,8 +1094,10 @@ final class CommandExecutor {
                 switch obstacle {
                 case .disabled:
                     throw RunnerError("\(name) is disabled\(after)")
-                case .covered(let line):
-                    throw RunnerError("the centre of \(name) is under \(line)\(after), which would take the tap")
+                case .covered(let line, let cover):
+                    let hint = try cover.flatMap { try coverHint($0, in: current) }.map { ". \($0)" } ?? ""
+                    throw RunnerError(
+                        "the centre of \(name) is under \(line)\(after), which would take the tap\(hint)")
                 }
             }
             Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
@@ -989,10 +1110,29 @@ final class CommandExecutor {
             defer { lookupSeconds += Date().timeIntervalSince(querying) }
             let tenths = (max(0, deadline.timeIntervalSince(querying)) * 10).rounded() / 10
             let remaining = ElementQuery(query.selector, timeout: tenths)
-            found = try ElementFinder(app: current()).existing(located(remaining))
+            let element = try ElementFinder(app: current()).existing(located(remaining))
+            found = tapping ? Self.tapTarget(of: element) : element
         }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
+    }
+
+    /// The first button labelled label that the app in front shows, such as
+    /// an in-app dialog's, which is no alert. Nil when the app is not in
+    /// front or shows none.
+    private func appButton(labelled label: String) throws -> ElementNode? {
+        guard app?.app.state == .runningForeground else { return nil }
+        let snapshot = try capture()
+        return snapshot.tree.textsAndButtons(inside: snapshot.tree.frame).first {
+            $0.type == ElementTypeName.button.rawValue && $0.label == label
+        }
+    }
+
+    /// The query's counterpart of ElementNode.tapTarget.
+    private static func tapTarget(of element: XCUIElement) -> XCUIElement {
+        guard element.elementType == .switch else { return element }
+        let switches = element.descendants(matching: .switch)
+        return switches.count == 1 ? switches.element(boundBy: 0) : element
     }
 
     /// A full snapshot inside an action, which counts as lookup.
@@ -1007,19 +1147,54 @@ final class CommandExecutor {
     /// snapshot holds. An element the snapshot lacks, such as a key of a
     /// keyboard that came up since, or a toast, might cover node.
     private func reaches(_ node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Bool {
+        guard let chain = try hitChain(at: centre, in: snapshot) else { return false }
+        return node.tapObstacle(hit: chain) == nil
+    }
+
+    /// The snapshot's nodes from its root down to the nearest one the hit
+    /// test at centre finds. Nil when the snapshot lacks the element found,
+    /// or with lookOutside, lacks its ancestors too.
+    private func hitChain(
+        at centre: CGPoint, in snapshot: Snapshot, lookOutside: Bool = false
+    ) throws -> [ElementNode]? {
         let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
-        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements, lookOutside: false)
-        guard let path = hit.path else { return false }
+        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements, lookOutside: lookOutside)
+        guard let path = hit.path else { return nil }
         guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
             throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
         }
-        return node.tapObstacle(hit: chain) == nil
+        return chain
+    }
+
+    /// What shows on the element that covers a tap, for the tap's error: the
+    /// texts and buttons it holds, or else those inside its frame that a tap
+    /// at their centre reaches. A transparent backdrop can be a leaf that the
+    /// app lists beside its dialog, before or after the page behind it, so
+    /// only the hit test tells the dialog from the page. FliteDeckPro's lock
+    /// button in front of its backdrop answers the hit test with an element
+    /// the snapshot lacks, which is placed through its parents. A window that
+    /// covers the tap can hold the target's page, so its frame is hit-tested.
+    private func coverHint(_ cover: ElementNode, in snapshot: Snapshot) throws -> String? {
+        let held = cover.type == ElementTypeName.window.rawValue ? [] : cover.heldTextsAndButtons
+        guard held.isEmpty else { return ElementNode.coverHint(held, held: true) }
+        let touches = try synthesizer()
+        var front: [ElementNode] = []
+        for candidate in snapshot.tree.textsAndButtons(inside: cover.frame) where candidate != cover {
+            guard front.count < ElementNode.coverContents else { break }
+            guard let centre = touches.centre(of: candidate.frame, in: snapshot.tree.frame),
+                let chain = try hitChain(at: centre, in: snapshot, lookOutside: true),
+                candidate.isReached(by: chain)
+            else { continue }
+            front.append(candidate)
+        }
+        return ElementNode.coverHint(front, held: false)
     }
 
     private enum Obstacle {
         case disabled
-        /// Another element at the centre, as its tree line.
-        case covered(String)
+        /// Another element at the centre, as its tree line, and the tree's
+        /// node of it when the tree holds it.
+        case covered(String, ElementNode?)
     }
 
     /// What keeps a tap at centre, a fraction of the app's frame, from
@@ -1030,7 +1205,7 @@ final class CommandExecutor {
         let outside = hit.element.map { CompactTree.line(ElementFinder.node(of: $0, depth: 0, maxDepth: 0)) }
         guard let path = hit.path else {
             let line = outside ?? "an element"
-            return .covered(hit.inAnotherApp ? "another app's \(line)" : "\(line) outside the app's tree")
+            return .covered(hit.inAnotherApp ? "another app's \(line)" : "\(line) outside the app's tree", nil)
         }
         guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
             throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
@@ -1039,7 +1214,8 @@ final class CommandExecutor {
         case nil: return nil
         case .disabled: return .disabled
         case .covered(let nearest):
-            return .covered(outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest))
+            return .covered(
+                outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest), nearest)
         }
     }
 }
@@ -1056,7 +1232,8 @@ extension Command {
         case .launch, .activate, .target, .terminate, .forceClose, .idleWaits, .pause, .orientation, .location,
             .locationRoute,
             .clearLocation, .install, .uninstall, .resetApp, .permission, .push, .statusBar, .clipboard, .biometric,
-            .resetKeychain, .addMedia, .contentSize, .increaseContrast, .see, .find,
+            .resetKeychain, .addMedia, .contentSize, .increaseContrast, .networkRecording, .har, .clock, .deviceState,
+            .see, .find,
             .compare, .assertScreen, .assertLayout, .waitScreen, .runPlan, .button, .alert, .openURL, .siri,
             .appearance, .show,
             .screenshot:

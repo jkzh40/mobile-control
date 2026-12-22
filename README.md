@@ -194,6 +194,10 @@ mobile-control keychain reset
 mobile-control add-media beach.jpg ada.vcf                            # photos, videos and contacts
 mobile-control content-size accessibility-large                       # large is the default
 mobile-control increase-contrast true                                 # or false
+mobile-control network record true                                    # CFNetwork's HAR recording, or false
+mobile-control network har <bundle-id>                                # the requests of an app launched with standIns ["network"]
+mobile-control clock --zone Europe/Stockholm --now 2027-03-28T01:59:50 # the clock of apps launched with standIns ["clock"]
+mobile-control device-state --low-power-mode true --thermal-state serious # or --battery-level 12, --memory-warning, --reset
 ```
 
 ### Recordings and the journal
@@ -330,8 +334,10 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | [System and devices](docs/system.md) | System navigation, alerts, permissions, simulator controls, location, installs, timed gestures |
 | [MCP server](docs/mcp.md) | The tools and how their output differs from the CLI |
 | [Private XCTest APIs](docs/internals.md) | The undocumented XCTest calls the runner makes |
+| [Simulator stand-ins](docs/stand-ins.md) | Where stand-in controllers, libraries and hosts live, how a library reaches the app, network recording as HAR, an app's clock and time zone, Low Power Mode, heat, memory warnings and battery, and Bluetooth peripherals played from the Mac |
 
-[Examples/](Examples/) holds plans that the tests decode.
+[Examples/](Examples/) holds plans that the tests decode, and the apps some
+of them drive.
 
 ## Layout
 
@@ -343,6 +349,8 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 | `Sources/MobileVision` | Upright screen images, screenshot OCR, element candidates and barcodes with Apple Vision, template matching and region comparison with Accelerate, screen differences, and overlays, in Kit's `Frame` and `Point` |
 | `iOS/MobileControlRunner` | The XCUITest runner: the command server, the screen capture and frame streams, and what each command does |
 | `iOS/MobileControlHost` | The host app that carries the signed runner |
+| `StandIns/` | Libraries that go into a simulator app under test, and `StandIns/build`, which builds them. See [Simulator stand-ins](docs/stand-ins.md) |
+| `Examples/apps/` | Apps that example plans drive, and `Examples/apps/build`, which builds them for the Simulator |
 | `project.yml` | The XcodeGen spec of `MobileControl.xcodeproj`, which is committed |
 | `skills/mobile-control` | The agent skill that teaches the CLI and the MCP tools |
 | `docs/` | The reference pages listed above |
@@ -350,7 +358,7 @@ See [MCP server](docs/mcp.md) for the tools, their sessions and their output.
 ## Development
 
 ```sh
-bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator
+bin/check     # swift-format, swift test, the project against project.yml, unsigned runner builds for devices and the Simulator, the stand-in libraries, the example apps, the Bluetooth host against its protocol
 ```
 
 After editing `project.yml`, run `xcodegen generate` and commit the project.

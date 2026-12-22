@@ -190,11 +190,16 @@ extension ElementNode {
     /// hit on such an ancestor reaches the element.
     public func tapObstacle(hit: [ElementNode]) -> TapObstacle? {
         guard enabled else { return .disabled }
-        guard let nearest = hit.last else { return nil }
-        if hit.contains(self) { return nil }
-        let answersForChildren =
-            hit.count > 1 && nearest.type != ElementTypeName.window.rawValue && nearest.holds(self)
-        return answersForChildren ? nil : .covered(nearest)
+        guard let nearest = hit.last, !isReached(by: hit) else { return nil }
+        return .covered(nearest)
+    }
+
+    /// Whether a tap whose hit test found hit, as in tapObstacle, lands on
+    /// this element, enabled or not.
+    public func isReached(by hit: [ElementNode]) -> Bool {
+        guard let nearest = hit.last else { return true }
+        if hit.contains(self) { return true }
+        return hit.count > 1 && nearest.type != ElementTypeName.window.rawValue && nearest.holds(self)
     }
 }
 
@@ -202,6 +207,87 @@ public enum TapObstacle: Equatable, Sendable {
     case disabled
     /// The element nearest the hit that the tree holds.
     case covered(ElementNode)
+}
+
+extension ElementNode {
+    /// The most controls an unchanged tap's hint lists.
+    public static let hintControls = 5
+
+    /// The element a tap, doubleTap or press on this element acts on: the
+    /// one switch among a switch's descendants, or else this element. A
+    /// Settings switch row is a switch that holds its toggle, and a tap at
+    /// the row's centre leaves the toggle as it was.
+    public var tapTarget: ElementNode {
+        guard type == ElementTypeName.switch.rawValue else { return self }
+        let switches = descendants.filter { $0.type == ElementTypeName.switch.rawValue }
+        return switches.count == 1 ? switches[0] : self
+    }
+
+    /// For a tap on this element that changed nothing: the enabled controls
+    /// inside it as tree lines, at most hintControls, which may be what the
+    /// tap meant to reach. Nil when it holds none. A control another one's
+    /// tap acts on, such as a Settings row's toggle, is left out.
+    public var unchangedTapHint: String? {
+        let enabled = descendants.filter {
+            CompactTree.interactiveTypes.contains($0.type) && $0.type != ElementTypeName.keyboard.rawValue
+                && $0.enabled && !$0.frame.isEmpty
+        }
+        let redirected = enabled.compactMap { $0.tapTarget == $0 ? nil : $0.tapTarget }
+        let controls = enabled.filter { !redirected.contains($0) }
+        guard !controls.isEmpty else { return nil }
+        let name = [ref, type].compactMap { $0 }.joined(separator: " ")
+        return "nothing changed. \(name) holds enabled controls that may take the tap: "
+            + Self.lines(controls, atMost: Self.hintControls)
+    }
+
+    /// The most elements a covered tap's error lists.
+    public static let coverContents = 8
+
+    /// The texts and buttons this element holds, in tree order: what a
+    /// dialog that covers a tap says and offers.
+    public var heldTextsAndButtons: [ElementNode] { (children ?? []).flatMap(\.textsAndButtons) }
+
+    /// The texts and buttons of this tree whose centres lie inside frame, in
+    /// tree order: what may show in front of a cover that holds none, such
+    /// as a transparent backdrop the app lists beside its dialog.
+    public func textsAndButtons(inside frame: Frame) -> [ElementNode] {
+        textsAndButtons.filter { frame.contains($0.frame.center) }
+    }
+
+    /// For a tap's error: the elements that show on its cover, as tree lines,
+    /// at most coverContents, and how many more. Nil when there are none.
+    /// held tells whether the cover holds them or they lie in front of it.
+    public static func coverHint(_ elements: [ElementNode], held: Bool) -> String? {
+        guard !elements.isEmpty else { return nil }
+        return (held ? "It holds: " : "In front of it: ") + lines(elements, atMost: coverContents)
+    }
+
+    /// This element and its descendants that are texts or buttons, without
+    /// the texts inside a button, which repeat its label.
+    private var textsAndButtons: [ElementNode] {
+        guard type != ElementTypeName.button.rawValue else { return isTextOrButton ? [self] : [] }
+        return (isTextOrButton ? [self] : []) + (children ?? []).flatMap(\.textsAndButtons)
+    }
+
+    /// Tree lines joined by semicolons, at most limit, and how many more.
+    private static func lines(_ elements: [ElementNode], atMost limit: Int) -> String {
+        let more = elements.count - limit
+        return elements.prefix(limit).map(CompactTree.line).joined(separator: "; ")
+            + (more > 0 ? "; and \(more) more" : "")
+    }
+
+    private var isTextOrButton: Bool {
+        guard !frame.isEmpty else { return false }
+        switch type {
+        case ElementTypeName.staticText.rawValue: return !label.isEmpty
+        case ElementTypeName.button.rawValue: return !label.isEmpty || !identifier.isEmpty
+        default: return false
+        }
+    }
+
+    private var descendants: [ElementNode] {
+        (children ?? []).flatMap { [$0] + $0.descendants }
+    }
 }
 
 extension Frame {
@@ -384,19 +470,47 @@ extension Output {
 
 /// What a step changed on the screen, element by element of the compact
 /// tree: the lines of new elements, each changed element with its changes,
-/// and the identities of elements that are gone. See CompactTree.changes.
+/// and the identities of elements that are gone. When the step replaced most
+/// of the tree, screen holds the new screen's lines in their place, and
+/// removedCount counts the elements that are gone. See CompactTree.changes.
 /// settled is false when the screen still changed when the runner stopped
-/// waiting for it.
+/// waiting for it, and unsettled then says what kept it changing.
 public struct ScreenChanges: Codable, Sendable, Equatable {
     /// How long the tree must hold still after an action before its changes
     /// are read, and the longest wait for that. settled says whether it held.
     public static let quietSeconds = 0.2
     public static let settleTimeout = 2.0
+    /// The end of an unsettled wait whose changes unsettled lists, and the
+    /// most elements it lists.
+    public static let unsettledSeconds = 0.5
+    public static let unsettledLimit = 10
+
+    /// What kept the screen from settling: the elements that changed in the
+    /// last unsettledSeconds of the wait, each as its identity and what
+    /// changed, such as `e134 image #compassDark: frame`, and whether an
+    /// activity indicator showed at the end. See CompactTree.unsettled.
+    public struct Unsettled: Codable, Sendable, Equatable {
+        public var changing: [String]
+        /// Changing elements left out over the limit.
+        public var omitted: Int?
+        public var activityIndicator: Bool
+
+        public init(changing: [String], omitted: Int? = nil, activityIndicator: Bool) {
+            self.changing = changing
+            self.omitted = omitted
+            self.activityIndicator = activityIndicator
+        }
+    }
 
     public var added: [String]
     public var changed: [String]
     public var removed: [String]
+    /// The new screen's tree lines, when the step replaced most of the tree.
+    public var screen: [String]?
+    public var removedCount: Int?
     public var settled: Bool
+    /// Nil when settled, and in journals written before the runner read it.
+    public var unsettled: Unsettled?
     /// Lines left out over the limit.
     public var omitted: Int?
 
@@ -408,7 +522,45 @@ public struct ScreenChanges: Codable, Sendable, Equatable {
         self.omitted = omitted
     }
 
-    public var isEmpty: Bool { added.isEmpty && changed.isEmpty && removed.isEmpty }
+    public init(screen: [String], removedCount: Int, settled: Bool, omitted: Int? = nil) {
+        self.init(added: [], removed: [], settled: settled, omitted: omitted)
+        self.screen = screen
+        self.removedCount = removedCount
+    }
+
+    public var isEmpty: Bool { screen == nil && added.isEmpty && changed.isEmpty && removed.isEmpty }
+
+    private enum CodingKeys: String, CodingKey {
+        case added, changed, removed, screen, removedCount, settled, unsettled, omitted
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        added = try container.decodeIfPresent([String].self, forKey: .added) ?? []
+        changed = try container.decodeIfPresent([String].self, forKey: .changed) ?? []
+        removed = try container.decodeIfPresent([String].self, forKey: .removed) ?? []
+        screen = try container.decodeIfPresent([String].self, forKey: .screen)
+        removedCount = try container.decodeIfPresent(Int.self, forKey: .removedCount)
+        settled = try container.decode(Bool.self, forKey: .settled)
+        unsettled = try container.decodeIfPresent(Unsettled.self, forKey: .unsettled)
+        omitted = try container.decodeIfPresent(Int.self, forKey: .omitted)
+    }
+
+    /// A screen replaces added, changed and removed, so they are left out.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let screen {
+            try container.encode(screen, forKey: .screen)
+            try container.encodeIfPresent(removedCount, forKey: .removedCount)
+        } else {
+            try container.encode(added, forKey: .added)
+            try container.encode(changed, forKey: .changed)
+            try container.encode(removed, forKey: .removed)
+        }
+        try container.encode(settled, forKey: .settled)
+        try container.encodeIfPresent(unsettled, forKey: .unsettled)
+        try container.encodeIfPresent(omitted, forKey: .omitted)
+    }
 }
 
 /// What a crash report says, in short. file is the full report.
@@ -460,7 +612,9 @@ public struct LogLine: Codable, Sendable, Equatable {
 
     /// Lines with the same key repeat each other.
     public var key: String {
-        [level, subsystem ?? "", category ?? "", message].joined(separator: "\u{1F}")
+        // Addresses differ between repeats of one error, such as an NSError's underlying error.
+        let message = message.replacingOccurrences(of: "0x[0-9a-fA-F]+", with: "0x…", options: .regularExpression)
+        return [level, subsystem ?? "", category ?? "", message].joined(separator: "\u{1F}")
     }
 
     /// The lines with repeats folded into the first of each, in order.
@@ -513,6 +667,12 @@ public struct StepResult: Codable, Sendable, Equatable {
     public var appState: AppState?
     public var appExited: Bool?
     public var changes: ScreenChanges?
+    /// For an action whose changes the runner read: how the screen changed
+    /// where the changes do not explain it.
+    public var pixels: PixelChange?
+    /// For a tap, doubleTap or press whose changes settled empty: the
+    /// enabled controls inside its element, which may take the tap instead.
+    public var hint: String?
     public var crash: CrashSummary?
     /// The log errors no earlier result in the session listed.
     public var logErrors: [LogLine]?
@@ -566,6 +726,10 @@ public struct StepTiming: Codable, Sendable, Equatable {
     public var action: Double?
     /// The runner waiting for the tree to hold still, and reading the changes.
     public var settle: Double?
+    /// The runner waiting for the capture of the screen before the action,
+    /// which runs while it reads the app, and comparing it with the capture
+    /// after, which is part of settle.
+    public var pixels: Double?
     /// The request's round trip outside the runner's step: the connection,
     /// coding, and waiting behind another request.
     public var transport: Double?
@@ -577,12 +741,13 @@ public struct StepTiming: Codable, Sendable, Equatable {
     public var diagnostics: Double?
 
     public init(
-        lookup: Double? = nil, action: Double? = nil, settle: Double? = nil, transport: Double? = nil,
-        check: Double? = nil, context: Double? = nil, diagnostics: Double? = nil
+        lookup: Double? = nil, action: Double? = nil, settle: Double? = nil, pixels: Double? = nil,
+        transport: Double? = nil, check: Double? = nil, context: Double? = nil, diagnostics: Double? = nil
     ) {
         self.lookup = lookup
         self.action = action
         self.settle = settle
+        self.pixels = pixels
         self.transport = transport
         self.check = check
         self.context = context

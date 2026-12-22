@@ -67,7 +67,14 @@ attribute. `template: true` returns the lines as an `assertTree`
 
 ### `run_steps`
 
-- Reports each action's `changes` unless `reportsChanges` is false.
+- Reports each action's `changes` unless `reportsChanges` is false. An
+  action that opened a new screen returns its tree lines in
+  [`screen`](reports.md#changes) instead of `added`, `changed` and
+  `removed`.
+- An action whose screen changed where its `changes` do not explain it
+  reports [`pixels`](reports.md#pixels), and its image comes back as a JPEG
+  after the result. Screenshots come first, then the pixels images in the
+  order of the steps whose results have `pixels`.
 - Returns trees as compact text unless `treeFormat` is `json`.
 - A failed step's `context` is the tree unless `failureContext` says
   otherwise. A context screenshot comes back as a JPEG.

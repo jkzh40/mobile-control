@@ -7,7 +7,7 @@ plans that the tests decode.
 
 ```json
 {
-  "version": 23,
+  "version": 27,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-flag"],
@@ -36,6 +36,10 @@ action's error names the actions.
 
 - `initialState`: `activate` keeps the running app. `launch` starts it fresh
   with the launch arguments and environment. `none` leaves it as it is.
+- `standIns` with `initialState: launch`, such as `["network"]`, names the
+  [simulator stand-ins](stand-ins.md) the app loads. The Mac builds each
+  library and adds it to the app's `DYLD_INSERT_LIBRARIES`, after any value
+  `launchEnvironment` gives. A launch with stand-ins fails on a device.
 - `launchConsole: true` with `initialState: launch` writes the app's
   standard output and standard error to the session's console file. See
   [App consoles](sessions.md#app-consoles). A plan with it and another
@@ -70,7 +74,7 @@ device or a simulator, without changing the system's:
 
 ```json
 {
-  "version": 23,
+  "version": 27,
   "bundleIdentifier": "com.example.app",
   "initialState": "launch",
   "launchArguments": ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"],
@@ -105,13 +109,18 @@ device or a simulator, without changing the system's:
   rotation. The step needs its changes: a plan whose step does not report
   them fails before it runs. `attempts` lists each play without changes,
   and the last play's result stands, so a step that never changes the
-  screen still succeeds. A tap whose effect does not show in the tree
+  screen still succeeds. A play whose result has a
+  [`hint`](reports.md#hint) is not repeated: the same tap would miss the
+  controls it names again. A tap whose effect does not show in the tree
   within the settle window, such as one that starts a network request,
   taps twice. [Examples/tap-after-rotation.json](../Examples/tap-after-rotation.json)
   taps during a rotation.
 - `"screenshot": "shot.png"` on a `tapAt`, `drag` or `gesture` names the
   screenshot its coordinates came from. See
   [Coordinates from a screenshot](#coordinates-from-a-screenshot).
+- `"reportsPixels": false` on an action that reports
+  [`pixels`](reports.md#pixels) saves its two captures of the screen. Its
+  `changes` stay.
 - `"measure": true` on a `tap`, `doubleTap`, `press`, `tapAt` or `gesture`
   times the screen's response to its touch. `"maximumResponse": 0.25` also
   fails the step when the response is slower. See
@@ -192,7 +201,7 @@ mobile-control run login.json checkout.json --junit report.xml
 | `screenshot`, `describe` | — | Save the screen as PNG, or XCUITest's debug description |
 | `tree` | `maxDepth`, `actions` (false) | The accessibility tree. `actions: true` adds each element's accessibility actions |
 | `audit` | — | Apple's accessibility audit. Each issue fails the step |
-| `launch`, `activate`, `target` | `bundleIdentifier` (and `arguments`, `environment`, `console` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles) |
+| `launch`, `activate`, `target` | `bundleIdentifier` (and `arguments`, `environment`, `console`, `standIns` for launch) | Switch or restart the app later steps act on. `"console": true` launches it from the Mac with its output in the session's [console file](sessions.md#app-consoles). `standIns` works as the plan's field |
 | `terminate` | — | End the app's process at once. The app gets no lifecycle events |
 | `forceClose` | — | Swipe the app's cards away in the app switcher, then go Home. An app in front at the step enters the background and gets `applicationWillTerminate`. A suspended app gets no callbacks. See [Force-closing an app](system.md#force-closing-an-app) |
 | `idleWaits` | `enabled` | Turn XCTest's idle waits off or back on |
@@ -211,6 +220,10 @@ mobile-control run login.json checkout.json --junit report.xml
 | `addMedia` | `paths` | Add photos, videos and contacts to a simulator's library |
 | `contentSize` | `size` | Set a simulator's preferred content size. Undo it in `finally` |
 | `increaseContrast` | `enabled` | Turn a simulator's Increase Contrast on or off. Undo it in `finally` |
+| `networkRecording` | `enabled` | Turn CFNetwork's HAR recording in a simulator on or off. Undo it in `finally`. See [Network recording](stand-ins.md#network-recording) |
+| `har` | optional `bundleIdentifier` | Write the requests recorded since `networkRecording` turned on as `NN-<id>.har`: the app's, or every process's |
+| `clock` | `reset`, `zone`, `now`, `shift`, `rate`, optional `bundleIdentifier` | Move the wall clock and time zone of simulator apps launched with `standIns: ["clock"]`. Undo it in `finally` with `reset: true`. See [Clock](stand-ins.md#clock) |
+| `deviceState` | `reset`, `lowPowerMode`, `thermalState`, `batteryLevel`, `batteryState`, `memoryWarning` | Set a simulator's Low Power Mode, thermal state and battery, or send its apps a memory warning. Only apps launched with `standIns: ["battery"]` read the battery. Undo it in `finally` with `reset: true`. See [Phone and pad state](stand-ins.md#phone-and-pad-state) |
 | `see` | `overlay`, and the reading fields | Read the screen with Apple Vision. See [Vision](vision.md) |
 | `find` | `text` or `reference` or both, `region`, `space`, `limit` (10), `minimumScore` (0.45, for text), `minimumTemplateScore` (0.8), `scaleMin` (0.75), `scaleMax` (1.5), `overlay`, and the reading fields | Find text or an image on the screen. Fails when nothing matches |
 | `compare` | `reference`, `region`, `space`, `minimumScore` (0.8), `overlay` | Score a region against an image. Fails below `minimumScore` |
@@ -465,7 +478,9 @@ scene of `waitScreen`, and the baseline, actual and diff images of
   value.
 - When the tree cannot be read, such as for an app not in front, the step
   fails and writes no image.
-- A `describe` file shows the value as `${NAME}`.
+- A `describe` file and a `har` file show the value as `${NAME}`, also where
+  a URL, a form body or a JSON string encodes it. A body that CFNetwork
+  logged as base64 still shows it.
 - Text no element holds, such as text drawn in a game, still shows.
 - `watch`, `record` and `frames` take no secrets.
 
@@ -532,7 +547,7 @@ plan's `devices` names them, and each step's `device` says where it plays:
 
 ```json
 {
-  "version": 23,
+  "version": 27,
   "bundleIdentifier": "com.apple.mobilesafari",
   "devices": {"sender": "${SENDER}", "receiver": "iPhone 17"},
   "commands": [

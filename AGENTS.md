@@ -24,6 +24,10 @@
   `ScreenImage.upright`, so every pixel coordinate is in the upright image.
   The runner's screen size and scale come from `ScreenCapture.measure`, not
   `UIScreen`, which Xcode's runner app gets letterboxed on some iPads.
+- `StandIns/<name>/` owns the libraries that go into a simulator app under
+  test. Core owns their controllers and the launch that adds them,
+  `StandInLibraries`. The runner and the host app never link them. See
+  `docs/stand-ins.md`.
 - `project.yml` is the source of `MobileControl.xcodeproj`. Regenerate and
   commit the project together.
 
@@ -31,7 +35,8 @@
 
 - `bin/check` runs the tool rules: swift-format (`.swift-format`), the Swift
   tests, the project against `project.yml`, an unsigned runner build for
-  devices and the Simulator.
+  devices and the Simulator, `StandIns/build`, `Examples/apps/build` and
+  `conformance.py` against `peripherals.py`, the Bluetooth host.
 - Review rules: a change to the runner or the session path is checked with a
   plan on a device, and the summary says which device and Xcode.
 - Scripts: `#!/bin/sh` with `set -eu`, a header with what the script does,
