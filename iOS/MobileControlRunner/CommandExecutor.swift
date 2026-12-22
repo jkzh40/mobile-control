@@ -616,7 +616,11 @@ final class CommandExecutor {
             try system.press(button)
             return nil
         case .alert(let button, let timeout):
-            return .element(try system.answerAlert(button, timeout: timeout, in: app?.app))
+            if let alert = try system.answerAlert(button, timeout: timeout, in: app?.app) { return .element(alert) }
+            let hint = try appButton(labelled: button).map {
+                ". The app shows \(CompactTree.line($0)) outside an alert: tap it instead"
+            }
+            throw RunnerError("no alert within \(timeout) s\(hint ?? "")")
         case .openURL(let url):
             system.open(url)
             // On an iPad, the system reports SpringBoard in front beside the app the URL opened.
@@ -1078,8 +1082,10 @@ final class CommandExecutor {
                 switch obstacle {
                 case .disabled:
                     throw RunnerError("\(name) is disabled\(after)")
-                case .covered(let line):
-                    throw RunnerError("the centre of \(name) is under \(line)\(after), which would take the tap")
+                case .covered(let line, let cover):
+                    let hint = try cover.flatMap { try coverHint($0, in: current) }.map { ". \($0)" } ?? ""
+                    throw RunnerError(
+                        "the centre of \(name) is under \(line)\(after), which would take the tap\(hint)")
                 }
             }
             Thread.sleep(forTimeInterval: Self.obstacleRetryWait)
@@ -1097,6 +1103,17 @@ final class CommandExecutor {
         }
         try element(found)
         return .element(ElementFinder.snapshot(of: found))
+    }
+
+    /// The first button labelled label that the app in front shows, such as
+    /// an in-app dialog's, which is no alert. Nil when the app is not in
+    /// front or shows none.
+    private func appButton(labelled label: String) throws -> ElementNode? {
+        guard app?.app.state == .runningForeground else { return nil }
+        let snapshot = try capture()
+        return snapshot.tree.textsAndButtons(inside: snapshot.tree.frame).first {
+            $0.type == ElementTypeName.button.rawValue && $0.label == label
+        }
     }
 
     /// The query's counterpart of ElementNode.tapTarget.
@@ -1118,19 +1135,54 @@ final class CommandExecutor {
     /// snapshot holds. An element the snapshot lacks, such as a key of a
     /// keyboard that came up since, or a toast, might cover node.
     private func reaches(_ node: ElementNode, at centre: CGPoint, in snapshot: Snapshot) throws -> Bool {
+        guard let chain = try hitChain(at: centre, in: snapshot) else { return false }
+        return node.tapObstacle(hit: chain) == nil
+    }
+
+    /// The snapshot's nodes from its root down to the nearest one the hit
+    /// test at centre finds. Nil when the snapshot lacks the element found,
+    /// or with lookOutside, lacks its ancestors too.
+    private func hitChain(
+        at centre: CGPoint, in snapshot: Snapshot, lookOutside: Bool = false
+    ) throws -> [ElementNode]? {
         let point = try synthesizer().screenPoint(centre, in: snapshot.tree.frame.cgRect)
-        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements, lookOutside: false)
-        guard let path = hit.path else { return false }
+        let hit = try MCEventSynthesis.hit(atScreenPoint: point, in: snapshot.elements, lookOutside: lookOutside)
+        guard let path = hit.path else { return nil }
         guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
             throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
         }
-        return node.tapObstacle(hit: chain) == nil
+        return chain
+    }
+
+    /// What shows on the element that covers a tap, for the tap's error: the
+    /// texts and buttons it holds, or else those inside its frame that a tap
+    /// at their centre reaches. A transparent backdrop can be a leaf that the
+    /// app lists beside its dialog, before or after the page behind it, so
+    /// only the hit test tells the dialog from the page. FliteDeckPro's lock
+    /// button in front of its backdrop answers the hit test with an element
+    /// the snapshot lacks, which is placed through its parents. A window that
+    /// covers the tap can hold the target's page, so its frame is hit-tested.
+    private func coverHint(_ cover: ElementNode, in snapshot: Snapshot) throws -> String? {
+        let held = cover.type == ElementTypeName.window.rawValue ? [] : cover.heldTextsAndButtons
+        guard held.isEmpty else { return ElementNode.coverHint(held, held: true) }
+        let touches = try synthesizer()
+        var front: [ElementNode] = []
+        for candidate in snapshot.tree.textsAndButtons(inside: cover.frame) where candidate != cover {
+            guard front.count < ElementNode.coverContents else { break }
+            guard let centre = touches.centre(of: candidate.frame, in: snapshot.tree.frame),
+                let chain = try hitChain(at: centre, in: snapshot, lookOutside: true),
+                candidate.isReached(by: chain)
+            else { continue }
+            front.append(candidate)
+        }
+        return ElementNode.coverHint(front, held: false)
     }
 
     private enum Obstacle {
         case disabled
-        /// Another element at the centre, as its tree line.
-        case covered(String)
+        /// Another element at the centre, as its tree line, and the tree's
+        /// node of it when the tree holds it.
+        case covered(String, ElementNode?)
     }
 
     /// What keeps a tap at centre, a fraction of the app's frame, from
@@ -1141,7 +1193,7 @@ final class CommandExecutor {
         let outside = hit.element.map { CompactTree.line(ElementFinder.node(of: $0, depth: 0, maxDepth: 0)) }
         guard let path = hit.path else {
             let line = outside ?? "an element"
-            return .covered(hit.inAnotherApp ? "another app's \(line)" : "\(line) outside the app's tree")
+            return .covered(hit.inAnotherApp ? "another app's \(line)" : "\(line) outside the app's tree", nil)
         }
         guard let chain = snapshot.tree.nodes(along: path.map(\.intValue)) else {
             throw RunnerError("the hit test's path \(path) is not in the tree of the same snapshot")
@@ -1150,7 +1202,8 @@ final class CommandExecutor {
         case nil: return nil
         case .disabled: return .disabled
         case .covered(let nearest):
-            return .covered(outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest))
+            return .covered(
+                outside.map { "\($0) in \(CompactTree.line(nearest))" } ?? CompactTree.line(nearest), nearest)
         }
     }
 }
